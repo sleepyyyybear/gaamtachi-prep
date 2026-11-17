@@ -48,7 +48,7 @@ class BackupCrypto {
   }
 
   static String chainHash(String prev, List<int> envelope) {
-    final h = _sha.hashSync([...utf8.encode(prev), ...envelope]);
+    final h = _sha.toSync().hashSync([...utf8.encode(prev), ...envelope]);
     return h.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
 

@@ -15,7 +15,7 @@ class SecureKeyVault implements KeyVault {
   SecureKeyVault({FlutterSecureStorage? storage})
       : _storage = storage ??
             const FlutterSecureStorage(
-              aOptions: AndroidOptions(encryptedSharedPreferences: true),
+              aOptions: AndroidOptions.defaultOptions,
               // This-device-only: never migrated through iCloud or device backups.
               iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
             );

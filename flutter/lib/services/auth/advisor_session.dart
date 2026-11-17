@@ -45,7 +45,7 @@ class SecureSessionStore implements SessionStore {
   SecureSessionStore({FlutterSecureStorage? storage})
       : _s = storage ??
             const FlutterSecureStorage(
-              aOptions: AndroidOptions(encryptedSharedPreferences: true),
+              aOptions: AndroidOptions.defaultOptions,
               iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
             );
   final FlutterSecureStorage _s;

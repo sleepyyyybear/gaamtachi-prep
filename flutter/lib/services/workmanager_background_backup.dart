@@ -13,7 +13,8 @@ class WorkmanagerBackgroundBackup implements BackgroundBackup {
   const WorkmanagerBackgroundBackup();
 
   @override
-  Future<void> init() => Workmanager().initialize(backupCallbackDispatcher, isInDebugMode: false);
+  // isInDebugMode removed in workmanager 0.10 — use WorkmanagerDebug handlers instead.
+  Future<void> init() => Workmanager().initialize(backupCallbackDispatcher);
 
   @override
   Future<void> schedule() => Workmanager().registerPeriodicTask(
@@ -24,7 +25,8 @@ class WorkmanagerBackgroundBackup implements BackgroundBackup {
         // with when the person last used the app.
         initialDelay: const Duration(hours: 6),
         constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
-        existingWorkPolicy: ExistingWorkPolicy.keep,
+        // v0.10: registerPeriodicTask uses ExistingPeriodicWorkPolicy, not ExistingWorkPolicy.
+        existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
         backoffPolicy: BackoffPolicy.exponential,
         backoffPolicyDelay: const Duration(minutes: 15),
       );

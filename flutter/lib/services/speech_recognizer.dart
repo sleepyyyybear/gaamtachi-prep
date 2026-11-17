@@ -118,7 +118,7 @@ class SpeechToTextRecognizer implements SpeechRecognizer {
       _ready = await _stt.initialize(
         onError: (e) => _onStatus?.call(_isMissingLanguage(e.errorMsg) ? VoiceStatus.unavailable : VoiceStatus.error),
       );
-      if (!_ready) return _stt.hasPermission ? VoiceStatus.unavailable : VoiceStatus.denied;
+      if (!_ready) return await _stt.hasPermission ? VoiceStatus.unavailable : VoiceStatus.denied;
 
       // Only on-device recognition is accepted. Match the locale the phone really has.
       final locales = await _stt.locales();
@@ -126,14 +126,14 @@ class SpeechToTextRecognizer implements SpeechRecognizer {
       if (wanted == null) return VoiceStatus.unavailable;
 
       await _stt.listen(
-        localeId: wanted,
-        listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 3),
         listenOptions: stt.SpeechListenOptions(
           onDevice: true,
           partialResults: true,
           cancelOnError: true,
           listenMode: stt.ListenMode.dictation,
+          localeId: wanted,
+          listenFor: const Duration(seconds: 30),
+          pauseFor: const Duration(seconds: 3),
         ),
         onResult: (r) => onResult(VoiceResult(
           r.recognizedWords,

@@ -399,7 +399,7 @@ void main() {
 }
 
 String _hex(String content) {
-  final h = Sha256().hashSync(utf8.encode(content));
+  final h = Sha256().toSync().hashSync(utf8.encode(content));
   return h.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 }
 

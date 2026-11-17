@@ -14,9 +14,9 @@ const Set<String> _stop = {
   'time', 'day', 'today', 'tomorrow', 'yesterday', 'tonight', 'thing', 'way', 'lot', 'good', 'bad', 'new', 'old',
   'need', 'want', 'know', 'tell', 'say', 'please', 'thank', 'thanks', 'help',
   // Vietnamese (accents stripped)
-  'toi', 'minh', 'em', 'anh', 'chi', 'la', 'co', 'thi', 'va', 'cua', 'cho', 'nhu', 'the', 'nao', 'gi', 'bi',
-  'duoc', 'nen', 'nhe', 'vay', 'nay', 'do', 'trong', 'khi', 'neu', 'roi', 'rat', 'cung', 'se', 'dang', 'o',
-  'ma', 'a', 'oi', 'khong', 'ko', 'sao', 'ngay', 'hom',
+  'toi', 'minh', 'em', 'anh', 'chi', 'la', 'co', 'thi', 'va', 'cua', 'cho', 'nhu', 'nao', 'gi', 'bi',
+  'duoc', 'nen', 'nhe', 'vay', 'nay', 'trong', 'khi', 'neu', 'roi', 'rat', 'cung', 'se', 'dang', 'o',
+  'ma', 'oi', 'khong', 'ko', 'sao', 'ngay', 'hom',
 };
 
 const Map<String, String> _irregular = {

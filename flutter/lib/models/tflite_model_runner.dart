@@ -13,11 +13,24 @@ import 'onnx_runner.dart';
 /// `pooled_cls`). Inputs are given by NAME, because the order in the file is not the order a
 /// plain interpreter call expects. Output shapes are given by the caller (they come from the
 /// window and the model's width, both in the model's config).
+///
+/// NOTE: `SignatureRunner` / `getSignatureRunner` were removed in tflite_flutter 0.12.
+/// We now drive the interpreter directly by tensor index via `getInputTensors()` /
+/// `getOutputTensors()`, building a name→index map at open time.
 class TfliteModelRunner implements ModelRunner {
-  TfliteModelRunner._(this._interpreter, this._runner, this.inputNames, this.outputShapes);
+  TfliteModelRunner._(
+    this._interpreter,
+    this._inputIndexByName,
+    this._outputIndexByName,
+    this.inputNames,
+    this.outputShapes,
+  );
 
   final Interpreter _interpreter;
-  final SignatureRunner _runner;
+  /// Maps input tensor name → tensor index (built once at open time).
+  final Map<String, int> _inputIndexByName;
+  /// Maps output tensor name → tensor index (built once at open time).
+  final Map<String, int> _outputIndexByName;
   @override
   final List<String> inputNames;
   final Map<String, List<int>> outputShapes;
@@ -33,8 +46,19 @@ class TfliteModelRunner implements ModelRunner {
   }) async {
     final options = InterpreterOptions()..threads = threads;
     final interpreter = Interpreter.fromFile(modelFile, options: options);
-    final runner = interpreter.getSignatureRunner('serving_default');
-    return TfliteModelRunner._(interpreter, runner, inputNames, outputShapes);
+    interpreter.allocateTensors();
+
+    // Build name→index maps so we can feed by name regardless of model order.
+    final inputIndexByName = <String, int>{};
+    for (final t in interpreter.getInputTensors()) {
+      inputIndexByName[t.name] = interpreter.getInputIndex(t.name);
+    }
+    final outputIndexByName = <String, int>{};
+    for (final t in interpreter.getOutputTensors()) {
+      outputIndexByName[t.name] = interpreter.getOutputIndex(t.name);
+    }
+
+    return TfliteModelRunner._(interpreter, inputIndexByName, outputIndexByName, inputNames, outputShapes);
   }
 
   /// Nested lists in the shape the package expects, filled from the flat data.
@@ -67,24 +91,38 @@ class TfliteModelRunner implements ModelRunner {
 
   @override
   Future<Map<String, ModelTensor>> run(Map<String, ModelTensor> inputs) async {
-    final feed = <String, Object>{
-      for (final e in inputs.entries)
-        if (inputNames.contains(e.key)) e.key: _nest(e.value.data, e.value.shape, ints: e.value.ints),
+    // Build ordered input list matching the model's tensor index order.
+    final sortedInputIndices = _inputIndexByName.entries
+        .where((e) => inputs.containsKey(e.key))
+        .toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+
+    final inputList = [
+      for (final e in sortedInputIndices)
+        _nest(inputs[e.key]!.data, inputs[e.key]!.shape, ints: inputs[e.key]!.ints),
+    ];
+
+    final outputMap = <int, Object>{
+      for (final e in outputShapes.entries)
+        if (_outputIndexByName.containsKey(e.key))
+          _outputIndexByName[e.key]!: _zeros(e.value, 0),
     };
-    final outs = <String, Object>{for (final e in outputShapes.entries) e.key: _zeros(e.value, 0)};
-    _runner.run(feed, outs);
+
+    _interpreter.runForMultipleInputs(inputList, outputMap);
+
     final result = <String, ModelTensor>{};
-    for (final e in outs.entries) {
+    for (final e in outputShapes.entries) {
+      final idx = _outputIndexByName[e.key];
+      if (idx == null) continue;
       final flat = <double>[];
-      _flatten(e.value, flat);
-      result[e.key] = ModelTensor.ofFloats(outputShapes[e.key]!, flat);
+      _flatten(outputMap[idx], flat);
+      result[e.key] = ModelTensor.ofFloats(e.value, flat);
     }
     return result;
   }
 
   @override
   Future<void> close() async {
-    _runner.close();
     _interpreter.close();
   }
 }

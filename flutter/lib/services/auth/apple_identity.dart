@@ -28,7 +28,7 @@ class AppleIdentity implements IdentityPort {
   @override
   Future<IdentityToken> signIn() async {
     final raw = _nonce();
-    final hashed = Sha256().hashSync(utf8.encode(raw)).bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final hashed = Sha256().toSync().hashSync(utf8.encode(raw)).bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     try {
       final c = await SignInWithApple.getAppleIDCredential(scopes: const [], nonce: hashed);
       final t = c.identityToken;

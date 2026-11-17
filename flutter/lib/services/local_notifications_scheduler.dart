@@ -41,14 +41,15 @@ class LocalNotificationsScheduler implements ReminderScheduler {
         requestSoundPermission: false,
       ),
     );
-    await _plugin.initialize(settings);
+    // v23: initialize() is now all-named-parameters.
+    await _plugin.initialize(settings: settings);
     _ready = true;
   }
 
   Future<void> _refreshZone() async {
     try {
-      final name = await FlutterTimezone.getLocalTimezone();
-      tz.setLocalLocation(tz.getLocation(name));
+      final tzInfo = await FlutterTimezone.getLocalTimezone();
+      tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
     } catch (_) {
       // Keep the previous zone. Wall-clock reminders may be off until next sync.
     }
@@ -84,15 +85,16 @@ class LocalNotificationsScheduler implements ReminderScheduler {
       iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true, presentBadge: false),
     );
     for (final r in plans) {
+      // v23: zonedSchedule() is now all-named-parameters;
+      // uiLocalNotificationDateInterpretation removed (iOS now always uses absolute time).
       await _plugin.zonedSchedule(
-        r.id,
-        r.title,
-        r.body.isEmpty ? null : r.body,
-        tz.TZDateTime.from(r.at, tz.local),
-        details,
+        id: r.id,
+        title: r.title,
+        body: r.body.isEmpty ? null : r.body,
+        scheduledDate: tz.TZDateTime.from(r.at, tz.local),
+        notificationDetails: details,
         // Inexact: no exact-alarm permission needed. A few minutes of drift is fine.
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
       );
     }
     _applied = List<ReminderPlan>.of(plans);

@@ -31,7 +31,7 @@ class BackupKeyCodec {
   }
 
   static String _check(List<int> key) {
-    final h = Sha256().hashSync(key).bytes;
+    final h = Sha256().toSync().hashSync(key).bytes;
     return _b32(h.sublist(0, 3)).substring(0, _checkChars); // 3 bytes = 24 bits -> 5 chars, keep 4 (20 bits)
   }
 

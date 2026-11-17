@@ -85,7 +85,7 @@ class PrivacyScreen extends StatelessWidget {
       title: 'Privacy and reminders',
       children: [
         WField('Reminder wording', hint: 'Time to feed your pet', obscure: false, lines: 1, draft: 'reminderText'),
-        WBtn('Save wording', to: null, act: (c) StoreScope.of(c).saveReminderText()),
+        WBtn('Save wording', to: null, act: (c) => StoreScope.of(c).saveReminderText()),
         WSwitch('Hide the app when I leave it', on: true, setting: 'hideOnLeave'),
         WSwitch('Home-screen widget', on: false, sub: 'Shows a generic pet, never your mood', setting: 'widget'),
         WSwitch('Pet sounds and voice', on: false, sub: 'Off by default', setting: 'petSounds'),
