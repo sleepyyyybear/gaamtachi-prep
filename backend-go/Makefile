@@ -1,0 +1,14 @@
+.PHONY: tidy test run initdb migrate ingest seed up pubmed ingest-pubmed crawl
+tidy:    ; go mod tidy
+test:    ; go vet ./... && go test ./...
+up:      ; docker compose -f deploy/docker-compose.yml up -d --wait
+initdb:  ; go run ./cmd/advisor initdb
+migrate: ; go run ./cmd/advisor migrate
+ingest:  ; go run ./cmd/advisor ingest ./corpus-sample
+seed-check: ; go run ./cmd/seedcheck   # dry run in memory: no database or keys needed
+seed:    ; go run ./cmd/advisor seed   # built-in starter knowledge (internal/seed/content)
+run:     ; go run ./cmd/advisor serve
+pubmed:        ; go run ./cmd/advisor pubmed ./corpus-pubmed
+ingest-pubmed: ; go run ./cmd/advisor ingest ./corpus-pubmed   # only after a clinician reviewed ./corpus-pubmed
+crawl:         ; CRAWL_CONTACT=$(CONTACT) go run ./cmd/advisor crawl ./corpus-sample/crawl-urls.txt ./corpus-crawl   # then rewrite by hand into internal/seed/content
+discover:      ; CRAWL_CONTACT=$(CONTACT) go run ./cmd/advisor discover $(SITE) ./corpus-sample/discovered-urls.txt   # SITE=https://vinmec.com; lists sitemap pages only, saves no text

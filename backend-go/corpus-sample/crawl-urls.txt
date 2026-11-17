@@ -1,0 +1,13 @@
+# Pages to save for rewriting. One URL per line; # starts a comment.
+# Hosts allowed by default: tamanhhospital.vn, vinmec.com, hoanmy.com, benhnhietdoi.vn, benhviennhandan115.com,
+# luatvietnam.vn, caselaw.vn, kcb.vn, bachmai.gov.vn, choray.vn, nhidong.org.vn, tudu.com.vn, nhp.org.vn
+# Run: CRAWL_CONTACT=you@example.org go run ./cmd/advisor crawl corpus-sample/crawl-urls.txt corpus-crawl
+https://tamanhhospital.vn/giai-doan-nguy-hiem-cua-sot-xuat-huyet/
+https://tamanhhospital.vn/cham-soc-benh-nhan-sot-xuat-huyet/
+https://tamanhhospital.vn/tiem-chung/vac-xin-viem-gan-b/
+https://tamanhhospital.vn/tiem-chung/vac-xin-gardasil-9/
+https://www.vinmec.com/vie/bai-viet/hinh-thuc-tranh-thai-khan-cap-hieu-qua-nhat-la-gi-vi
+https://www.vinmec.com/vie/bai-viet/lich-tiem-vac-xin-viem-gan-cho-nguoi-lon-vi
+https://benhviennhandan115.com/blogs/kien-thuc-y-khoa-tu-van-bac-si/bien-chung-ban-chan-dai-thao-duong-dung-doi-den-khi-qua-muon-moi-bat-dau-bao-ve
+https://benhviennhandan115.com/blogs/kien-thuc-y-khoa-tu-van-bac-si/4-tru-cot-phuc-hoi-chuc-nang-nhan-thuc-va-tri-nho-sau-dot-quy
+https://hoanmy.com/chuyen-de-suc-khoe-fast-test-cach-nhan-biet-dot-quy-trong-60-giay/

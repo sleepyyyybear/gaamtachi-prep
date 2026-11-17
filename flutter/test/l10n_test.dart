@@ -1,0 +1,145 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gaamtachi/content/help_topics.dart';
+import 'package:gaamtachi/domain/setup_validation.dart';
+import 'package:gaamtachi/l10n/l10n.dart';
+import 'package:gaamtachi/l10n/vi.dart';
+import 'package:gaamtachi/services/reminder_planner.dart';
+import 'package:gaamtachi/store/app_store.dart';
+import 'package:gaamtachi/store/store_scope.dart';
+import 'package:gaamtachi/ui/kit.dart';
+
+void main() {
+  setUp(() => L10n.lang = AppLang.en);
+  tearDown(() => L10n.lang = AppLang.en);
+
+  group('tr', () {
+    test('English returns the key and fills in values', () {
+      expect(tr('Saved'), 'Saved');
+      expect(tr('{n} pills left', {'n': 5}), '5 pills left');
+    });
+
+    test('Vietnamese returns the line, fills in values, and falls back to English', () {
+      L10n.lang = AppLang.vi;
+      expect(tr('Saved'), 'Đã lưu');
+      expect(tr('{n} pills left', {'n': 5}), 'Còn 5 viên');
+      expect(tr('Some line nobody translated'), 'Some line nobody translated');
+      expect(tr('Some {x} line', {'x': 1}), 'Some 1 line');
+    });
+
+    test('every line keeps the same {values} as its English key and is not empty', () {
+      final names = RegExp(r'\{\w+\}');
+      kVi.forEach((k, v) {
+        expect(v.trim().isNotEmpty, isTrue, reason: k);
+        expect(names.allMatches(v).map((m) => m[0]).toList()..sort(),
+            names.allMatches(k).map((m) => m[0]).toList()..sort(),
+            reason: k);
+      });
+    });
+
+    test('names of the languages and the pet are never translated', () {
+      L10n.lang = AppLang.vi;
+      expect(tr('English'), 'English');
+      expect(tr('Tiếng Việt'), 'Tiếng Việt');
+      expect(tr('Bông'), 'Bông');
+    });
+  });
+
+  group('safety wording exists in Vietnamese', () {
+    test('every help topic line', () {
+      for (final t in kHelpTopics) {
+        for (final line in [t.chip, t.title, t.body, if (t.next != null) t.next!]) {
+          expect(kVi.containsKey(line), isTrue, reason: line);
+        }
+      }
+    });
+
+    test('the fixed chat lines and reminder texts', () {
+      for (final k in [
+        kDefaultReminderText,
+        kSupplyReminderText,
+        kTestReminderText,
+        'Oh no, are you okay? Let\'s find the right help.',
+        'This matters more than an answer from me. Let\'s find the right help.',
+        'That sounds heavy. I\'m here, and you don\'t have to rush. If you want to talk to someone, tap Help any time.',
+      ]) {
+        expect(kVi.containsKey(k), isTrue, reason: k);
+      }
+    });
+  });
+
+  group('store', () {
+    test('language is a saved setting; a new store starts in English', () {
+      final s = AppStore(seedDemo: false);
+      expect(s.lang, AppLang.en);
+      s.setLanguage(AppLang.vi);
+      expect(s.lang, AppLang.vi);
+      expect(L10n.lang, AppLang.vi);
+      s.setLanguage(AppLang.en);
+      expect(L10n.lang, AppLang.en);
+      expect(AppStore(seedDemo: false).lang, AppLang.en);
+    });
+
+    test('device language is used once, and only if nothing was chosen', () {
+      final s = AppStore(seedDemo: false)..useDeviceLanguage('vi');
+      expect(s.lang, AppLang.vi);
+      s.setLanguage(AppLang.en);
+      s.useDeviceLanguage('vi');
+      expect(s.lang, AppLang.en);
+      expect((AppStore(seedDemo: false)..useDeviceLanguage('fr')).lang, AppLang.en);
+    });
+
+    test('messages and statuses follow the language', () {
+      final s = AppStore(seedDemo: false);
+      s.drafts['pills'] = '12';
+      s.startEvent();
+      expect(s.scheduleTitle, 'Pills around sex (2-1-1)');
+      s.setLanguage(AppLang.vi);
+      expect(s.scheduleTitle, 'Uống thuốc quanh lúc quan hệ (2-1-1)');
+      expect(SetupValidator.pills('0'), 'Hãy nhập số viên thuốc trong lọ.');
+    });
+
+    test('dates are written the local way', () {
+      final s = AppStore(seedDemo: false);
+      s.drafts['testDate'] = '2026-10-23';
+      s.saveTest();
+      expect(s.lastTestText, 'Oct 23');
+      s.setLanguage(AppLang.vi);
+      expect(s.lastTestText, '23 thg 10');
+    });
+
+    test('reminder wording is Vietnamese when the app is', () {
+      L10n.lang = AppLang.vi;
+      expect(ReminderPlanner.cleanWording(null), 'Đến giờ cho thú cưng ăn rồi');
+    });
+
+    test('what the person types is never changed', () {
+      final s = AppStore(seedDemo: false);
+      s.setLanguage(AppLang.vi);
+      s.sendPet('Scarf');
+      expect(s.petChat.firstWhere((m) => m.who == 'me').text, 'Scarf');
+    });
+  });
+
+  group('widgets', () {
+    Widget host(AppStore s, Widget child) => StoreScope(
+          store: s,
+          child: MaterialApp(home: Scaffold(body: LangScope(lang: L10n.lang, child: child))),
+        );
+
+    testWidgets('a button shows the Vietnamese text', (t) async {
+      final s = AppStore(seedDemo: false)..setLanguage(AppLang.vi);
+      await t.pumpWidget(host(s, const WBtn('Save')));
+      expect(find.text('Lưu'), findsOneWidget);
+      expect(find.text('Save'), findsNothing);
+    });
+
+    testWidgets('the language picker switches the store', (t) async {
+      final s = AppStore(seedDemo: false);
+      await t.pumpWidget(host(s, const WLanguagePicker()));
+      await t.tap(find.text('Tiếng Việt'));
+      await t.pump();
+      expect(s.lang, AppLang.vi);
+    });
+  });
+}

@@ -1,0 +1,178 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gaamtachi/data/backup/backup_provider.dart';
+import 'package:gaamtachi/data/backup/backup_key.dart';
+import 'package:gaamtachi/l10n/l10n.dart';
+import 'package:gaamtachi/services/auth/advisor_session.dart';
+import 'package:gaamtachi/services/auth/identity.dart';
+import 'package:gaamtachi/services/privacy_screen.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:gaamtachi/store/app_store.dart';
+import 'package:gaamtachi/store/store_scope.dart';
+import 'package:gaamtachi/ui/kit.dart';
+
+import 'support/backup_support.dart';
+
+Widget host(AppStore s, Widget child) => StoreScope(
+      store: s,
+      child: LangScope(
+        lang: AppLang.en,
+        child: MaterialApp(home: Scaffold(body: SingleChildScrollView(child: child))),
+      ),
+    );
+
+AppStore storeOf(Phone p, {List<BackupProviderKind>? choices, PrivacyScreen? privacy}) => AppStore(
+      repo: p.repo,
+      backup: p.service,
+      seedDemo: false,
+      backupChoices: choices ?? const [BackupProviderKind.drive],
+      backupJitter: () => const Duration(hours: 1),
+      privacy: privacy ?? const NoopPrivacyScreen(),
+    );
+
+void main() {
+  testWidgets('backup screen, off: one button per place it can be kept, and the honest warning', (t) async {
+    final s = storeOf(Phone(InMemoryBackupProvider()), choices: const [BackupProviderKind.drive, BackupProviderKind.icloud]);
+    await t.pumpWidget(host(s, const WBackup()));
+    await t.pumpAndSettle();
+    expect(find.text('Back up with Google Drive'), findsOneWidget);
+    expect(find.text('Back up with iCloud (Apple)'), findsOneWidget);
+    expect(find.textContaining('cannot recover it'), findsOneWidget);
+    expect(find.textContaining('optional'), findsOneWidget);
+  });
+
+  testWidgets('an Android phone is offered Google Drive only', (t) async {
+    final s = storeOf(Phone(InMemoryBackupProvider()));
+    await t.pumpWidget(host(s, const WBackup()));
+    await t.pumpAndSettle();
+    expect(find.text('Back up with Google Drive'), findsOneWidget);
+    expect(find.textContaining('iCloud'), findsNothing);
+  });
+
+  testWidgets('backup screen, on: where, status, key not saved warning, displaced notice', (t) async {
+    final p = Phone(InMemoryBackupProvider());
+    final s = storeOf(p);
+    await t.runAsync(() async {
+      s.register();
+      await s.flush();
+      await s.enableBackup(BackupProviderKind.drive);
+    });
+    await t.pumpWidget(host(s, const WBackup()));
+    await t.pumpAndSettle();
+    expect(find.text('Google Drive'), findsOneWidget);
+    expect(find.textContaining('not saved your backup key'), findsOneWidget);
+    expect(find.text('Back up now'), findsOneWidget);
+    expect(find.text('Delete my backup'), findsOneWidget);
+    expect(find.text('Use this phone'), findsNothing);
+    s.backupDisplaced = true;
+    s.touch();
+    await t.pumpAndSettle();
+    expect(find.text('Use this phone'), findsOneWidget);
+    expect(find.textContaining('Nothing was erased'), findsOneWidget);
+    s.dispose();
+  });
+
+  testWidgets('the key screen shows 14 groups, keeps the window secure, and copies then clears', (t) async {
+    final p = Phone(InMemoryBackupProvider());
+    final privacy = RecordingPrivacyScreen();
+    final s = storeOf(p, privacy: privacy);
+    late String key;
+    await t.runAsync(() async {
+      s.register();
+      await s.flush();
+      await s.enableBackup(BackupProviderKind.drive);
+      key = (await s.backupKeyText())!;
+    });
+    String? clipboard;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') clipboard = (call.arguments as Map)['text'] as String?;
+      if (call.method == 'Clipboard.getData') return {'text': clipboard};
+      return null;
+    });
+    await t.pumpWidget(host(s, const WBackupKey()));
+    await t.pumpAndSettle();
+    for (final g in key.split('-')) {
+      expect(find.text(g), findsOneWidget);
+    }
+    await t.pump();
+    expect(privacy.calls, contains(true));
+    expect(find.textContaining('cannot recover it'), findsOneWidget);
+
+    await t.tap(find.text('Copy the key'));
+    await t.pump();
+    expect(clipboard, key);
+    expect(BackupKeyCodec.decode(clipboard!), isNotNull);
+    await t.pump(const Duration(seconds: 61));
+    await t.pump();
+    expect(clipboard, '');
+
+    await t.tap(find.text('I have saved my key'));
+    await t.pumpAndSettle();
+    expect(await s.backupKeySaved(), isTrue);
+    s.dispose();
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null);
+  });
+
+  testWidgets('the key screen with backup off says there is no key', (t) async {
+    final s = storeOf(Phone(InMemoryBackupProvider()));
+    await t.pumpWidget(host(s, const WBackupKey()));
+    await t.pumpAndSettle();
+    expect(find.textContaining('no key'), findsOneWidget);
+    expect(find.text('Copy the key'), findsNothing);
+  });
+
+  testWidgets('restore: a bad key is explained and the phone is untouched', (t) async {
+    final s = storeOf(Phone(InMemoryBackupProvider()));
+    await t.pumpWidget(host(s, const WRestore()));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'ABCD-EFGH');
+    await t.tap(find.text('Restore from Google Drive'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('not complete'), findsOneWidget);
+    expect(s.log, isEmpty);
+  });
+
+  testWidgets('the first screen is a sign-in: Google and Apple, plus a way to go on without', (t) async {
+    final s = AppStore(
+      seedDemo: false,
+      session: AdvisorSession(
+        baseUrl: Uri.parse('https://advisor.test'),
+        identities: {IdentityKind.google: FakeIdentity(IdentityKind.google), IdentityKind.apple: FakeIdentity(IdentityKind.apple)},
+        client: MockClient((r) async => http.Response('', 500)),
+      ),
+    );
+    await t.pumpWidget(host(s, const WLogin()));
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Continue with Apple'), findsOneWidget);
+    expect(find.text('Continue without signing in'), findsOneWidget);
+    expect(find.textContaining('Google or Apple will know'), findsOneWidget);
+  });
+
+  testWidgets('an Android phone shows Google only; a failed sign-in shows why and stays', (t) async {
+    final s = AppStore(
+      seedDemo: false,
+      session: AdvisorSession(
+        baseUrl: Uri.parse('https://advisor.test'),
+        identities: {IdentityKind.google: FakeIdentity(IdentityKind.google)},
+        client: MockClient((r) async => http.Response('', 500)),
+      ),
+    );
+    await t.pumpWidget(host(s, const WLogin()));
+    expect(find.text('Continue with Apple'), findsNothing);
+    await t.tap(find.text('Continue with Google'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('not working'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(s.log, isEmpty);
+  });
+
+  testWidgets('with no sign-in available (prototype) only "continue without signing in" is shown', (t) async {
+    final s = AppStore(seedDemo: false);
+    await t.pumpWidget(host(s, const WLogin()));
+    expect(find.text('Continue without signing in'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
+    expect(find.text('Continue with Apple'), findsNothing);
+  });
+}

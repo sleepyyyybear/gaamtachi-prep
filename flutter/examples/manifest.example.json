@@ -1,0 +1,24 @@
+{
+ "safety_net": {
+  "kind": "laya",
+  "runtime": "tflite",
+  "files": {
+   "model": "laya.tflite",
+   "tokenizer": "laya_tokenizer.json",
+   "config": "laya_safety.json"
+  },
+  "output_shapes": {
+   "token_logits": [
+    1,
+    256
+   ],
+   "pooled_cls": [
+    1,
+    768
+   ]
+  }
+ },
+ "sha256": {
+  "laya.tflite": "<filled by tool/export_models.py>"
+ }
+}

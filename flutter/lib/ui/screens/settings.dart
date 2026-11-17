@@ -1,0 +1,289 @@
+// Generated screens (layout + interactions). Interactions call the store, which appends events.
+import 'package:flutter/material.dart';
+import '../../app/routes.dart';
+import '../../l10n/l10n.dart';
+import '../kit.dart';
+
+/// Settings
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = StoreScope.of(context);
+    return WScaffold(
+      title: 'Settings',
+      back: false,
+      nav: 3,
+      children: [
+        WH('Settings'),
+        WS('My PrEP'),
+        WRow('My schedule', to: R.myPrEP),
+        WRow('My history and settings', to: R.myData),
+        WRow('How Gaâmtachi works', to: R.intro1),
+        WS('Privacy'),
+        WRow('Privacy and reminders', to: R.privacy),
+        WRow('Consent history', to: R.consentHistory),
+        WS('Your pet'),
+        WRow('Change animal or name', to: R.companionSettings),
+        WRow('How firm should Bông be?', to: R.petTone),
+        WRow('What Bông remembers', to: R.petMemory),
+        WS('AI'),
+        WRow('AI Advisor', sub: 'Off by default', to: R.advisorConsent),
+        WRow('What the Advisor remembers', to: R.advisorMemory),
+        WRow('Phone performance', to: R.performance),
+        WS('Account and backup'),
+        WRow('Backup', sub: tr('{backupStatus}', {'backupStatus': s.backupStatus}), to: R.backup),
+        WRow('My devices', to: R.devices),
+        WRow('Language', to: R.language),
+        WRow('Log out', to: R.logOut),
+        WRow('Delete my account and data', to: R.deleteAccount),
+      ],
+    );
+  }
+}
+
+/// Your companion (Change the animal or the name)
+class CompanionSettingsScreen extends StatelessWidget {
+  const CompanionSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Your companion',
+      children: [
+        WH('Your companion'),
+        WCompanionPicker(firstRun: false),
+      ],
+    );
+  }
+}
+
+/// My history and settings
+class MyDataScreen extends StatelessWidget {
+  const MyDataScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'My history and settings',
+      children: [
+        WH('My history and settings'),
+        WMyData(),
+      ],
+    );
+  }
+}
+
+/// Privacy and reminders
+class PrivacyScreen extends StatelessWidget {
+  const PrivacyScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Privacy and reminders',
+      children: [
+        WField('Reminder wording', hint: 'Time to feed your pet', obscure: false, lines: 1, draft: 'reminderText'),
+        WBtn('Save wording', to: null, act: (c) StoreScope.of(c).saveReminderText()),
+        WSwitch('Hide the app when I leave it', on: true, setting: 'hideOnLeave'),
+        WSwitch('Home-screen widget', on: false, sub: 'Shows a generic pet, never your mood', setting: 'widget'),
+        WSwitch('Pet sounds and voice', on: false, sub: 'Off by default', setting: 'petSounds'),
+        WRow('PIN lock', to: R.pinSettings),
+        WSwitch('Encrypted backup', on: true, setting: 'backupOn'),
+        WRow('Backup', to: R.backup),
+      ],
+    );
+  }
+}
+
+/// Consent history
+class ConsentHistoryScreen extends StatelessWidget {
+  const ConsentHistoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Consent history',
+      children: [
+        WH('What you agreed to'),
+        WConsentHistory(),
+      ],
+    );
+  }
+}
+
+/// What Bông remembers
+class PetMemoryScreen extends StatelessWidget {
+  const PetMemoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'What Bông remembers',
+      children: [
+        WH('What Bông remembers'),
+        WCard(children: [WP('Bông does not keep notes about what you say. What you type to Bông is not saved.'), WP('Bông only knows your days together, your streak and your coins.')]),
+        WNote('Sensitive things are never brought up unless you do.', tone: 'info'),
+      ],
+    );
+  }
+}
+
+/// What the Advisor remembers
+class AdvisorMemoryScreen extends StatelessWidget {
+  const AdvisorMemoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = StoreScope.of(context);
+    return WScaffold(
+      title: 'What the Advisor remembers',
+      children: [
+        WH('What the Advisor remembers'),
+        WCard(children: [WP('The Advisor keeps nothing between questions. Each question is sent on its own, with a short summary: your regimen and streak.'), WRow('Questions left this month', sub: tr('{advisorQuestionsLeft}', {'advisorQuestionsLeft': s.advisorQuestionsLeft})), WRow('Answers you found helpful', sub: tr('{advisorHelped} of {advisorRated}', {'advisorHelped': s.advisorHelped, 'advisorRated': s.advisorRated}))]),
+        WNote('Never kept: dose log, journal, name, phone number.', tone: 'info'),
+        WBtn('Turn off the Advisor', to: null, act: (c) { StoreScope.of(c).setConsent('advisor', false); return kStay; }),
+        WAdvisorDelete(),
+      ],
+    );
+  }
+}
+
+/// Phone performance
+class PerformanceScreen extends StatelessWidget {
+  const PerformanceScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Phone performance',
+      children: [
+        WH('Phone performance'),
+        WRadio('Automatic', selected: true, sub: 'Full on this phone'),
+        WRadio('Saver', selected: false, sub: 'Written phrases, no generation'),
+        WRadio('Minimal', selected: false, sub: 'Reminders and logging only'),
+        WSwitch('Download models on Wi-Fi only', on: true, setting: 'wifiOnly'),
+        WNote('Safety help works in every mode.', tone: 'good'),
+      ],
+    );
+  }
+}
+
+/// My devices
+class DevicesScreen extends StatelessWidget {
+  const DevicesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'My devices',
+      children: [
+        WH('My devices'),
+        WCard(children: [WP('This phone'), WSwitch('Sends my reminders', on: true, setting: 'remindersHere')]),
+        WS('A new phone can bring your data back with your backup key, from your own cloud storage.'),
+      ],
+    );
+  }
+}
+
+/// Backup
+class BackupScreen extends StatelessWidget {
+  const BackupScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Backup',
+      children: [
+        WH('Backup'),
+        WBackup(),
+      ],
+    );
+  }
+}
+
+/// Your backup key
+class BackupKeyScreen extends StatelessWidget {
+  const BackupKeyScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Your backup key',
+      children: [
+        WH('Your backup key'),
+        WBackupKey(),
+      ],
+    );
+  }
+}
+
+/// How firm should Bông be?
+class PetToneScreen extends StatelessWidget {
+  const PetToneScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'How firm should Bông be?',
+      children: [
+        WH('How firm should Bông be?'),
+        WPetTone(),
+      ],
+    );
+  }
+}
+
+/// Log out
+class LogOutScreen extends StatelessWidget {
+  const LogOutScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Log out',
+      children: [
+        WH('Log out?'),
+        WLogOut(),
+      ],
+    );
+  }
+}
+
+/// Language
+class LanguageScreen extends StatelessWidget {
+  const LanguageScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Language',
+      children: [
+        WLanguagePicker(),
+        WS('Safety help and reminders work in both languages. Some wording is still being reviewed.'),
+        WBtn('Done', to: kBack, primary: true),
+      ],
+    );
+  }
+}
+
+/// Delete my account
+class DeleteAccountScreen extends StatelessWidget {
+  const DeleteAccountScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Delete my account',
+      children: [
+        WH('Delete my account'),
+        WP('This removes your backup from your cloud storage, your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.'),
+        WCheck('Also erase the data on this phone', on: false),
+        WCheck('I understand this is permanent', on: false),
+        WBtn('Delete my account', to: R.main, primary: true, act: (c) => StoreScope.of(c).deleteAccount()),
+        WLink('Cancel', to: R.settings),
+      ],
+    );
+  }
+}

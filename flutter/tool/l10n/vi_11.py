@@ -1,0 +1,15 @@
+VI = {
+"What stays on your phone": "Những gì được giữ trên điện thoại của bạn",
+"Your doses, tests and notes are saved on this phone, locked with your password. Only dates and counts are kept. Test results are never asked for.": "Các liều thuốc, lần xét nghiệm và ghi chú của bạn được lưu trên điện thoại này, khóa bằng mật khẩu của bạn. Chỉ lưu ngày và số lượng. Kết quả xét nghiệm không bao giờ được hỏi đến.",
+"Nothing is sent without asking": "Không gì được gửi đi nếu chưa hỏi bạn",
+"Your backup is locked with your password. The AI Advisor stays off until you agree, and you can change your mind any time in Settings.": "Bản sao lưu được khóa bằng mật khẩu của bạn. Cố vấn AI luôn tắt cho đến khi bạn đồng ý, và bạn có thể đổi ý bất cứ lúc nào trong Cài đặt.",
+"Private when you need it": "Riêng tư khi bạn cần",
+"Reminders use neutral words. When you leave the app, its screen is hidden. The Help button is always there if something feels urgent.": "Lời nhắc dùng từ ngữ trung tính. Khi bạn rời khỏi ứng dụng, màn hình sẽ được ẩn đi. Nút Trợ giúp luôn có sẵn nếu có việc gấp.",
+"Start with Bông": "Bắt đầu cùng Bông",
+"Skip": "Bỏ qua",
+"How Gaâmtachi works": "Gaâmtachi hoạt động thế nào",
+"Next": "Tiếp",
+"How it works: 1 of 3": "Cách hoạt động: 1/3",
+"How it works: 2 of 3": "Cách hoạt động: 2/3",
+"How it works: 3 of 3": "Cách hoạt động: 3/3",
+}

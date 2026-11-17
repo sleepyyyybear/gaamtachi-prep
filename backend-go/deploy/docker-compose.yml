@@ -1,0 +1,18 @@
+services:
+  mysql:
+    image: mysql:8.4
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_ROOT_PASSWORD: root     # development only; used as DATABASE_ADMIN_URL by `advisor initdb`
+    volumes: [mysqldata:/var/lib/mysql]
+    ports: ["127.0.0.1:3306:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  qdrant:
+    image: qdrant/qdrant:latest   # pin a version in production
+    volumes: [qdrant:/qdrant/storage]
+    ports: ["127.0.0.1:6333:6333", "127.0.0.1:6334:6334"]
+volumes: { mysqldata: {}, qdrant: {} }

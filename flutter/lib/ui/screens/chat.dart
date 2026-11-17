@@ -1,0 +1,156 @@
+// Generated screens (layout + interactions). Interactions call the store, which appends events.
+import 'package:flutter/material.dart';
+import '../../app/routes.dart';
+import '../../l10n/l10n.dart';
+import '../kit.dart';
+
+/// Chat: Bông
+class AskScreen extends StatelessWidget {
+  const AskScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Chat: Bông',
+      nav: 1,
+      help: true,
+      children: [
+        WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
+        WTabs(['Bông', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
+        WChatLive('pet'),
+        WLink('Ask the AI Advisor', to: R.advisorConsent),
+        WLink('Find my clinic', to: R.clinicList),
+        WProto('Prototype: switch internet off', to: R.askOffline, act: (c) { StoreScope.of(c).toggleOnline(false); return null; }),
+        WProto('Prototype: mic is listening', to: R.askListening),
+      ],
+      bottom: [
+        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
+      ],
+    );
+  }
+}
+
+/// Chat: Bông, listening (Mic state (not a separate board in the mockup))
+class AskListeningScreen extends StatelessWidget {
+  const AskListeningScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Chat: Bông, listening',
+      nav: 1,
+      help: true,
+      children: [
+        WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
+        WTabs(['Bông', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
+        WChatLive('pet'),
+        WListening(),
+        WS('When you stop, your words appear in the box. Nothing is sent until you press Send.'),
+      ],
+      bottom: [
+        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
+      ],
+    );
+  }
+}
+
+/// Chat: Bông (offline)
+class AskOfflineScreen extends StatelessWidget {
+  const AskOfflineScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Chat: Bông (offline)',
+      nav: 1,
+      help: true,
+      children: [
+        WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
+        WTabs(['Bông', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
+        WNote('You\'re offline. Bông still works.', tone: 'info'),
+        WChatLive('pet'),
+        WProto('Prototype: back online', to: R.ask, act: (c) { StoreScope.of(c).toggleOnline(true); return null; }),
+      ],
+      bottom: [
+        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
+      ],
+    );
+  }
+}
+
+/// Before you ask the AI Advisor
+class AdvisorConsentScreen extends StatelessWidget {
+  const AdvisorConsentScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Before you ask the AI Advisor',
+      nav: 1,
+      children: [
+        WPet(label: 'Bông with a helper', size: 90, mood: WPetMood.calm),
+        WH('Before you ask the AI Advisor'),
+        WCard(children: [WS('What it sees'), WP('Your question, with phone numbers, emails and links removed, and a short summary: your regimen and streak. Please do not type your name or where you live.')]),
+        WCard(children: [WS('What it never sees'), WP('Your dose log, your journal, your name and your phone number.')]),
+        WCard(children: [WS('Signing in'), WP('The Advisor needs you to sign in with Google or Apple, only to keep a fair monthly limit. It knows you by a code made from your sign-in. It never sees your name or email. Google or Apple will know you use this app.')]),
+        WNote('It is an AI, not a doctor. Answers are labelled and cite guidelines.', tone: 'info'),
+        WCheck('I understand and I agree', on: false),
+        WAdvisorAgree(),
+        WBtn('No thanks', to: R.ask),
+      ],
+    );
+  }
+}
+
+/// Chat: AI Advisor
+class AdvisorChatScreen extends StatelessWidget {
+  const AdvisorChatScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = StoreScope.of(context);
+    return WScaffold(
+      title: 'Chat: AI Advisor',
+      nav: 1,
+      help: true,
+      children: [
+        WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
+        WTabs(['Bông', 'AI Advisor'], index: 1, routes: [R.ask, R.advisorChat]),
+        WNote('AI Advisor · not a doctor', tone: 'info'),
+        WChatLive('ai'),
+        WAdvisorFeedback(),
+        WS(tr('Questions left this month: {advisorQuestionsLeft}', {'advisorQuestionsLeft': s.advisorQuestionsLeft})),
+        WLink('What the Advisor remembers', to: R.advisorMemory),
+        WProto('Prototype: switch internet off', to: R.advisorOffline, act: (c) { StoreScope.of(c).toggleOnline(false); return null; }),
+      ],
+      bottom: [
+        WInputBar('Ask the Advisor…', mic: true, enabled: true, channel: 'ai'),
+      ],
+    );
+  }
+}
+
+/// Chat: AI Advisor (offline)
+class AdvisorOfflineScreen extends StatelessWidget {
+  const AdvisorOfflineScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Chat: AI Advisor (offline)',
+      nav: 1,
+      help: true,
+      children: [
+        WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
+        WTabs(['Bông', 'AI Advisor'], index: 1, routes: [R.ask, R.advisorChat]),
+        WNote('Needs internet', tone: 'warn'),
+        WChatLive('ai'),
+        WCard(children: [WP('While you\'re offline:'), WBtn('Ask Bông', to: R.ask), WBtn('Find my clinic', to: R.clinicList)]),
+        WProto('Prototype: back online', to: R.advisorChat, act: (c) { StoreScope.of(c).toggleOnline(true); return null; }),
+      ],
+      bottom: [
+        WInputBar('Needs internet', mic: true, enabled: false, channel: 'ai'),
+      ],
+    );
+  }
+}

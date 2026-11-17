@@ -1,0 +1,58 @@
+name: gaamtachi
+description: Gaamtachi app skeleton. Clickable screens, event-sourced store, clinical and game engines.
+publish_to: none
+version: 0.2.0
+environment:
+  sdk: ">=3.6.0 <4.0.0"
+  flutter: ">=3.27.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  google_fonts: ^6.2.1
+  sqflite_sqlcipher: ^3.1.0
+  flutter_secure_storage: ^9.2.2
+  path: ^1.9.0
+  cryptography: ^2.7.0
+  http: ^1.2.2
+  google_sign_in: ^7.0.0   # 7.x API (initialize / authenticate / authorizationClient); check the current version
+  sign_in_with_apple: ^6.1.0
+  path_provider: ^2.1.4
+  shared_preferences: ^2.3.2   # the browser build's event log (localStorage)
+  url_launcher: ^6.3.1
+  speech_to_text: ^7.0.0
+  workmanager: ^0.5.2
+  onnxruntime: ^1.4.1
+  tflite_flutter: ^0.11.0
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.10.0
+  flutter_timezone: ^3.0.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.3
+  flutter_native_splash: ^2.4.1
+flutter:
+  uses-material-design: true
+
+# Launcher icons: `python3 tool/make_icons.py` draws assets/icon/*.png from Bông's own shapes,
+# then `dart run flutter_launcher_icons` writes them into the Android and iOS projects.
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/icon.png"
+  remove_alpha_ios: true
+  adaptive_icon_background: "#DDEFE9"
+  adaptive_icon_foreground: "assets/icon/icon_foreground.png"
+  adaptive_icon_monochrome: "assets/icon/icon_monochrome.png"
+
+# Splash screen: Bông on the app's mint colour, nothing that names the app's purpose.
+# `dart run flutter_native_splash:create` writes it into the Android and iOS projects.
+flutter_native_splash:
+  color: "#DDEFE9"
+  image: assets/icon/splash.png
+  android_12:
+    color: "#DDEFE9"
+    image: assets/icon/splash.png

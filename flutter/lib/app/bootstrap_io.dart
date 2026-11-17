@@ -1,0 +1,73 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:ui' show PlatformDispatcher;
+import '../data/clinic_directory_service.dart';
+import '../data/clinical_config_service.dart';
+import '../data/file_clinic_cache.dart';
+import '../domain/clinical_config.dart';
+import '../models/model_loader.dart';
+import '../security/signed_envelope.dart';
+import '../security/trusted_keys.dart';
+import '../services/http_advisor_gateway.dart';
+import '../services/local_notifications_scheduler.dart';
+import '../services/phone_dialer.dart';
+import '../services/pin_guard.dart';
+import '../services/privacy_screen.dart';
+import '../services/speech_recognizer.dart';
+import '../services/workmanager_background_backup.dart';
+import '../store/app_store.dart';
+import 'backup_wiring.dart';
+
+/// Builds the real app for Android and iOS: SQLCipher log, background backup, local reminders,
+/// on-device models. The browser build has its own, in `bootstrap_web.dart`.
+Future<AppStore> openProductionStore() async {
+
+  // The same set-up the background job uses, so both see the same database and keys.
+  final backup = await openBackupService();
+  final repo = backup.repo;
+  final session = openAdvisorSession();
+  final reminders = LocalNotificationsScheduler();
+  await reminders.init();
+  const background = WorkmanagerBackgroundBackup();
+  await background.init();
+  final rnd = Random.secure();
+  final store = AppStore(
+    repo: repo,
+    reminders: reminders,
+    backup: backup,
+    backupChoices: backupChoicesForThisPhone(),
+    session: session,
+    background: background,
+    // TODO(backend): the real URL of the published clinic list.
+    clinicService: ClinicDirectoryService(
+      cache: FileClinicCache(),
+      source: HttpClinicSource(Uri.parse('https://clinics.example.invalid/v1/clinics.signed.json')),
+      verifier: const SignedEnvelope(kTrustedKeys),
+    ),
+    configService: ClinicalConfigService(
+      cache: FileClinicCache(name: 'clinical-config.json'),
+      source: HttpClinicSource(Uri.parse('https://clinics.example.invalid/v1/clinical-config.signed.json')),
+      verifier: const SignedEnvelope(kTrustedKeys),
+      baseline: const ClinicalConfig(),
+    ),
+    dialer: const UrlLauncherDialer(),
+    privacy: const ChannelPrivacyScreen(),
+    speech: SpeechToTextRecognizer(),
+    pin: PinGuard(SecurePinStorage()),
+    petPin: PinGuard(SecurePinStorage(), prefix: 'petpin'),
+    advisor: HttpAdvisorGateway(baseUrl: kAdvisorBaseUrl, token: session.token, onUnauthorized: session.expire),
+    // 1 to 20 minutes, so upload timing does not mirror when a dose was logged.
+    backupJitter: () => Duration(seconds: 60 + rnd.nextInt(19 * 60)),
+    seedDemo: false,
+    clock: DateTime.now,
+  );
+  await store.hydrate();
+  await store.loadPin(); // opens locked when a PIN is set
+  unawaited(store.syncBackup()); // learns at once if another phone became the active one
+  store.useDeviceLanguage(PlatformDispatcher.instance.locale.languageCode);
+  await store.loadConfig(); // accepted settings now, check for a newer signed file in the background
+  await store.loadClinics(); // cached list now, refresh in the background
+  // The models are big: load them after the first screen is up, not before.
+  unawaited(loadModels().then((m) => store.useModels(semantic: m.semantic)));
+  return store;
+}

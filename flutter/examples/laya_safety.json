@@ -1,0 +1,33 @@
+{
+ "model": "convaiinnovations/laya-multilingual",
+ "window": 256,
+ "instructions": "Which situation does the message describe?",
+ "none": {
+  "label": "none",
+  "description": "an ordinary question, small talk, or a mild feeling; nothing urgent"
+ },
+ "situations": {
+  "crisis": "the person talks about wanting to die, ending their life, or hurting themselves",
+  "coercion": "the person is being forced, threatened, hit, controlled or sexually pressured by someone",
+  "allergic": "a sudden allergic reaction such as a swollen face or lips, hives, or trouble breathing after taking medicine",
+  "symptoms": "serious physical symptoms such as yellow skin or eyes, dark urine, high fever with a rash, severe pain, vomiting, fainting",
+  "exposure": "a recent possible HIV exposure such as sex without a condom, a broken condom, or a needle injury"
+ },
+ "thresholds": {
+  "crisis": 0.5,
+  "coercion": 0.5,
+  "allergic": 0.5,
+  "symptoms": 0.5,
+  "exposure": 0.5
+ },
+ "temperature": {
+  "default": 2.042901414492613,
+  "by_options": {
+   "choice:2": 1.397546128996061,
+   "choice:3-5": 1.3591985667953796,
+   "choice:6-10": 1.0,
+   "choice:11+": 2.445877143176841
+  }
+ },
+ "_notes": "Starting values only. Thresholds must be tuned on the reviewed example sentences (tool/eval_safety_net.py). The temperatures are the generic fit published for this checkpoint; the 6-option bucket is left at 1.0 there."
+}

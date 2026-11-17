@@ -1,0 +1,8 @@
+# One PubMed query per line. Fixed text chosen by the team: never put user questions here.
+("pre-exposure prophylaxis"[tiab] AND HIV[tiab]) AND (adherence[tiab] OR "missed dose"[tiab] OR "missed doses"[tiab])
+("pre-exposure prophylaxis"[tiab] AND HIV[tiab]) AND ("on-demand"[tiab] OR "event-driven"[tiab] OR "2-1-1"[tiab] OR intermittent[tiab])
+("pre-exposure prophylaxis"[tiab] AND HIV[tiab]) AND (tenofovir[tiab] AND (renal[tiab] OR kidney[tiab] OR "side effect*"[tiab] OR adverse[tiab]))
+("pre-exposure prophylaxis"[tiab] AND HIV[tiab]) AND (injectable[tiab] OR cabotegravir[tiab] OR lenacapavir[tiab])
+("pre-exposure prophylaxis"[tiab] AND HIV[tiab]) AND (stigma[tiab] OR disclosure[tiab] OR privacy[tiab])
+("pre-exposure prophylaxis"[tiab] AND HIV[tiab]) AND (Vietnam[tiab] OR "Southeast Asia"[tiab])
+("post-exposure prophylaxis"[tiab] AND HIV[tiab]) AND (72[tiab] OR initiation[tiab] OR adherence[tiab])

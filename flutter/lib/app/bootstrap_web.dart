@@ -1,0 +1,72 @@
+import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
+
+import '../data/clinic_directory_service.dart';
+import '../data/clinical_config_service.dart';
+import '../data/key_vault.dart';
+import '../data/web_event_repository.dart';
+import '../domain/clinical_config.dart';
+import '../security/signed_envelope.dart';
+import '../security/trusted_keys.dart';
+import '../data/backup/backup_provider.dart';
+import '../services/auth/advisor_session.dart';
+import '../services/auth/identity.dart';
+import '../services/http_advisor_gateway.dart';
+import '../services/phone_dialer.dart';
+import '../services/pin_guard.dart';
+import '../store/app_store.dart';
+import 'advisor_config.dart';
+
+/// Builds the app for the browser (Flutter web). Same store, screens and rules as the phone
+/// app; what the browser cannot do is switched off instead of faked:
+///
+/// - Log: encrypted entries in the browser's storage ([WebEventRepository]). Weaker than the
+///   phone's keystore: anyone who can use this browser profile can read it.
+/// - Reminders: none. A web page cannot wake itself at dose time when it is closed.
+/// - Backup and Advisor sign-in: off (no Google or Apple sign-in wired for the web yet), so
+///   the sign-in screen offers only "Continue without signing in".
+/// - On-device safety models: off. The written safety rules still run.
+/// - Background jobs, microphone, screen-capture blocking: none.
+///
+/// To put the web build on a server, see the README ("Web").
+Future<AppStore> openProductionStore() async {
+  final repo = await WebEventRepository.open(SecureKeyVault());
+  // No identity providers on the web yet, so nobody can sign in to the Advisor here. The
+  // session is still created: without one the store treats the Advisor as the prototype stub
+  // and would show its placeholder text as if it were an answer.
+  final session = AdvisorSession(
+    baseUrl: kAdvisorBaseUrl,
+    identities: const <IdentityKind, IdentityPort>{},
+    store: SecureSessionStore(),
+  );
+  final store = AppStore(
+    repo: repo,
+    backupChoices: const <BackupProviderKind>[],
+    session: session,
+    advisor: HttpAdvisorGateway(baseUrl: kAdvisorBaseUrl, token: session.token, onUnauthorized: session.expire),
+    // The signed clinic list and settings are public data; the browser keeps them in memory
+    // and fetches them again on each visit.
+    clinicService: ClinicDirectoryService(
+      cache: InMemoryClinicCache(),
+      source: HttpClinicSource(Uri.parse('https://clinics.example.invalid/v1/clinics.signed.json')),
+      verifier: const SignedEnvelope(kTrustedKeys),
+    ),
+    configService: ClinicalConfigService(
+      cache: InMemoryClinicCache(),
+      source: HttpClinicSource(Uri.parse('https://clinics.example.invalid/v1/clinical-config.signed.json')),
+      verifier: const SignedEnvelope(kTrustedKeys),
+      baseline: const ClinicalConfig(),
+    ),
+    dialer: const UrlLauncherDialer(),
+    pin: PinGuard(SecurePinStorage()),
+    petPin: PinGuard(SecurePinStorage(), prefix: 'petpin'),
+    seedDemo: false,
+    clock: DateTime.now,
+  );
+  await store.hydrate();
+  await store.loadPin();
+  store.useDeviceLanguage(PlatformDispatcher.instance.locale.languageCode);
+  await store.loadConfig();
+  await store.loadClinics();
+  return store;
+}

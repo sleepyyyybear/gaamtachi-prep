@@ -1,0 +1,16 @@
+VI = {
+"Change password": "Đổi mật khẩu",
+"Current password": "Mật khẩu hiện tại",
+"New password": "Mật khẩu mới",
+"Repeat the new password": "Nhập lại mật khẩu mới",
+"Changing…": "Đang đổi…",
+"If you forget your password, nobody can restore your backup.": "Nếu bạn quên mật khẩu, không ai có thể khôi phục bản sao lưu của bạn.",
+"This makes a new copy of your backup, so it needs the internet and takes a few seconds. Your other phones will need to log out and restore with the new password.": "Việc này tạo một bản sao lưu mới, nên cần có internet và mất vài giây. Các điện thoại khác của bạn sẽ cần đăng xuất và khôi phục bằng mật khẩu mới.",
+"Backup is off, so there is no password to change.": "Sao lưu đang tắt, nên không có mật khẩu để đổi.",
+"That is not your current password.": "Đó không phải mật khẩu hiện tại của bạn.",
+"The new password must be different from the current one.": "Mật khẩu mới phải khác mật khẩu hiện tại.",
+"Could not reach the server. Nothing was changed. Try again when you are online.": "Không kết nối được máy chủ. Chưa có gì bị thay đổi. Hãy thử lại khi có mạng.",
+"Another phone uploaded at the same moment. Nothing was changed. Try again.": "Một điện thoại khác vừa tải lên cùng lúc. Chưa có gì bị thay đổi. Hãy thử lại.",
+"Password changed. On your other phones, log out and restore with the new password.": "Đã đổi mật khẩu. Trên các điện thoại khác, hãy đăng xuất và khôi phục bằng mật khẩu mới.",
+"The password was changed on another phone. Log out here and restore with the new password.": "Mật khẩu đã được đổi trên một điện thoại khác. Hãy đăng xuất ở đây và khôi phục bằng mật khẩu mới.",
+}

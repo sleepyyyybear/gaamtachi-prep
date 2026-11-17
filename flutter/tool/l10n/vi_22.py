@@ -1,0 +1,21 @@
+# DRAFT Vietnamese for choosing and naming the companion. Needs review by a Vietnamese speaker.
+VI = {
+"Choose your companion": "Chọn người bạn đồng hành",
+"Bông will be with you every day. Pick a puppy or a kitten, and give it a name.": "Bông sẽ ở bên bạn mỗi ngày. Hãy chọn chó con hoặc mèo con, rồi đặt tên cho bạn ấy.",
+"Change animal or name": "Đổi con vật hoặc tên",
+"Your companion": "Người bạn đồng hành của bạn",
+"Puppy": "Chó con",
+"Kitten": "Mèo con",
+"Cheerful, always waiting for you": "Vui vẻ, luôn chờ bạn",
+"Gentle and quiet": "Dịu dàng, kín đáo",
+"Chosen": "Đã chọn",
+"Your pet's name": "Tên của thú cưng",
+"You can change the animal and the name any time in Settings.": "Bạn có thể đổi con vật và tên bất cứ lúc nào trong Cài đặt.",
+"Your days, coins and history stay the same.": "Chuỗi ngày, xu và lịch sử của bạn vẫn được giữ nguyên.",
+"Use at least 2 letters.": "Hãy dùng ít nhất 2 chữ cái.",
+"Use at most 16 characters.": "Hãy dùng tối đa 16 ký tự.",
+"A name cannot hold a phone number, email or link.": "Tên không được chứa số điện thoại, email hay đường dẫn.",
+"Use letters, numbers, spaces, - or ' only.": "Chỉ dùng chữ cái, số, khoảng trắng, dấu - hoặc dấu '.",
+"Please pick a different name.": "Hãy chọn một tên khác nhé.",
+"Please pick a name that is not a health word. Your pet's name can show on your lock screen.": "Hãy chọn một tên không phải từ về sức khỏe. Tên thú cưng có thể hiện trên màn hình khóa của bạn.",
+}

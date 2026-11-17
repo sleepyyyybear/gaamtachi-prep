@@ -1,0 +1,16 @@
+VI = {
+"Pet-only PIN": "Mã PIN chỉ-có-thú-cưng",
+"Pet-only PIN is on.": "Đã bật mã PIN chỉ-có-thú-cưng.",
+"Pet-only PIN is off.": "Đã tắt mã PIN chỉ-có-thú-cưng.",
+"A second PIN that opens a room with only Bông in it: nothing about doses, schedule or clinics. Use it if someone makes you open the app.": "Một mã PIN thứ hai mở ra căn phòng chỉ có Bông: không có gì về liều thuốc, lịch hay phòng khám. Dùng khi có người bắt bạn mở ứng dụng.",
+"Set a pet-only PIN": "Đặt mã PIN chỉ-có-thú-cưng",
+"Save pet-only PIN": "Lưu mã PIN chỉ-có-thú-cưng",
+"Turn off pet-only PIN": "Tắt mã PIN chỉ-có-thú-cưng",
+"Turn on the PIN lock first.": "Hãy bật khóa PIN trước.",
+"Use a different PIN from your main one.": "Hãy dùng mã PIN khác với mã chính của bạn.",
+"Use a different PIN from your pet-only one.": "Hãy dùng mã PIN khác với mã chỉ-có-thú-cưng của bạn.",
+"Bông is happy you are here.": "Bông vui vì bạn ở đây.",
+"Yum! Thank you.": "Ngon quá! Cảm ơn bạn.",
+"That was fun!": "Vui quá!",
+"Do I look good?": "Mình trông có xinh không?",
+}

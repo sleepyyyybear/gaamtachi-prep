@@ -1,0 +1,273 @@
+// Package config reads the process configuration from environment variables (BACKEND_SPEC §3).
+package config
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config is the whole configuration. It is read once at start and never changes.
+type Config struct {
+	HTTPAddr  string
+	AdminAddr string
+	AppEnv    string
+
+	DatabaseURL string
+
+	// Identity.
+	IdentityHMACKey []byte
+	GoogleClientIDs []string
+	AppleClientIDs  []string
+	GoogleJWKSURL   string
+	AppleJWKSURL    string
+	SessionTTL      time.Duration
+	TrustedProxies  []netip.Prefix
+	RateAuthPerMin  int
+	RateAdvisorMin  int
+	RateIdentityMin int
+	AdvisorMonthCap int
+	AdvisorTimeout  time.Duration
+	SignedFilesDir  string
+
+	// Chat model (Genkit, OpenAI-compatible).
+	ChatBaseURL string
+	ChatAPIKey  string
+	ChatModel   string
+
+	// Embeddings (Genkit, OpenAI-compatible).
+	EmbedBaseURL        string
+	EmbedAPIKey         string
+	EmbedModel          string
+	EmbedDim            int
+	EmbedSendDimensions bool
+	EmbedInputTypeMode  string // field | suffix | none
+
+	// Reranker (plain HTTP; Genkit has no rerank action).
+	RerankURL      string
+	RerankAPIKey   string
+	RerankModel    string
+	RerankStyle    string // nvidia | cohere
+	RerankTopN     int
+	RerankMinScore *float64
+
+	// Qdrant.
+	QdrantHost       string
+	QdrantPort       int
+	QdrantAPIKey     string
+	QdrantTLS        bool
+	QdrantCollection string
+
+	// Retrieval and pipeline switches.
+	RetrieveK         int
+	RewriteEnabled    bool
+	GroundingMinScore float64 // 0 = measured and logged only
+}
+
+// Load reads and validates the environment.
+func Load() (*Config, error) {
+	var errs []error
+	req := func(name string) string {
+		v := strings.TrimSpace(os.Getenv(name))
+		if v == "" {
+			errs = append(errs, fmt.Errorf("%s is required", name))
+		}
+		return v
+	}
+	str := func(name, def string) string {
+		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+			return v
+		}
+		return def
+	}
+	num := func(name string, def int) int {
+		v := strings.TrimSpace(os.Getenv(name))
+		if v == "" {
+			return def
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: not a number", name))
+			return def
+		}
+		return n
+	}
+	boolean := func(name string, def bool) bool {
+		v := strings.TrimSpace(os.Getenv(name))
+		if v == "" {
+			return def
+		}
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: not a boolean", name))
+			return def
+		}
+		return b
+	}
+	list := func(v string) []string {
+		var out []string
+		for _, p := range strings.Split(v, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+
+	c := &Config{
+		HTTPAddr:  str("HTTP_ADDR", ":8080"),
+		AdminAddr: str("ADMIN_ADDR", "127.0.0.1:9090"),
+		AppEnv:    str("APP_ENV", "production"),
+
+		DatabaseURL: req("DATABASE_URL"),
+
+		GoogleClientIDs: list(req("GOOGLE_CLIENT_IDS")),
+		AppleClientIDs:  list(req("APPLE_CLIENT_IDS")),
+		GoogleJWKSURL:   str("GOOGLE_JWKS_URL", "https://www.googleapis.com/oauth2/v3/certs"),
+		AppleJWKSURL:    str("APPLE_JWKS_URL", "https://appleid.apple.com/auth/keys"),
+		RateAuthPerMin:  num("RATE_AUTH_PER_MIN", 10),
+		RateAdvisorMin:  num("RATE_ADVISOR_PER_MIN", 10),
+		RateIdentityMin: num("RATE_IDENTITY_PER_MIN", 20),
+		AdvisorMonthCap: num("ADVISOR_MONTHLY_CAP", 30),
+		SignedFilesDir:  req("SIGNED_FILES_DIR"),
+
+		ChatBaseURL: req("CHAT_BASE_URL"),
+		ChatAPIKey:  req("CHAT_API_KEY"),
+		ChatModel:   req("CHAT_MODEL"),
+
+		EmbedBaseURL:        req("EMBED_BASE_URL"),
+		EmbedAPIKey:         req("EMBED_API_KEY"),
+		EmbedModel:          req("EMBED_MODEL"),
+		EmbedDim:            num("EMBED_DIM", 0),
+		EmbedSendDimensions: boolean("EMBED_SEND_DIMENSIONS", true),
+		EmbedInputTypeMode:  str("EMBED_INPUT_TYPE_MODE", "field"),
+
+		RerankURL:    str("RERANK_URL", ""),
+		RerankAPIKey: str("RERANK_API_KEY", ""),
+		RerankModel:  str("RERANK_MODEL", ""),
+		RerankStyle:  str("RERANK_STYLE", "nvidia"),
+		RerankTopN:   num("RERANK_TOP_N", 5),
+
+		QdrantHost:       str("QDRANT_HOST", "localhost"),
+		QdrantPort:       num("QDRANT_GRPC_PORT", 6334),
+		QdrantAPIKey:     str("QDRANT_API_KEY", ""),
+		QdrantTLS:        boolean("QDRANT_TLS", false),
+		QdrantCollection: str("QDRANT_COLLECTION", "guidelines"),
+
+		RetrieveK:      num("RETRIEVE_K", 30),
+		RewriteEnabled: boolean("REWRITE_ENABLED", true),
+	}
+	if c.EmbedDim <= 0 {
+		errs = append(errs, errors.New("EMBED_DIM is required and must be positive"))
+	}
+
+	if v := strings.TrimSpace(os.Getenv("IDENTITY_HMAC_KEY")); v == "" {
+		errs = append(errs, errors.New("IDENTITY_HMAC_KEY is required"))
+	} else if key, err := base64.StdEncoding.DecodeString(v); err != nil || len(key) < 32 {
+		errs = append(errs, errors.New("IDENTITY_HMAC_KEY must be base64 of at least 32 bytes"))
+	} else {
+		c.IdentityHMACKey = key
+	}
+
+	c.SessionTTL = 30 * 24 * time.Hour
+	if v := os.Getenv("SESSION_TTL"); v != "" {
+		d, err := ParseDuration(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("SESSION_TTL: %w", err))
+		} else {
+			c.SessionTTL = d
+		}
+	}
+	c.AdvisorTimeout = time.Duration(num("ADVISOR_TIMEOUT_SECONDS", 22)) * time.Second
+
+	for _, p := range list(os.Getenv("TRUSTED_PROXIES")) {
+		prefix, err := netip.ParsePrefix(p)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("TRUSTED_PROXIES: %q is not a CIDR", p))
+			continue
+		}
+		c.TrustedProxies = append(c.TrustedProxies, prefix)
+	}
+
+	if v := strings.TrimSpace(os.Getenv("RERANK_MIN_SCORE")); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			errs = append(errs, errors.New("RERANK_MIN_SCORE: not a number"))
+		} else {
+			c.RerankMinScore = &f
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("GROUNDING_MIN_SCORE")); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || f < 0 || f > 1 {
+			errs = append(errs, errors.New("GROUNDING_MIN_SCORE: a number from 0 to 1"))
+		} else {
+			c.GroundingMinScore = f
+		}
+	}
+
+	switch c.EmbedInputTypeMode {
+	case "field", "suffix", "none":
+	default:
+		errs = append(errs, errors.New("EMBED_INPUT_TYPE_MODE must be field, suffix or none"))
+	}
+	switch c.RerankStyle {
+	case "nvidia", "cohere":
+	default:
+		errs = append(errs, errors.New("RERANK_STYLE must be nvidia or cohere"))
+	}
+	if c.AdvisorMonthCap < 1 || c.RetrieveK < 1 || c.RerankTopN < 1 {
+		errs = append(errs, errors.New("ADVISOR_MONTHLY_CAP, RETRIEVE_K and RERANK_TOP_N must be at least 1"))
+	}
+	// Genkit's Dev UI and trace store keep prompts and answers. That is a development tool only.
+	if c.AppEnv == "production" && os.Getenv("GENKIT_ENV") == "dev" {
+		errs = append(errs, errors.New("GENKIT_ENV=dev stores prompts and answers; refused when APP_ENV=production"))
+	}
+	return c, errors.Join(errs...)
+}
+
+// ParseDuration accepts Go durations plus a "d" suffix for days ("30d").
+func ParseDuration(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	if strings.HasSuffix(s, "d") {
+		n, err := strconv.Atoi(strings.TrimSuffix(s, "d"))
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("bad duration %q", s)
+		}
+		return time.Duration(n) * 24 * time.Hour, nil
+	}
+	return time.ParseDuration(s)
+}
+
+// DatabaseConfig is the small slice of configuration `advisor initdb` needs, so the command
+// works before any model, identity or Qdrant setting exists.
+type DatabaseConfig struct {
+	URL      string // DATABASE_URL: application account and database name
+	AdminURL string // DATABASE_ADMIN_URL: an account that may create databases and users
+	UserHost string // DATABASE_USER_HOST: host part of the application account, default "%"
+}
+
+// LoadDatabase reads the database settings only.
+func LoadDatabase() (*DatabaseConfig, error) {
+	c := &DatabaseConfig{
+		URL:      strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		AdminURL: strings.TrimSpace(os.Getenv("DATABASE_ADMIN_URL")),
+		UserHost: strings.TrimSpace(os.Getenv("DATABASE_USER_HOST")),
+	}
+	var errs []error
+	if c.URL == "" {
+		errs = append(errs, errors.New("DATABASE_URL is required"))
+	}
+	if c.AdminURL == "" {
+		errs = append(errs, errors.New("DATABASE_ADMIN_URL is required for initdb"))
+	}
+	if c.UserHost == "" {
+		c.UserHost = "%"
+	}
+	return c, errors.Join(errs...)
+}
