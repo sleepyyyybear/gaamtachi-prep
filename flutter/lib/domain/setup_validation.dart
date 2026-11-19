@@ -77,8 +77,8 @@ class SetupValidator {
     if (n == null) return tr('Choose the date of your next visit.');
     final today = DateTime(now.year, now.month, now.day);
     if (l.isAfter(today)) return tr('The last injection date cannot be in the future.');
-    if (n.isBefore(today)) return tr('Your next visit cannot be in the past.');
     if (!n.isAfter(l)) return tr('The next visit must come after the last injection.');
+    if (n.isBefore(today)) return tr('Your next visit cannot be in the past.');
     if (n.isAfter(DateTime(today.year + 1, today.month, today.day))) {
       return tr('Your next visit is more than a year away. Please check the date.');
     }

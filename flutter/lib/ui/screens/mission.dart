@@ -1,5 +1,5 @@
 // Generated screens (layout + interactions). Interactions call the store, which appends events.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
 import '../kit.dart';
@@ -35,17 +35,17 @@ class MissionScreen extends StatelessWidget {
       title: '2-1-1 mission',
       dark: true,
       help: true,
-      children: [
-        WPet(label: 'Bông with you', size: 90, mood: WPetMood.calm),
-        WH('Your 2-1-1 mission'),
-        WMissionSteps(),
-        WBtn('I took it', to: null, primary: true, act: (c) => StoreScope.of(c).missionTake()),
-      ],
       bottom: [
         WBtn('Another exposure? Log it', to: R.logExposure),
         WBtn('Something off plan? Get advice', to: R.help),
         WProto('Prototype: this step is late', to: R.missionLate),
         WS('If you miss a step, I won\'t guess. I\'ll point you to a clinic.'),
+      ],
+      children: [
+        WPet(label: 'Bông with you', size: 90, mood: WPetMood.calm),
+        WH('Your 2-1-1 mission'),
+        WMissionSteps(),
+        WBtn('I took it', to: null, primary: true, act: (c) => StoreScope.of(c).missionTake()),
       ],
     );
   }
@@ -131,7 +131,7 @@ class MissionCompleteScreen extends StatelessWidget {
       children: [
         WPet(label: 'Bông celebrating', size: 140, mood: WPetMood.happy),
         WH('Mission complete!'),
-        WCard(children: [WS('Coins found'), WH(tr('+{rewardCoins}', {'rewardCoins': s.rewardCoins})), WBar('This month\'s limit', s.missionUsed / 60, trail: tr('{missionUsed} of 60', {'missionUsed': s.missionUsed})), WS('The limit exists so the app never pays for more exposure.')], tone: 'warn'),
+        WCard(tone: 'warn', children: [WS('Coins found'), WH(tr('+{rewardCoins}', {'rewardCoins': s.rewardCoins})), WBar('This month\'s limit', s.missionUsed / 60, trail: tr('{missionUsed} of 60', {'missionUsed': s.missionUsed})), WS('The limit exists so the app never pays for more exposure.')]),
         WBtn('Back to Home', to: R.homeEvent, primary: true),
         WLink('Bông\'s room', to: R.petRoom),
       ],

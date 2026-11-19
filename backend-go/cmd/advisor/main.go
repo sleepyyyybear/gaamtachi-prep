@@ -7,7 +7,7 @@
 //	advisor seed             load the built-in starter knowledge (internal/seed/content); initdb does this
 //	                         too outside production, or in production when SEED_CONTENT=true
 //	advisor pubmed <dir>     write PubMed abstracts to a folder for clinical review
-//	advisor crawl <urls> <dir>  save the text of listed hospital/ministry pages as .raw files to rewrite by hand
+//	advisor crawl <urls> <dir>  save the text of listed hospital/ministry pages as .md files as clean markdown
 package main
 
 import (
@@ -25,6 +25,7 @@ import (
 
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/auth"
+	"github.com/gaamtachi/advisor/internal/classifier"
 	"github.com/gaamtachi/advisor/internal/config"
 	"github.com/gaamtachi/advisor/internal/corpus"
 	"github.com/gaamtachi/advisor/internal/flows"
@@ -63,6 +64,9 @@ func run(ctx context.Context, cmd string, args []string) error {
 	}
 	if cmd == "discover" {
 		return discoverPages(ctx, args) // needs only CRAWL_* settings; touches no database
+	}
+	if cmd == "triage" {
+		return triagePages(ctx, args) // runs local Dual-BERT triage; touches no database
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -385,7 +389,7 @@ func discoverPages(ctx context.Context, args []string) error {
 	return nil
 }
 
-// crawlPages saves the text of a hand-picked list of pages as .raw files (never loaded by ingest
+// crawlPages saves the text of a hand-picked list of pages as .md files (clean markdown, review before ingest
 // or the seed) for a person to read and rewrite as a short note in internal/seed/content.
 //
 //	CRAWL_CONTACT     email or URL sent to site owners in the User-Agent (required)
@@ -419,6 +423,21 @@ func crawlPages(ctx context.Context, args []string) error {
 	for _, f := range failed {
 		log.Warn("skipped", "page", f)
 	}
-	log.Info("next: read each .raw file in " + args[2] + " and write a short note in your own words to internal/seed/content (and add it to SOURCES.md)")
+	log.Info("next: review each .md file in " + args[2] + " or run: advisor triage " + args[2] + " <clean-dir>")
 	return nil
+}
+
+// triagePages runs the multi-stage cascade triage and cleaner on a directory of Markdown documents.
+// Stage 1 & 2: Instant structural link-density gating and Classical NLP medical lexicon scoring.
+// Stage 3: Dual-BERT (PhoBERT + PubMedBERT) semantic verification for gray-zone borderline documents.
+func triagePages(ctx context.Context, args []string) error {
+	if len(args) < 3 {
+		return errors.New("usage: advisor triage <input-dir> <output-dir>")
+	}
+	pipe, err := classifier.NewPipeline()
+	if err != nil {
+		return err
+	}
+	_, err = pipe.RunCascade(ctx, args[1], args[2], os.Stdout)
+	return err
 }

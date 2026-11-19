@@ -109,6 +109,7 @@ class AppStore extends ChangeNotifier {
         _base = start ?? DateTime(2026, 10, 23, 20, 5) {
     if (seedDemo) _seed();
     _rebuild();
+    _syncReminders();
   }
 
   final PinGuard pinGuard;
@@ -344,8 +345,13 @@ class AppStore extends ChangeNotifier {
 
   /// The last few times coins were earned, newest first.
   List<CoinEntry> get recentCoins {
-    final log = p.coinLog;
-    return [for (var i = log.length - 1; i >= 0 && log.length - i <= 5; i--) log[i]];
+    final out = <CoinEntry>[];
+    final seen = <String>{};
+    for (var i = p.coinLog.length - 1; i >= 0 && out.length < 5; i--) {
+      final entry = p.coinLog[i];
+      if (seen.add(entry.label)) out.add(entry);
+    }
+    return out;
   }
 
   // ---- consent history and the journey -------------------------------------------
@@ -926,8 +932,10 @@ class AppStore extends ChangeNotifier {
   String eraseThisPhone() {
     _log.clear();
     _persist(repo.clear);
-    unawaited(pinGuard.clear());
-    unawaited(petPinGuard.clear());
+    _persist(() async {
+      await pinGuard.clear();
+      await petPinGuard.clear();
+    });
     unawaited(backup?.forgetLocal() ?? Future<void>.value()); // this phone no longer holds the backup key
     unawaited(session?.logout() ?? Future<void>.value()); // the Advisor session ends here too
     pinOn = false;

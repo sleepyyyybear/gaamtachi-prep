@@ -62,18 +62,25 @@ class LayaClassifier {
   /// Builds the input. [options] are the rendered option texts in order (`label: description`).
   /// Exposed for tests. Returns null when the options do not all fit (the contract's rejection).
   LayaSequence? build(String text, String instructions, List<String> options) {
+    if (options.length < 2) return null;
     String clean(String s) => s.replaceAll('<mask>', ' ');
     var head = tokenizer.encode('choice question: ${clean(instructions)}');
-    var opts = <List<int>>[
-      for (final o in options) [tokens.mask, ...tokenizer.encode(' ${clean(o)}').take(48)]
+    final optionTexts = <List<int>>[
+      for (final o in options) tokenizer.encode(' ${clean(o)}').take(48).toList()
     ];
-    var budget = headMaxLen - opts.fold<int>(0, (a, o) => a + o.length);
-    if (budget < 16) {
-      final per = max(4, (headMaxLen - 16) ~/ max(1, opts.length));
-      opts = [for (final o in opts) o.length > per ? o.sublist(0, per) : o];
-      budget = headMaxLen - opts.fold<int>(0, (a, o) => a + o.length);
-    }
-    head = head.take(max(8, budget)).toList();
+    final textReserve = min(8, max(1, window - options.length - 5));
+    final promptBudget = min(headMaxLen, window - 4 - textReserve);
+    if (promptBudget < options.length + 1) return null;
+
+    final headBudget = min(head.length, min(8, promptBudget - options.length));
+    final optionTextBudget = promptBudget - headBudget - options.length;
+    final perOptionBudget = optionTextBudget ~/ options.length;
+    final opts = <List<int>>[
+      for (final text in optionTexts) [tokens.mask, ...text.take(perOptionBudget)]
+    ];
+    final usedOptionTokens = opts.fold<int>(0, (sum, option) => sum + option.length);
+    head = head.take(min(head.length, promptBudget - usedOptionTokens)).toList();
+
     final ids = <int>[tokens.cls, ...head, tokens.sep];
     final markers = <int>[];
     for (final o in opts) {

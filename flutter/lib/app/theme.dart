@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Design tokens taken from the interactive mockup.
@@ -57,7 +57,8 @@ ThemeData buildTheme({required bool dark}) {
     colorSchemeSeed: WColors.green,
     scaffoldBackgroundColor: dark ? WColors.dark : WColors.bg,
   );
-  final text = GoogleFonts.nunitoTextTheme(base.textTheme);
+  final nunito = GoogleFonts.nunito();
+  final text = base.textTheme.apply(fontFamily: nunito.fontFamily);
   return base.copyWith(
     textTheme: text,
     appBarTheme: AppBarTheme(

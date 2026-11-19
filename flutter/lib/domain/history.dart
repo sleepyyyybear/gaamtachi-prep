@@ -47,7 +47,7 @@ class History {
   /// Consent changes, newest first. Only the scope and the answer are in the log.
   static List<ConsentLine> consents(Iterable<AppEvent> log) {
     final rows = [
-      for (final e in log)
+      for (final e in log.toList().reversed)
         if (e.type == EventType.consentChanged)
           ConsentLine(e.occurredAt, e.get<String>('scope') ?? '', e.get<bool>('value') ?? false),
     ];

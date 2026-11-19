@@ -1,5 +1,5 @@
 // Generated screens (layout + interactions). Interactions call the store, which appends events.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
 import '../kit.dart';
@@ -14,6 +14,9 @@ class AskScreen extends StatelessWidget {
       title: 'Chat: Bông',
       nav: 1,
       help: true,
+      bottom: [
+        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
+      ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
         WTabs(['Bông', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
@@ -22,9 +25,6 @@ class AskScreen extends StatelessWidget {
         WLink('Find my clinic', to: R.clinicList),
         WProto('Prototype: switch internet off', to: R.askOffline, act: (c) { StoreScope.of(c).toggleOnline(false); return null; }),
         WProto('Prototype: mic is listening', to: R.askListening),
-      ],
-      bottom: [
-        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
       ],
     );
   }
@@ -40,15 +40,15 @@ class AskListeningScreen extends StatelessWidget {
       title: 'Chat: Bông, listening',
       nav: 1,
       help: true,
+      bottom: [
+        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
+      ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
         WTabs(['Bông', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
         WChatLive('pet'),
         WListening(),
         WS('When you stop, your words appear in the box. Nothing is sent until you press Send.'),
-      ],
-      bottom: [
-        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
       ],
     );
   }
@@ -64,15 +64,15 @@ class AskOfflineScreen extends StatelessWidget {
       title: 'Chat: Bông (offline)',
       nav: 1,
       help: true,
+      bottom: [
+        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
+      ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
         WTabs(['Bông', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
         WNote('You\'re offline. Bông still works.', tone: 'info'),
         WChatLive('pet'),
         WProto('Prototype: back online', to: R.ask, act: (c) { StoreScope.of(c).toggleOnline(true); return null; }),
-      ],
-      bottom: [
-        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
       ],
     );
   }
@@ -113,6 +113,9 @@ class AdvisorChatScreen extends StatelessWidget {
       title: 'Chat: AI Advisor',
       nav: 1,
       help: true,
+      bottom: [
+        WInputBar('Ask the Advisor…', mic: true, enabled: true, channel: 'ai'),
+      ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
         WTabs(['Bông', 'AI Advisor'], index: 1, routes: [R.ask, R.advisorChat]),
@@ -122,9 +125,6 @@ class AdvisorChatScreen extends StatelessWidget {
         WS(tr('Questions left this month: {advisorQuestionsLeft}', {'advisorQuestionsLeft': s.advisorQuestionsLeft})),
         WLink('What the Advisor remembers', to: R.advisorMemory),
         WProto('Prototype: switch internet off', to: R.advisorOffline, act: (c) { StoreScope.of(c).toggleOnline(false); return null; }),
-      ],
-      bottom: [
-        WInputBar('Ask the Advisor…', mic: true, enabled: true, channel: 'ai'),
       ],
     );
   }
@@ -140,6 +140,9 @@ class AdvisorOfflineScreen extends StatelessWidget {
       title: 'Chat: AI Advisor (offline)',
       nav: 1,
       help: true,
+      bottom: [
+        WInputBar('Needs internet', mic: true, enabled: false, channel: 'ai'),
+      ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
         WTabs(['Bông', 'AI Advisor'], index: 1, routes: [R.ask, R.advisorChat]),
@@ -147,9 +150,6 @@ class AdvisorOfflineScreen extends StatelessWidget {
         WChatLive('ai'),
         WCard(children: [WP('While you\'re offline:'), WBtn('Ask Bông', to: R.ask), WBtn('Find my clinic', to: R.clinicList)]),
         WProto('Prototype: back online', to: R.advisorChat, act: (c) { StoreScope.of(c).toggleOnline(true); return null; }),
-      ],
-      bottom: [
-        WInputBar('Needs internet', mic: true, enabled: false, channel: 'ai'),
       ],
     );
   }

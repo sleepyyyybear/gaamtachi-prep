@@ -1,126 +1,171 @@
 import 'dart:convert';
-
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gaamtachi/models/bge_m3_embedding.dart';
+import 'package:gaamtachi/models/model_loader.dart';
 import 'package:gaamtachi/models/onnx_runner.dart';
-import 'package:gaamtachi/models/unigram_tokenizer.dart';
+import 'package:gaamtachi/models/qwen3_model2vec_embedding.dart';
+import 'package:gaamtachi/models/qwen3_model2vec_tokenizer.dart';
 
-/// A tiny Unigram vocabulary: ids are positions. 0 <s>, 1 <pad>, 2 </s>, 3 <unk>.
-String tokenizerJson() {
-  final vocab = <List<Object>>[
-    ['<s>', 0.0],
-    ['<pad>', 0.0],
-    ['</s>', 0.0],
-    ['<unk>', 0.0],
-    ['▁', -2.0], // 4
-    ['▁hello', -3.0], // 5
-    ['▁he', -4.0], // 6
-    ['llo', -4.0], // 7
-    ['▁my', -3.0], // 8
-    ['▁friend', -3.5], // 9
-    ['▁Lan', -5.0], // 10
-    ['▁lives', -3.0], // 11
-    ['▁in', -2.5], // 12
-    ['▁Huế', -6.0], // 13
-    ['▁person', -4.0], // 14
-    ['▁name', -4.0], // 15
-    ['▁place', -4.0], // 16
-  ];
-  return jsonEncode({
-    'model': {'type': 'Unigram', 'unk_id': 3, 'vocab': vocab},
-    'added_tokens': [
-      {'id': 0, 'content': '<s>'},
-      {'id': 2, 'content': '</s>'},
-    ],
-  });
-}
+String tokenizerJson() => jsonEncode({
+      'model': {
+        'type': 'Unigram',
+        'unk_id': null,
+        'vocab': [
+          ['Ġhello', -1.0],
+          ['Ġ', -2.0],
+          ['h', -2.0],
+          ['ello', -2.0],
+          ['Ġhello!Ġworld', -1.0],
+          ['ĠcafÃ©', -1.0],
+          ['Ġa', -1.0],
+          ['Ġb', -1.0],
+          ['Ġc', -1.0],
+          ['Ġleft', -1.0],
+          ['Ġright', -1.0],
+        ],
+      },
+      'added_tokens': [
+        {'id': 42, 'content': '[PAD]', 'special': true},
+        {'id': 151644, 'content': '<|im_end|>', 'special': true},
+      ],
+    });
 
 class FakeRunner implements ModelRunner {
-  FakeRunner(this.respond, {this.inputs = const ['input_ids', 'attention_mask']});
+  FakeRunner(this.respond);
   final Map<String, ModelTensor> Function(Map<String, ModelTensor>) respond;
-  final List<String> inputs;
   Map<String, ModelTensor>? last;
-  bool closed = false;
+
   @override
-  List<String> get inputNames => inputs;
+  List<String> get inputNames => const ['input_ids', 'offsets'];
+
   @override
-  List<String> get outputNames => const ['out'];
+  List<String> get outputNames => const ['embeddings'];
+
   @override
-  Future<Map<String, ModelTensor>> run(Map<String, ModelTensor> i) async {
-    last = i;
-    return respond(i);
+  Future<Map<String, ModelTensor>> run(Map<String, ModelTensor> inputs) async {
+    last = inputs;
+    return respond(inputs);
   }
 
   @override
-  Future<void> close() async => closed = true;
+  Future<void> close() async {}
 }
 
 void main() {
-  group('UnigramTokenizer', () {
-    final t = UnigramTokenizer.fromJson(tokenizerJson());
-    test('takes the best-scoring cut', () {
-      expect(t.encodeWord('hello'), [5]); // ▁hello beats ▁he + llo
-      expect(t.encodeWord('friend'), [9]);
+  group('Qwen3Model2VecTokenizer', () {
+    final tokenizer = Qwen3Model2VecTokenizer.fromJson(tokenizerJson());
+
+    test('uses the best-scoring Unigram cut', () {
+      expect(tokenizer.encode('hello'), [0]);
     });
-    test('a sentence is its words, in order', () {
-      expect(t.encode('my friend Lan lives in Huế'), [8, 9, 10, 11, 12, 13]);
+
+    test('normalizes punctuation and byte-level spaces', () {
+      expect(tokenizer.encode('hello!world'), [4]);
     });
-    test('an unknown character becomes one unknown token and the rest still cuts', () {
-      expect(t.encodeWord('hello✓'), [5, 3]);
+
+    test('applies NFC before byte-level encoding', () {
+      expect(tokenizer.encode('cafe\u0301'), [5]);
     });
-    test('empty text gives nothing', () => expect(t.encode('   '), isEmpty));
-    test('rejects a file that is not a Unigram tokenizer', () {
-      expect(() => UnigramTokenizer.fromJson('{"model":{"type":"BPE"}}'), throwsFormatException);
-    });
-    test('finds special tokens by name', () {
-      expect(t.specialId(['[CLS]', '<s>']), 0);
-      expect(t.specialId(['nope']), isNull);
+
+    test('returns added-token ids without normalizing the token', () {
+      expect(tokenizer.encode('left[PAD]right'), [9, 42, 10]);
+      expect(tokenizer.specialId(['missing', '[PAD]']), 42);
+      expect(tokenizer.specialId(['<|im_end|>']), isNull);
     });
   });
 
-  group('Bge3Embedding', () {
-    final tok = UnigramTokenizer.fromJson(tokenizerJson());
+  group('Qwen3Model2VecEmbedding', () {
+    final tokenizer = Qwen3Model2VecTokenizer.fromJson(tokenizerJson());
 
-    test('puts <s> and </s> around the words and masks them all', () {
-      final e = Bge3Embedding(runner: FakeRunner((_) => {}), tokenizer: tok, dims: 4);
-      final p = e.prepare('hello my friend');
-      expect(p.ids, [0, 5, 8, 9, 2]);
-      expect(p.mask, [1, 1, 1, 1, 1]);
+    test('adds no BOS/EOS tokens, uses bag offsets, and truncates to the limit',
+        () {
+      final runner = FakeRunner((_) => {});
+      final embedding = Qwen3Model2VecEmbedding(
+        runner: runner,
+        tokenizer: tokenizer,
+        maxTokens: 2,
+      );
+      final input = embedding.prepare('a b c');
+      expect(input.ids, [6, 7]);
+      expect(input.offsets, [0]);
     });
 
-    test('cuts long text to the limit, keeping both end tokens', () {
-      final e = Bge3Embedding(runner: FakeRunner((_) => {}), tokenizer: tok, dims: 4, maxTokens: 5);
-      final p = e.prepare('hello hello hello hello hello hello');
-      expect(p.ids.length, 5);
-      expect(p.ids.first, 0);
-      expect(p.ids.last, 2);
-    });
-
-    test('uses the first token and scales it to length 1', () async {
-      final r = FakeRunner((_) => {
-            'last_hidden_state': ModelTensor.ofFloats([1, 2, 4], [3, 4, 0, 0, 9, 9, 9, 9])
+    test('returns the ONNX embeddings output', () async {
+      final runner = FakeRunner((_) => {
+            'embeddings': ModelTensor.ofFloats([1, 2], [0.25, 0.75]),
           });
-      final e = Bge3Embedding(runner: r, tokenizer: tok, dims: 4);
-      final v = (await e.embed('hello'))!;
-      expect(v, [0.6, 0.8, 0.0, 0.0]);
-      expect(r.last!['input_ids']!.ints, isTrue);
+      final embedding = Qwen3Model2VecEmbedding(
+        runner: runner,
+        tokenizer: tokenizer,
+        dims: 2,
+      );
+      expect(embedding.id, Qwen3Model2VecEmbedding.modelId);
+      expect(await embedding.embed('hello'), [0.25, 0.75]);
+      expect(runner.last!['input_ids']!.ints, isTrue);
+      expect(runner.last!['input_ids']!.data, [0]);
+      expect(runner.last!['input_ids']!.shape, [1]);
+      expect(runner.last!['offsets']!.data, [0]);
+      expect(runner.last!.containsKey('attention_mask'), isFalse);
     });
 
-    test('prefers the exported sentence vector', () async {
-      final r = FakeRunner((_) => {
-            'sentence_embedding': ModelTensor.ofFloats([1, 2], [0, 5]),
-            'last_hidden_state': ModelTensor.ofFloats([1, 1, 2], [1, 0]),
-          });
-      final e = Bge3Embedding(runner: r, tokenizer: tok, dims: 2);
-      expect(await e.embed('hello'), [0.0, 1.0]);
+    test('returns no vector for empty input or absent embedding output',
+        () async {
+      final embedding = Qwen3Model2VecEmbedding(
+        runner: FakeRunner((_) => {
+              'unknown': ModelTensor.ofFloats([1, 2], [0, 1])
+            }),
+        tokenizer: tokenizer,
+        dims: 2,
+      );
+      expect(await embedding.embed('  '), isNull);
+      expect(await embedding.embed('hello'), isNull);
     });
+  });
 
-    test('no output, wrong size, or empty text: no vector', () async {
-      expect(await Bge3Embedding(runner: FakeRunner((_) => {}), tokenizer: tok, dims: 4).embed('hello'), isNull);
-      final small = FakeRunner((_) => {'last_hidden_state': ModelTensor.ofFloats([1, 1, 2], [1, 0])});
-      expect(await Bge3Embedding(runner: small, tokenizer: tok, dims: 4).embed('hello'), isNull);
-      expect(await Bge3Embedding(runner: FakeRunner((_) => {}), tokenizer: tok, dims: 4).embed('  '), isNull);
-    });
+  test(
+      'cosine loader refuses reference vectors from another model before opening ONNX',
+      () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final files = {
+      for (final name in ['model.onnx', 'tokenizer.json', 'vectors.json'])
+        name: File('${dir.path}/$name'),
+    };
+    await files['vectors.json']!.writeAsString(jsonEncode({
+      'model': 'different-model@revision',
+      'dims': 256,
+      'thresholds': {'crisis': 0.6},
+      'vectors': {
+        'crisis': [List<double>.filled(256, 0)]
+      },
+    }));
+
+    final spec = ModelSpec(
+      kind: 'cosine',
+      runtime: 'onnx',
+      files: const {
+        'model': 'model.onnx',
+        'tokenizer': 'tokenizer.json',
+        'vectors': 'vectors.json',
+      },
+    );
+    var runnerOpened = false;
+    final report = ModelReport();
+    final build = ModelBuild(
+      spec,
+      (role) async => files[spec.files[role]],
+      (file, spec) async {
+        runnerOpened = true;
+        return FakeRunner((_) => {});
+      },
+      report,
+    );
+
+    final net = await kSafetyNetBuilders['cosine']!(build);
+    expect(net, isNull);
+    expect(runnerOpened, isFalse);
+    expect(report.notes,
+        contains('reference vectors were made with a different model: off'));
   });
 }

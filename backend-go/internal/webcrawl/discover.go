@@ -1,6 +1,7 @@
 package webcrawl
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -100,7 +101,14 @@ func (c *Crawler) Discover(ctx context.Context, site string, max int) ([]string,
 			c.Logf("sitemap %s: HTTP %d", u, resp.StatusCode)
 			return nil
 		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, maxSitemapBytes))
+		var r io.Reader = io.LimitReader(resp.Body, maxSitemapBytes)
+		if strings.HasSuffix(strings.ToLower(pu.Path), ".gz") || resp.Header.Get("Content-Encoding") == "gzip" {
+			if gr, err := gzip.NewReader(r); err == nil {
+				defer gr.Close()
+				r = gr
+			}
+		}
+		body, err := io.ReadAll(r)
 		if err != nil {
 			return err
 		}

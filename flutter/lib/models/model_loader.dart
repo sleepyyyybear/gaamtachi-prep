@@ -5,16 +5,15 @@ import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import '../services/embedding_model.dart';
 import '../services/semantic_safety_net.dart';
-import 'bge_m3_embedding.dart';
 import 'bpe_tokenizer.dart';
 import 'laya_classifier.dart';
 import 'laya_safety_net.dart';
 import 'onnx_runner.dart';
 import 'ort_model_runner.dart';
+import 'qwen3_model2vec_embedding.dart';
+import 'qwen3_model2vec_tokenizer.dart';
 import 'tflite_model_runner.dart';
-import 'unigram_tokenizer.dart';
 
 /// Which models the app uses is decided by ONE file, `<app support>/models/manifest.json`:
 ///
@@ -28,7 +27,7 @@ import 'unigram_tokenizer.dart';
 /// }
 /// ```
 /// To try another model: put its files next to the manifest and change `kind` (or the files).
-/// Kinds today: safety net `laya` and `cosine` (BGE-M3 style embeddings).
+/// Kinds today: safety net `laya` and `cosine` (Qwen3 Model2Vec embeddings).
 /// Either part can be left out: it simply stays off.
 ///
 /// Trust: the app has ONE hash written in it, [kManifestSha256], for the manifest. The manifest
@@ -137,11 +136,14 @@ Future<SemanticSafetyNet?> _buildCosine(ModelBuild c) async {
     c.report.notes.add('reference vectors: not usable');
     return null;
   }
-  final embedding = Bge3Embedding(
+  if (refs.model != Qwen3Model2VecEmbedding.modelId ||
+      refs.dims != Qwen3Model2VecEmbedding.embeddingDimensions) {
+    c.report.notes.add('reference vectors were made with a different model: off');
+    return null;
+  }
+  final embedding = Qwen3Model2VecEmbedding(
     runner: await c.runner(model),
-    tokenizer: UnigramTokenizer.fromJson(await tok.readAsString()),
-    modelId: refs.model,
-    dims: refs.dims,
+    tokenizer: Qwen3Model2VecTokenizer.fromJson(await tok.readAsString()),
   );
   final net = CosineSafetyNet(model: embedding, reference: refs);
   if (!net.compatible) {

@@ -2,7 +2,7 @@
 // Behaviour goes through the store (StoreScope) as events.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app/routes.dart';
@@ -627,11 +627,11 @@ class WRadio extends StatelessWidget {
     final s = group == null ? null : StoreScope.of(context);
     final chosen = s?.drafts[group!];
     final on = s == null ? selected : (chosen == null ? selected : chosen == value);
-    return Container(
-      decoration: BoxDecoration(
-        color: on ? WColors.mint : _card(context),
+    return Material(
+      color: on ? WColors.mint : _card(context),
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(WRadius.row),
-        border: Border.all(color: on ? WColors.green : _line(context), width: 2),
+        side: BorderSide(color: on ? WColors.green : _line(context), width: 2),
       ),
       child: ListTile(
         onTap: s == null
@@ -660,9 +660,9 @@ class WRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tappable = to != null || act != null;
-    return Container(
-      decoration: BoxDecoration(
-          color: _card(context), borderRadius: BorderRadius.circular(WRadius.row)),
+    return Material(
+      color: _card(context),
+      borderRadius: BorderRadius.circular(WRadius.row),
       child: ListTile(
         onTap: tappable ? () => _run(context, act, to) : null,
         title: Text(context.tr(title), style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -1287,13 +1287,13 @@ class WLanguagePicker extends StatelessWidget {
       final on = s.lang == l;
       return Padding(
         padding: const EdgeInsets.only(bottom: 10),
-        child: Container(
-          decoration: BoxDecoration(
+        child: Material(
             color: on ? WColors.mint : _card(context),
-            borderRadius: BorderRadius.circular(WRadius.row),
-            border: Border.all(color: on ? WColors.green : _line(context), width: 2),
-          ),
-          child: ListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(WRadius.row),
+              side: BorderSide(color: on ? WColors.green : _line(context), width: 2),
+            ),
+            child: ListTile(
             onTap: () => s.setLanguage(l),
             leading: Icon(on ? Icons.radio_button_checked : Icons.radio_button_off,
                 color: on ? WColors.green : _quiet(context)),
@@ -1521,6 +1521,23 @@ class _LockBodyState extends State<_LockBody> {
                       onPressed: _busy || _wait > Duration.zero ? null : _submit,
                       child: Text(context.tr('Unlock'))),
                   const SizedBox(height: 28),
+                  if (!_forgot)
+                    TextButton(
+                        onPressed: () => setState(() => _forgot = true),
+                        child: Text(context.tr('I forgot my PIN')))
+                  else
+                    WCard(children: [
+                      WP(context.tr('You can erase the data on this phone and start again. Your online backup is not touched: you can bring everything back with your password.')),
+                      WBtn('Erase this phone and start again', act: (_) {
+                        s.eraseThisPhoneAfterUpload().then((_) => widget.onErased());
+                        return kStay;
+                      }),
+                      WBtn('Keep my data', primary: false, act: (_) {
+                        setState(() => _forgot = false);
+                        return kStay;
+                      }),
+                    ]),
+                  const SizedBox(height: 20),
                   Text(context.tr('Need help now?'),
                       style: const TextStyle(fontWeight: FontWeight.w800, color: WColors.ink)),
                   const SizedBox(height: 8),
@@ -1531,24 +1548,6 @@ class _LockBodyState extends State<_LockBody> {
                   OutlinedButton(
                       onPressed: s.callHotline,
                       child: Text(tr('Call the hotline · {n}', {'n': s.hotlineNumber}))),
-                  const SizedBox(height: 20),
-                  if (!_forgot)
-                    TextButton(
-                        onPressed: () => setState(() => _forgot = true),
-                        child: Text(context.tr('I forgot my PIN')))
-                  else
-                    WCard(children: [
-                      WP(context.tr('You can erase the data on this phone and start again. Your online backup is not touched: you can bring everything back with your password.')),
-                      WBtn('Erase this phone and start again', act: (_) {
-                        // A last upload first (it gives up quickly offline), then the wipe.
-                        s.eraseThisPhoneAfterUpload().then((_) => widget.onErased());
-                        return kStay;
-                      }),
-                      WBtn('Keep my data', act: (_) {
-                        setState(() => _forgot = false);
-                        return kStay;
-                      }),
-                    ]),
                 ],
               ),
             ),
@@ -1908,11 +1907,11 @@ class WPetTone extends StatelessWidget {
       final on = s.petTone == id;
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Container(
-          decoration: BoxDecoration(
-            color: on ? WColors.mint : _card(context),
+        child: Material(
+          color: on ? WColors.mint : _card(context),
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(WRadius.row),
-            border: Border.all(color: on ? WColors.green : _line(context), width: 2),
+            side: BorderSide(color: on ? WColors.green : _line(context), width: 2),
           ),
           child: ListTile(
             onTap: () => s.setPetTone(id),
@@ -2096,7 +2095,8 @@ class WLearningCard extends StatelessWidget {
           return kStay;
         }),
         WLink('Not now', to: R.petRoom),
-        WS(context.tr(s.prototype ? 'Once a day for coins. These cards are drafts until a clinician has reviewed them.' : 'Once a day for coins.')),
+        if (s.cardPaysToday)
+          WS(context.tr(s.prototype ? 'Once a day for coins. These cards are drafts until a clinician has reviewed them.' : 'Once a day for coins.')),
       ],
     );
   }

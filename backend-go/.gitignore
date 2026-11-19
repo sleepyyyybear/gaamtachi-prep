@@ -1,0 +1,54 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+bin/
+dist/
+
+# Test binary, test outputs, and coverage
+*.test
+*.out
+coverage.txt
+coverage.out
+coverage.html
+profile.out
+*.pprof
+
+# Go workspace file
+go.work
+go.work.sum
+
+# Dependency directories (suggested if not checking in dependencies)
+# vendor/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# OS and Editor files
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+*~
+
+# Project-specific / Crawl and scratch data
+corpus-crawl/
+corpus-markdown/
+corpus-md/
+corpus-md-v2/
+corpus-pubmed/
+*.tar.gz
+all-targets.txt
+discovered-*.txt

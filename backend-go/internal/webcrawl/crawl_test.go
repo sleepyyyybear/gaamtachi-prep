@@ -90,7 +90,7 @@ func TestExportWritesRawFilesThatIngestIgnores(t *testing.T) {
 		t.Fatalf("n=%d failed=%v err=%v", n, failed, err)
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*"))
-	if len(files) != 1 || !strings.HasSuffix(files[0], ".raw") {
+	if len(files) != 1 || !strings.HasSuffix(files[0], ".md") {
 		t.Fatalf("files: %v", files)
 	}
 	b, _ := os.ReadFile(files[0])

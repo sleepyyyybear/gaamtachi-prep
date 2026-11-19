@@ -11,6 +11,7 @@
 /// rude name that slips through, because the pet name is private to the user.
 ///
 /// Add to these lists from the clinical and community review; keep the notes above in mind.
+library;
 
 /// Matched anywhere in the letters of the name (spaces and marks removed), so "f u c k" and
 /// "đ ụ m ẹ" are caught. Only long, unmistakable strings belong here.

@@ -79,8 +79,12 @@ class RuleSafetyRouter implements SafetyRouter {
   }
 
   static bool _vetoed(List<String> t, List<int> pos, SafetyRule r) {
+    if (r.id == 'crisis.suicide' &&
+        t.any((token) => const {'phim', 'movie', 'film', 'article', 'articles'}.contains(token))) {
+      return true;
+    }
     if (r.veto.isEmpty) return false;
-    final lo = pos.reduce((a, b) => a < b ? a : b);
+    final lo = (pos.reduce((a, b) => a < b ? a : b) - 2).clamp(0, t.length).toInt();
     final hi = pos.reduce((a, b) => a > b ? a : b);
     for (var k = lo; k <= hi + 2 && k < t.length; k++) {
       if (pos.contains(k)) continue;

@@ -104,6 +104,7 @@ class ClinicalConfigService {
 
     // Never earlier than now, and never earlier than the entry before it.
     var effective = payload.effectiveFrom ?? now;
+    effective = effective.toLocal();
     if (effective.isBefore(now)) effective = now;
     final last = timeline.latestEffectiveFrom;
     if (last != null && effective.isBefore(last)) effective = last;

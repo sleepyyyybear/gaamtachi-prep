@@ -1,5 +1,5 @@
 // Generated screens (layout + interactions). Interactions call the store, which appends events.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
 import '../kit.dart';
@@ -65,7 +65,7 @@ class RewardsScreen extends StatelessWidget {
       nav: 1,
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 3, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
-        WCard(children: [WS('Coin balance'), WH(tr('{coins} coins', {'coins': s.coins}))], tone: 'warn'),
+        WCard(tone: 'warn', children: [WS('Coin balance'), WH(tr('{coins} coins', {'coins': s.coins}))]),
         WCard(children: [WS('Recent'), WRecentCoins()]),
         WBar('Progress to the 50-day gift', s.together / 50, trail: tr('{together} of 50', {'together': s.together})),
         WRow('Streak freezes', sub: tr('{freezes} left this month', {'freezes': s.freezes})),
@@ -132,7 +132,7 @@ class MilestoneScreen extends StatelessWidget {
         WPet(label: 'Bông with a gift', size: 140, mood: WPetMood.happy),
         WH('A gift for you'),
         WP(tr('We\'ve been together {giftDays} days.', {'giftDays': s.giftDays})),
-        WCard(children: [WH('Golden collar'), WP('A free cosmetic gift + 1 streak freeze')], tone: 'warn'),
+        WCard(tone: 'warn', children: [WH('Golden collar'), WP('A free cosmetic gift + 1 streak freeze')]),
         WBtn('Open the gift', to: null, primary: true, act: (c) { StoreScope.of(c).openGift(); return kStay; }),
         WBtn('Back to Bông\'s room', to: R.petRoom),
       ],

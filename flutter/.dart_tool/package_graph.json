@@ -8,6 +8,7 @@
       "version": "0.2.0",
       "dependencies": [
         "cryptography",
+        "ffi",
         "flutter",
         "flutter_local_notifications",
         "flutter_localizations",
@@ -16,6 +17,7 @@
         "google_fonts",
         "google_sign_in",
         "http",
+        "material_ui",
         "onnxruntime",
         "path",
         "path_provider",
@@ -25,6 +27,7 @@
         "sqflite_sqlcipher",
         "tflite_flutter",
         "timezone",
+        "unorm_dart",
         "url_launcher",
         "workmanager"
       ],
@@ -32,7 +35,10 @@
         "flutter_launcher_icons",
         "flutter_lints",
         "flutter_native_splash",
-        "flutter_test"
+        "flutter_test",
+        "integration_test",
+        "llamadart",
+        "llamadart_llama_cpp_flutter"
       ]
     },
     {
@@ -73,6 +79,43 @@
       ]
     },
     {
+      "name": "llamadart_llama_cpp_flutter",
+      "version": "0.20.1",
+      "dependencies": [
+        "flutter",
+        "llamadart"
+      ]
+    },
+    {
+      "name": "llamadart",
+      "version": "0.20.1",
+      "dependencies": [
+        "archive",
+        "code_assets",
+        "crypto",
+        "dinja",
+        "ffi",
+        "hooks",
+        "http",
+        "image",
+        "logging",
+        "path",
+        "web",
+        "yaml"
+      ]
+    },
+    {
+      "name": "integration_test",
+      "version": "0.0.0",
+      "dependencies": [
+        "flutter",
+        "flutter_driver",
+        "flutter_test",
+        "path",
+        "vm_service"
+      ]
+    },
+    {
       "name": "flutter_test",
       "version": "0.0.0",
       "dependencies": [
@@ -87,6 +130,24 @@
         "stack_trace",
         "stream_channel",
         "test_api",
+        "vector_math"
+      ]
+    },
+    {
+      "name": "ffi",
+      "version": "2.2.0",
+      "dependencies": []
+    },
+    {
+      "name": "material_ui",
+      "version": "1.11.1",
+      "dependencies": [
+        "collection",
+        "cupertino_ui",
+        "flutter",
+        "flutter_localizations",
+        "intl",
+        "material_color_utilities",
         "vector_math"
       ]
     },
@@ -131,6 +192,11 @@
         "plugin_platform_interface",
         "quiver"
       ]
+    },
+    {
+      "name": "unorm_dart",
+      "version": "0.3.3",
+      "dependencies": []
     },
     {
       "name": "onnxruntime",
@@ -402,6 +468,77 @@
       "dependencies": []
     },
     {
+      "name": "web",
+      "version": "1.1.2",
+      "dependencies": []
+    },
+    {
+      "name": "logging",
+      "version": "1.3.0",
+      "dependencies": []
+    },
+    {
+      "name": "hooks",
+      "version": "2.2.0",
+      "dependencies": [
+        "collection",
+        "crypto",
+        "logging",
+        "pub_semver",
+        "record_use",
+        "yaml"
+      ]
+    },
+    {
+      "name": "dinja",
+      "version": "1.3.2",
+      "dependencies": [
+        "meta"
+      ]
+    },
+    {
+      "name": "crypto",
+      "version": "3.0.8",
+      "dependencies": []
+    },
+    {
+      "name": "code_assets",
+      "version": "2.2.0",
+      "dependencies": [
+        "collection",
+        "hooks",
+        "logging"
+      ]
+    },
+    {
+      "name": "archive",
+      "version": "4.7.1",
+      "dependencies": [
+        "path",
+        "posix"
+      ]
+    },
+    {
+      "name": "vm_service",
+      "version": "15.4.0",
+      "dependencies": []
+    },
+    {
+      "name": "flutter_driver",
+      "version": "0.0.0",
+      "dependencies": [
+        "file",
+        "flutter",
+        "flutter_test",
+        "fuchsia_remote_debug_protocol",
+        "matcher",
+        "meta",
+        "path",
+        "vm_service",
+        "webdriver"
+      ]
+    },
+    {
       "name": "stream_channel",
       "version": "2.1.4",
       "dependencies": [
@@ -426,7 +563,7 @@
     },
     {
       "name": "vector_math",
-      "version": "2.4.4",
+      "version": "2.4.3",
       "dependencies": []
     },
     {
@@ -473,6 +610,32 @@
         "stream_channel",
         "string_scanner",
         "term_glyph"
+      ]
+    },
+    {
+      "name": "material_color_utilities",
+      "version": "0.13.0",
+      "dependencies": [
+        "collection"
+      ]
+    },
+    {
+      "name": "intl",
+      "version": "0.20.3",
+      "dependencies": [
+        "clock",
+        "meta",
+        "path"
+      ]
+    },
+    {
+      "name": "cupertino_ui",
+      "version": "1.1.7",
+      "dependencies": [
+        "collection",
+        "flutter",
+        "flutter_localizations",
+        "intl"
       ]
     },
     {
@@ -525,11 +688,6 @@
         "path",
         "xdg_directories"
       ]
-    },
-    {
-      "name": "ffi",
-      "version": "2.2.0",
-      "dependencies": []
     },
     {
       "name": "quiver",
@@ -594,11 +752,6 @@
         "flutter",
         "speech_to_text_platform_interface"
       ]
-    },
-    {
-      "name": "web",
-      "version": "1.1.2",
-      "dependencies": []
     },
     {
       "name": "speech_to_text_platform_interface",
@@ -867,11 +1020,6 @@
       ]
     },
     {
-      "name": "crypto",
-      "version": "3.0.8",
-      "dependencies": []
-    },
-    {
       "name": "flutter_secure_storage_windows",
       "version": "4.2.2",
       "dependencies": [
@@ -933,25 +1081,9 @@
       "dependencies": []
     },
     {
-      "name": "intl",
-      "version": "0.20.3",
-      "dependencies": [
-        "clock",
-        "meta",
-        "path"
-      ]
-    },
-    {
       "name": "sky_engine",
       "version": "0.0.0",
       "dependencies": []
-    },
-    {
-      "name": "material_color_utilities",
-      "version": "0.13.0",
-      "dependencies": [
-        "collection"
-      ]
     },
     {
       "name": "listen",
@@ -990,18 +1122,52 @@
       ]
     },
     {
-      "name": "archive",
-      "version": "4.7.1",
-      "dependencies": [
-        "path",
-        "posix"
-      ]
-    },
-    {
       "name": "csslib",
       "version": "1.0.2",
       "dependencies": [
         "source_span"
+      ]
+    },
+    {
+      "name": "record_use",
+      "version": "1.1.1",
+      "dependencies": [
+        "collection",
+        "meta",
+        "pub_semver"
+      ]
+    },
+    {
+      "name": "pub_semver",
+      "version": "2.2.1",
+      "dependencies": [
+        "collection"
+      ]
+    },
+    {
+      "name": "posix",
+      "version": "6.5.4",
+      "dependencies": [
+        "ffi",
+        "meta",
+        "path"
+      ]
+    },
+    {
+      "name": "fuchsia_remote_debug_protocol",
+      "version": "0.0.0",
+      "dependencies": [
+        "meta",
+        "process",
+        "vm_service"
+      ]
+    },
+    {
+      "name": "file",
+      "version": "7.0.1",
+      "dependencies": [
+        "meta",
+        "path"
       ]
     },
     {
@@ -1047,20 +1213,12 @@
     },
     {
       "name": "dbus",
-      "version": "0.7.15",
+      "version": "0.8.0",
       "dependencies": [
         "args",
         "ffi",
         "meta",
         "xml"
-      ]
-    },
-    {
-      "name": "file",
-      "version": "7.0.1",
-      "dependencies": [
-        "meta",
-        "path"
       ]
     },
     {
@@ -1123,53 +1281,6 @@
       ]
     },
     {
-      "name": "posix",
-      "version": "6.5.4",
-      "dependencies": [
-        "ffi",
-        "meta",
-        "path"
-      ]
-    },
-    {
-      "name": "vm_service",
-      "version": "15.4.0",
-      "dependencies": []
-    },
-    {
-      "name": "pub_semver",
-      "version": "2.2.1",
-      "dependencies": [
-        "collection"
-      ]
-    },
-    {
-      "name": "logging",
-      "version": "1.3.0",
-      "dependencies": []
-    },
-    {
-      "name": "hooks",
-      "version": "2.2.0",
-      "dependencies": [
-        "collection",
-        "crypto",
-        "logging",
-        "pub_semver",
-        "record_use",
-        "yaml"
-      ]
-    },
-    {
-      "name": "code_assets",
-      "version": "2.2.0",
-      "dependencies": [
-        "collection",
-        "hooks",
-        "logging"
-      ]
-    },
-    {
       "name": "package_config",
       "version": "3.0.0",
       "dependencies": [
@@ -1191,13 +1302,29 @@
       ]
     },
     {
-      "name": "record_use",
-      "version": "1.1.1",
+      "name": "process",
+      "version": "5.0.6",
       "dependencies": [
-        "collection",
-        "meta",
-        "pub_semver"
+        "file",
+        "path",
+        "platform"
       ]
+    },
+    {
+      "name": "webdriver",
+      "version": "3.2.0",
+      "dependencies": [
+        "matcher",
+        "path",
+        "stack_trace",
+        "sync_http",
+        "web"
+      ]
+    },
+    {
+      "name": "sync_http",
+      "version": "0.3.1",
+      "dependencies": []
     }
   ],
   "configVersion": 1

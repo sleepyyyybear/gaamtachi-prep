@@ -1,0 +1,7 @@
+backend-go/corpus-crawl/**
+backend-go/corpus-markdown/**
+backend-go/corpus-md/**
+backend-go/corpus-crawl.tar.gz
+backend-go/corpus-markdown.tar.gz
+backend-go/.venv/**
+backend-go/corpus-clean/**

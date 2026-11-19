@@ -1,7 +1,7 @@
 // Backup and Advisor sign-in widgets. Behaviour goes through the store.
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app/routes.dart';
@@ -260,10 +260,12 @@ class _WBackupKeyState extends State<WBackupKey> {
       _store = StoreScope.of(context);
       _store!.holdScreenSecure(true);
       _store!.backupKeyText().then((k) {
-        if (mounted) setState(() {
+        if (mounted) {
+          setState(() {
               _key = k;
               _loaded = true;
             });
+        }
       });
     }
   }

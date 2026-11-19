@@ -145,6 +145,21 @@ void main() {
       final s = c.build('hello ' * 50, 'q', ['x', 'y'])!;
       expect(s.ids.length, lessThanOrEqualTo(20));
       expect(s.ids.last, 1);
+      expect(s.markers, hasLength(2));
+      expect(s.markers.every((m) => s.ids[m] == 4), isTrue);
+      final afterOptions = s.ids.indexOf(1, s.ids.indexOf(1) + 1);
+      expect(s.ids.sublist(afterOptions + 1, s.ids.length - 1), contains(20));
+    });
+
+    test('long questions and options retain the message and all option markers', () {
+      final c = make(FakeRunner((_) => {}), window: 64);
+      final s = c.build('hello ' * 50, 'Which? ' * 50, ['hello ' * 20, 'hello ' * 20])!;
+      expect(s.ids.length, lessThanOrEqualTo(64));
+      expect(s.ids.last, 1);
+      expect(s.markers, hasLength(2));
+      expect(s.markers.every((m) => s.ids[m] == 4), isTrue);
+      final afterOptions = s.ids.indexOf(1, s.ids.indexOf(1) + 1);
+      expect(s.ids.sublist(afterOptions + 1, s.ids.length - 1), contains(20));
     });
 
     test('options that cannot fit are refused', () {

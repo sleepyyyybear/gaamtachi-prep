@@ -29,8 +29,8 @@ How to review
    false alarms). More negatives that sit close to the categories are better than many easy ones.
 4. Decide the borderline file.
 5. Then run, on a machine with the packages:
-   `python3 tool/export_models.py --out build/models --examples examples/safety_examples.json --samples examples/safety_negatives.json`
-   `python3 tool/tune_thresholds.py examples/safety_examples.json examples/safety_negatives.json --model BAAI/bge-m3 --vectors build/models/reference_vectors.json --borderline examples/safety_borderline.json`
+   `python3 tool/export_models.py --out build/models --examples examples/safety_examples.json --safety cosine`
+   `python3 tool/tune_thresholds.py examples/safety_examples.json examples/safety_negatives.json --model futur/Qwen3-Embedding-0.6B-model2vec-onnx --vectors build/models/reference_vectors.json --borderline examples/safety_borderline.json`
    and read the recall and false-alarm numbers per category. Missing someone in need is worse
    than an extra offer: if the suggested threshold loses a lot of recall, add more varied
    examples or accept a lower threshold and some false offers.

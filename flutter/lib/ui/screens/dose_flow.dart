@@ -1,5 +1,5 @@
 // Generated screens (layout + interactions). Interactions call the store, which appends events.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
 import '../kit.dart';
@@ -17,7 +17,7 @@ class TakenScreen extends StatelessWidget {
       children: [
         WPet(label: 'Bông very happy', size: 140, mood: WPetMood.happy),
         WH('Right on time!'),
-        WCard(children: [WS('Coins found'), WRow(tr('{rewardLabel}', {'rewardLabel': s.rewardLabel}), trail: tr('+{rewardCoins}', {'rewardCoins': s.rewardCoins})), WRow('Mood check-in if you do it', trail: '+2'), WRow('New total', trail: tr('{coins}', {'coins': s.coins}))], tone: 'warn'),
+        WCard(tone: 'warn', children: [WS('Coins found'), WRow(tr('{rewardLabel}', {'rewardLabel': s.rewardLabel}), trail: tr('+{rewardCoins}', {'rewardCoins': s.rewardCoins})), WRow('Mood check-in if you do it', trail: '+2'), WRow('New total', trail: tr('{coins}', {'coins': s.coins}))]),
         WStats([WStat(tr('{streak} days', {'streak': s.streak}), 'Streak', 'Growing'), WStat(tr('{together} days', {'together': s.together}), 'Together', 'Never resets')]),
         WBtn('Mood check-in', to: R.checkin, primary: true),
         WBtn('Back to Bông\'s room', to: R.petRoom),
@@ -41,7 +41,7 @@ class TakenLateScreen extends StatelessWidget {
       children: [
         WPet(label: 'Bông glad you\'re here', size: 140, mood: WPetMood.happy),
         WH('Thank you for telling me'),
-        WCard(children: [WRow('Fewer coins for a late log', trail: tr('+{rewardCoins}', {'rewardCoins': s.rewardCoins})), WS('Days together never reset. Bông never leaves.')], tone: 'warn'),
+        WCard(tone: 'warn', children: [WRow('Fewer coins for a late log', trail: tr('+{rewardCoins}', {'rewardCoins': s.rewardCoins})), WS('Days together never reset. Bông never leaves.')]),
         WBtn('Home', to: R.home, primary: true),
         WLink('Bông\'s room', to: R.petRoom),
       ],

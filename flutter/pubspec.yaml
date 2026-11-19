@@ -3,7 +3,7 @@ description: Gaamtachi app skeleton. Clickable screens, event-sourced store, cli
 publish_to: none
 version: 0.2.0
 environment:
-  sdk: ">=3.6.0 <4.0.0"
+  sdk: ">=3.10.7 <4.0.0"
   flutter: ">=3.47.0"
 dependencies:
   flutter:
@@ -24,13 +24,20 @@ dependencies:
   speech_to_text: ^7.0.0
   workmanager: ^0.10.10
   onnxruntime: ^1.4.1
+  unorm_dart: ^0.3.3
   tflite_flutter: ^0.12.1
   flutter_local_notifications: ^23.0.2
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
+  material_ui: any
+  ffi: ^2.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
+  llamadart: ^0.20.1
+  llamadart_llama_cpp_flutter: ^0.20.1
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.3
   flutter_native_splash: ^2.4.1

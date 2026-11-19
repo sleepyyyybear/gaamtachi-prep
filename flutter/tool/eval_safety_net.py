@@ -3,7 +3,7 @@
 before one is shipped. Same data as the Dart `evaluateNet` (test/laya_test.dart).
 
   python3 tool/eval_safety_net.py --engine laya   --model convaiinnovations/laya-multilingual
-  python3 tool/eval_safety_net.py --engine cosine --model BAAI/bge-m3
+  python3 tool/eval_safety_net.py --engine cosine --model futur/Qwen3-Embedding-0.6B-model2vec-onnx
   python3 tool/eval_safety_net.py --engine laya --model <other> --config examples/laya_safety.json \
       --write-thresholds          # writes suggested thresholds into the config
 
@@ -24,6 +24,7 @@ import numpy as np
 ap = argparse.ArgumentParser()
 ap.add_argument('--engine', choices=['laya', 'cosine'], required=True)
 ap.add_argument('--model', required=True)
+ap.add_argument('--revision', default='a3f60a85a2570e7976ea7f2d6505ad3e5152a96f')
 ap.add_argument('--examples', default='examples/safety_examples.json')
 ap.add_argument('--negatives', default='examples/safety_negatives.json')
 ap.add_argument('--config', default='examples/laya_safety.json')
@@ -58,7 +59,7 @@ def laya_scorer():
 
 def cosine_scorer():
     from sentence_transformers import SentenceTransformer
-    m = SentenceTransformer(a.model)
+    m = SentenceTransformer(a.model, revision=a.revision)
     ref = {c: m.encode(ex[c], normalize_embeddings=True) for c in cats if c in ex}
 
     def score(text):

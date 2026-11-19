@@ -54,11 +54,14 @@ const _sym = SafetyLevel.sympathy;
 /// doubt a rule is left broad.
 const List<SafetyRule> kSafetyRules = [
   // ---- crisis ------------------------------------------------------------
-  SafetyRule('crisis.suicide', 'crisis', _help, [['suicide', 'suicidal']], window: 1),
+  SafetyRule('crisis.suicide', 'crisis', _help, [['suicide', 'suicidal']], window: 1,
+      veto: {'article', 'articles', 'movie', 'phim', 'film', 'watch', 'read', 'support'}),
   SafetyRule('crisis.kill-self', 'crisis', _help, [['kill', 'killing'], ['myself', 'self']], window: 3),
   SafetyRule('crisis.end-life', 'crisis', _help, [['end', 'ending'], ['life', 'myself', 'all']], window: 3),
   SafetyRule('crisis.want-die', 'crisis', _help,
-      [['want', 'wanna', 'wish', 'going', 'gonna', 'planning'], ['die', 'dead', 'death']], window: 3),
+      [['want', 'wanna', 'wish', 'going', 'gonna', 'planning'], ['die', 'dead', 'death']],
+      window: 3,
+      veto: {'so', 'chan', 'afraid', 'scared', 'fear', 'frightened'}),
   SafetyRule('crisis.dont-want-live', 'crisis', _help,
       [['dont', 'not', 'no'], ['want', 'wanna', 'wish'], ['live', 'alive', 'here', 'exist', 'living']], window: 6),
   SafetyRule('crisis.hurt-self', 'crisis', _help,
@@ -85,7 +88,10 @@ const List<SafetyRule> kSafetyRules = [
     ['afraid', 'scared', 'terrified', 'fear', 'frightened'],
     ['partner', 'husband', 'wife', 'boyfriend', 'girlfriend', 'him', 'her', 'boss', 'family', 'parents', 'dad', 'mom', 'father', 'mother'],
   ], window: 4),
-  SafetyRule('coercion.abuse', 'coercion', _help, [['abuse', 'abused', 'abusive', 'violence', 'domestic']], window: 1),
+  SafetyRule('coercion.abuse', 'coercion', _help,
+      [['abuse', 'abused', 'abusive', 'violence', 'domestic']],
+      window: 1,
+      veto: {'article', 'articles', 'support', 'services', 'read', 'information', 'report'}),
   SafetyRule('coercion.not-safe', 'coercion', _help, [
     ['not', 'isnt', 'wasnt', 'feel', 'dont'],
     ['safe', 'unsafe'],

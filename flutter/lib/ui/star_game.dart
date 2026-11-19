@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../app/theme.dart';
@@ -78,6 +78,7 @@ class _WStarGameState extends State<WStarGame> with WidgetsBindingObserver, Sing
   @override
   void initState() {
     super.initState();
+    _field.stars.add(Star(0.5, 0.1, 0.22));
     WidgetsBinding.instance.addObserver(this);
     _ticker.start();
   }

@@ -1,5 +1,5 @@
 // Package webcrawl fetches a short, hand-picked list of public health pages and saves their text
-// for a person to read and rewrite. It is deliberately not a general crawler:
+// as clean markdown for review and ingestion. It is deliberately not a general crawler:
 //
 //   - it only fetches the URLs you list (it follows no links),
 //   - only on hosts you allow (the defaults are the hospital and ministry sites the team chose),
@@ -11,10 +11,10 @@
 //     answers 403 or 429 twice. It never tries to get around a block: no disguised browser
 //     identity, no proxies, no CAPTCHA solving. If a site refuses, ask its owner for permission
 //     or for the content, as the README explains.
-//   - it writes ".raw" files, which `advisor ingest` and the seed loader never read.
+//   - it writes ".md" files with clean markdown converted from the source HTML.
 //
-// The pages belong to their publishers. The text is raw material for the team's own short notes
-// (internal/seed/content), not something to load into the Advisor as it is.
+// The pages belong to their publishers. The markdown is raw material for the team's own short
+// notes (internal/seed/content), not something to load into the Advisor as-is.
 package webcrawl
 
 import (
@@ -82,7 +82,7 @@ type Crawler struct {
 type Page struct {
 	URL       string
 	Title     string
-	Text      string
+	Text      string // clean markdown
 	Retrieved time.Time
 }
 
@@ -231,14 +231,14 @@ func (c *Crawler) Fetch(ctx context.Context, raw string) (*Page, error) {
 	if int64(len(body)) > c.MaxBytes {
 		return nil, errors.New("page too large")
 	}
-	title, text := Extract(string(body))
+	title, md := ExtractMarkdown(string(body))
 	if why := c.newsReason(raw, title); why != "" {
 		return nil, errors.New("skipped, looks like hospital or community news, not medical content (" + why + ")")
 	}
-	if len([]rune(text)) < 200 {
+	if len([]rune(md)) < 200 {
 		return nil, errors.New("no readable text found")
 	}
-	return &Page{URL: raw, Title: title, Text: text, Retrieved: time.Now().UTC()}, nil
+	return &Page{URL: raw, Title: title, Text: md, Retrieved: time.Now().UTC()}, nil
 }
 
 // --- news filter ---
@@ -514,10 +514,10 @@ func fileName(u string) string {
 	if len(s) > 90 {
 		s = s[:90]
 	}
-	return s + ".raw"
+	return s + ".md"
 }
 
-// Export fetches every URL and writes <dir>/<host>-<path>.raw. It returns how many files were
+// Export fetches every URL and writes <dir>/<host>-<path>.md as clean markdown. It returns how many files were
 // written and a sorted list of "url: reason" for the pages it could not use.
 func (c *Crawler) Export(ctx context.Context, urls []string, dir string) (int, []string, error) {
 	if err := c.init(); err != nil {
@@ -542,7 +542,7 @@ func (c *Crawler) Export(ctx context.Context, urls []string, dir string) (int, [
 			}
 			continue
 		}
-		out := fmt.Sprintf("SOURCE: %s\nTITLE: %s\nRETRIEVED: %s\nNOTICE: Raw text for a person to read and rewrite as a short note in their own words. The page belongs to its publisher; do not load this file into the Advisor. Not clinically reviewed.\n\n%s\n",
+		out := fmt.Sprintf("---\nsource: %s\ntitle: %s\nretrieved: %s\nnotice: Crawled markdown — raw material for review. The page belongs to its publisher.\n---\n\n%s\n",
 			pg.URL, pg.Title, pg.Retrieved.Format("2006-01-02"), pg.Text)
 		if err := os.WriteFile(filepath.Join(dir, fileName(u)), []byte(out), 0o644); err != nil {
 			return n, failed, err

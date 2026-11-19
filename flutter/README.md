@@ -11,7 +11,7 @@ Everything the user sees is replayed from an append-only event log.
     flutter test                                  # engine and store tests
     flutter run -d chrome -t lib/main.dart        # the browser build (see "Web" below)
 
-Needs Flutter 3.27+ (Dart 3.6+). Nunito loads through google_fonts on first run.
+Needs Flutter 3.47+ (Dart 3.6+). Nunito loads through google_fonts on first run.
 To work offline, bundle the font files and replace GoogleFonts in `lib/app/theme.dart`.
 
 ## Structure
@@ -96,7 +96,7 @@ internet off. They call `advance`, `resetDemo`, `toggleOnline` and are not produ
 ## What is still a stub
 
 Clinical numbers, coin amounts and thresholds are starting values from the spec.
-Repository is in memory (SQLCipher next). Backup, models (GLiNER, BGE-M3, Qwen), reminders
+Repository is in memory (SQLCipher next). Backup, models (GLiNER, Qwen3 Model2Vec), reminders
 (local notifications) and speech recognition are interfaces or placeholders.
 Wording marked `[Wording for clinician review]` must be reviewed before launch.
 
@@ -172,7 +172,7 @@ Code: `lib/content/faq_entry.dart`, `faq_data.dart`, `lib/services/faq_retriever
 - **Order**: the safety router still runs first, so a flagged message goes to the help card, not the FAQ.
 - **Verifier**: `AnswerVerifier` checks that numbers and the amount of negation are unchanged. It is not used yet, because the text is shown as written. It is there for the day a small model is allowed to reword answers in the pet's voice.
 - **Checked**: the matching logic was run in a Python port against 24 questions that must answer from the right entry and 12 that must not. The Dart tests in `test/faq_test.dart` repeat them; please run them.
-- **Not done**: the clinical answers themselves (clinician work); questions with no word in common with the FAQ (needs the BGE-M3 similarity behind the same interface); a source card in the chat bubble (`sourceId` is returned but the chat does not show it yet); spelling fixes inside the FAQ search.
+- **Not done**: the clinical answers themselves (clinician work); questions with no word in common with the FAQ (needs the Qwen3 Model2Vec similarity behind the same interface); a source card in the chat bubble (`sourceId` is returned but the chat does not show it yet); spelling fixes inside the FAQ search.
 
 
 ## Feature 6: clinic list and hotline (works offline)
@@ -590,7 +590,7 @@ no model is shipped it is simply off.
 - Tests: `test/second_net_test.dart` (fakes only).
 
 **Not done, needs decisions and files from you:**
-- A real `EmbeddingModel` and `EntityFinder`: BGE-M3 and GLiNER are large (hundreds of MB at full size), need their tokenizers, an ONNX conversion (probably quantised) and an on-device runtime package. I did not write that code blind. Options: ship a smaller multilingual model, or download it once after install (then the model file needs a signature check like the clinic files).
+- A real `EmbeddingModel` and `EntityFinder`: Qwen3 Model2Vec is now wired through ONNX; GLiNER remains a placeholder. Model files are not shipped or enabled until the verified manifest is provisioned.
 - Reviewed example sentences in English and Vietnamese per category, and thresholds measured on a held-out set (missed help is worse than an extra offer).
 - The wiring: pass `semantic:` and `entities:` to `AppStore` in `main.dart` (marked TODO).
 - Adding the vectors file as an asset in `pubspec.yaml`.
@@ -641,25 +641,55 @@ Nothing logged on a phone is lost just because it signed out.
 - **Also fixed:** `lib/l10n/vi.dart` was stale (it was not regenerated after the Feature 32 to 34 strings). It is regenerated now. Always run `python3 tool/check_l10n.py --write` after adding strings.
 - **Tests:** `test/single_device_test.dart` ("last upload before signing out", store tests).
 
-## Feature 36: the models plugged in (BGE-M3 and GLiNER)
+## Feature 36: the models plugged in (Qwen3 Model2Vec and GLiNER)
 
-The second safety net and the names-and-places finder now have real model code behind them. Nothing runs until the model files are in place; until then both stay off, as before.
+The second safety net and the names-and-places finder now have real model code behind them. Nothing runs until the model files are provisioned and `kManifestSha256` is set; until then both stay off.
 
 **Code (`lib/models/`)**
-- `unigram_tokenizer.dart`: a SentencePiece Unigram tokenizer read from the model's `tokenizer.json` (best-scoring cut, "▁" word marks, unknown characters become one unknown token). It does NOT do the model's own text-normalisation table, so unusual characters may be cut differently than in Python. `tool/export_models.py --samples messages.txt` compares it with the Hugging Face tokenizer on real messages and lists differences: check this before relying on it.
-- `onnx_runner.dart` (`ModelRunner`, `ModelTensor`) and `ort_model_runner.dart` (the only file that touches the `onnxruntime` package, written from its docs and not compiled).
-- `bge_m3_embedding.dart`: `<s>` tokens `</s>`, 128 tokens at most, the model's sentence vector or the first token, scaled to length 1. Implements `EmbeddingModel`, so `CosineSafetyNet` uses it unchanged.
+- `qwen3_model2vec_tokenizer.dart`: mirrors the pinned tokenizer's NFC, punctuation/whitespace normalization, byte-level preprocessing, and Unigram scoring. Its output matched the Hugging Face tokenizer on English, Vietnamese, decomposed accents, punctuation, whitespace, emoji, and supported added tokens.
+- `onnx_runner.dart` (`ModelRunner`, `ModelTensor`) and `ort_model_runner.dart` (the only file that touches the `onnxruntime` package; decodes the FP16 output used by the pinned Qwen model).
+- `qwen3_model2vec_embedding.dart`: sends flattened token ids plus bag offsets (no BOS/EOS or attention mask) to the static ONNX graph and reads its normalized 256-dimensional `embeddings` output. Implements `EmbeddingModel`, so `CosineSafetyNet` uses it unchanged.
 - `gliner_entity_finder.dart`: the GLiNER prompt (`<<ENT>> person name <<ENT>> place <<SEP>>`), span inputs, scores to spans (best wins on overlap), character offsets for the redactor. Implements `EntityFinder`. Written from the project's description; if an export names its inputs differently, adjust the names in `find`.
 - `model_loader.dart`: reads `<app support>/models/`, (since Feature 38) reads `manifest.json`, checks it against `kManifestSha256` and every file against the hashes in the manifest (a file not listed, or with a different hash, is NOT loaded), builds what is valid and leaves the rest off. Never throws. `main.dart` calls it after the first screen and `AppStore.useModels` switches the checks on when it returns.
-- `tool/export_models.py`: makes the files (ONNX export, int8 quantisation, tokenizer copy, vectors via `build_safety_vectors.py`) and writes the manifest and prints the hash to paste into `kManifestSha256`. Not run here.
-- Tests: `test/model_integration_test.dart` (tokenizer, input building, output reading, loader), all with fakes.
+- `tool/export_models.py`: fetches the pinned ONNX and tokenizer files, builds matching reference vectors, writes the manifest, and prints its hash. The upstream ONNX file is 77.6 MB, float16—not INT4.
+- Tests: `test/model_integration_test.dart` covers tokenizer, input building, output reading, and loader with fakes. A local macOS smoke run also loaded the pinned ONNX through a verified manifest and completed real inference.
+
+**App UI device E2E suite:** `integration_test/app_e2e_test.dart` exercises onboarding and a daily dose, injection setup, 2-1-1 setup and mission launch, companion/chat/shop/rewards navigation, and settings. It also smoke-renders every registered screen route:
+
+```sh
+flutter test integration_test/app_e2e_test.dart -d <device-id>
+```
+
+The suite uses a fixed clock, in-memory store, and no-op platform services; it does not exercise real Google/Apple sign-in, cloud backup, microphone, or OS notification dialogs.
+
+**Qwen3.5 0.8B mobile smoke suite:** `integration_test/qwen35_gguf_test.dart` loads the pinned 4-bit `IQ4_NL` GGUF (about 507 MB) and checks model initialization, exact-output instruction following, arithmetic, Vietnamese input, and multi-turn context. It is opt-in and tests text generation only, not clinical or safety quality:
+
+```sh
+MODEL=build/models/Qwen3.5-0.8B-IQ4_NL.gguf
+curl -L --fail \
+  'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-IQ4_NL.gguf' \
+  --output "$MODEL"
+echo 'de9f7f28a4155c1678cbdae54c61ae63aa6326f7fffd2cdacfb765cfeab21670  build/models/Qwen3.5-0.8B-IQ4_NL.gguf' \
+  | shasum -a 256 -c
+
+# Install the debug app first, then provision the model into its app-support directory.
+adb -s <device-id> push "$MODEL" /data/local/tmp/qwen35.gguf
+adb -s <device-id> shell run-as com.gaamtachi.gaamtachi mkdir -p files/models
+adb -s <device-id> shell run-as com.gaamtachi.gaamtachi \
+  cp /data/local/tmp/qwen35.gguf files/models/Qwen3.5-0.8B-IQ4_NL.gguf
+flutter test integration_test/qwen35_gguf_test.dart -d <device-id> \
+  --dart-define=RUN_QWEN35_GGUF_TEST=true
+```
+
+For desktop smoke runs, provide the downloaded model path directly with
+`--dart-define=QWEN35_GGUF_PATH=/absolute/path/to/Qwen3.5-0.8B-IQ4_NL.gguf`.
 
 **Still needed from you**
-1. Run `tool/export_models.py` on a machine with the packages (GLiNER's own converter may have changed name or flags); keep the quantised files small (the full BGE-M3 is over 2 GB).
+1. Run `tool/export_models.py` on a machine with the packages. It fetches the pinned Qwen3 Model2Vec ONNX model and tokenizer; reference vectors and thresholds still need evaluation against the reviewed examples.
 2. Reviewed example sentences per category in English and Vietnamese, then thresholds measured on a held-out set.
 3. Decide how the files reach the phone: inside the install, or a one-time download into the models folder. The loader works with either; a download also needs its own check that the hashes match.
 4. Paste the manifest hash into `kManifestSha256` (Feature 38 replaced the per-file `kModelSha256`).
-5. Run it on a real phone: the `onnxruntime` calls, the memory used when loading a model, and the time per message are all untested. Messages are checked in the background after Bông has answered, and before anything goes to the Advisor (with a 2-second limit).
+5. Run it on a real phone: ONNX inference was checked with ONNX Runtime 1.15.1 on desktop, but iOS load time, memory use, and per-message latency still need device testing. Messages are checked in the background after Bông has answered, and before anything goes to the Advisor (with a 2-second limit).
 
 ## Feature 37: example sentences for the second safety net (drafts for review)
 
@@ -673,15 +703,15 @@ The second safety net and the names-and-places finder now have real model code b
 
 ## Feature 38: Laya as an optional safety net, models you can swap and test
 
-**Laya does not replace GLiNER.** Laya (`convaiinnovations/laya-multilingual`) is a text *decision* classifier: given a message and a list of options it says which option fits. It does not find names or places in text, which is what GLiNER does. So GLiNER stays the (optional) names finder, and Laya is offered as an optional, alternative **second safety net** next to the BGE-M3 cosine net. The rule router is still the authority; the net can only add a help card.
+**Laya does not replace GLiNER.** Laya (`convaiinnovations/laya-multilingual`) is a text *decision* classifier: given a message and a list of options it says which option fits. It does not find names or places in text, which is what GLiNER does. So GLiNER stays the (optional) names finder, and Laya is offered as an optional, alternative **second safety net** next to the Qwen3 Model2Vec cosine net. The rule router is still the authority; the net can only add a help card.
 
-- `lib/models/text_tokenizer.dart`: one tokenizer interface; `UnigramTokenizer` (BGE-M3, GLiNER) and the new `bpe_tokenizer.dart` (Laya multilingual, Gemma-style BPE with byte fallback) implement it.
+- `lib/models/text_tokenizer.dart`: one tokenizer interface; `Qwen3Model2VecTokenizer` mirrors the pinned model's NFC, punctuation, byte-level and Unigram pipeline, and `bpe_tokenizer.dart` handles Laya's BPE with byte fallback.
 - `lib/models/laya_classifier.dart`: builds the input the Laya host contract asks for (`[CLS] choice question: ... [SEP] [MASK] option ... [SEP] text [SEP]`, padded to the 256 window, `input_ids` int32, `attention_mask`, `qtype_onehot` = choice), reads `token_logits` at the `[MASK]` positions, divides by the calibrated temperature for the number of options, softmax.
 - `lib/models/laya_safety_net.dart` + `examples/laya_safety.json`: one question per message ("none" plus the five situations), help card when a category reaches its threshold (3 s limit; any failure means no opinion).
-- `lib/models/tflite_model_runner.dart`: runs the `.tflite` file (`tflite_flutter`). The ONNX runner stays for BGE-M3/GLiNER.
+- `lib/models/tflite_model_runner.dart`: runs the `.tflite` file (`tflite_flutter`). The ONNX runner runs Qwen3 Model2Vec.
 - `lib/models/model_loader.dart` (rewritten): everything is decided by `manifest.json` (kind, runtime, files, SHA-256 per file). The app holds one hash, `kManifestSha256`.
 - `lib/models/safety_net_eval.dart`: `evaluateNet` scores any net on the reviewed examples (recall per category, false alarms).
-- `tool/eval_safety_net.py`: the same test in Python for Laya or BGE-M3 (`--engine laya|cosine --model ...`), can write thresholds into `laya_safety.json`.
+- `tool/eval_safety_net.py`: the same test in Python for Laya or Qwen3 Model2Vec (`--engine laya|cosine --model ...`).
 - `tool/export_models.py`: `--safety laya|cosine|none`, `--laya` fetches the Laya files, writes the manifest and prints `kManifestSha256`.
 - Tests: `test/laya_test.dart` (BPE, input building, probabilities, config, the net, evaluation, manifest loading with fakes).
 
@@ -693,16 +723,16 @@ The second safety net and the names-and-places finder now have real model code b
 - Size: about 644 MB (fp16-weights) or 1.3 GB (fp32) TFLite; roughly 250 ms per question on a phone CPU. The multilingual model exists only as LiteRT (no ONNX).
 - The tokenizer port applies no extra normalisation; check it with `--check-tokens`.
 
-**Still needed from you:** download/export the files, tune thresholds, set `kManifestSha256`, and test `tflite_flutter` on a real phone (its signature-runner calls and the output shapes in the manifest are unverified). Nothing in this feature has been compiled or run.
+**Still needed from you:** download/export the files, tune thresholds, set `kManifestSha256`, and test `tflite_flutter` on a real phone (its signature-runner calls and the output shapes in the manifest are unverified). Flutter tests cover the Laya and loader logic, but no model has been activated on a phone.
 
-**Default (Feature 38 follow-up):** `tool/export_models.py` now builds the manifest with **Laya as the safety net by default** (`--safety cosine` gives the BGE-M3 net back, `--safety none` turns it off); `examples/manifest.example.json` shows the shape. Laya is "default" in what the tool ships, not in the app code: with no manifest or a failed file the net stays off and the rule router alone decides. The rule-based redaction of emails, links, handles, dates, long digit runs and known names stays (cheap and reliable); a cue-word name guesser was considered and not built.
+**Default (Feature 38 follow-up):** `tool/export_models.py` now builds the manifest with **Laya as the safety net by default** (`--safety cosine` selects Qwen3 Model2Vec, `--safety none` turns it off); `examples/manifest.example.json` shows the shape. Laya is "default" in what the tool ships, not in the app code: with no manifest or a failed file the net stays off and the rule router alone decides. The rule-based redaction of emails, links, handles, dates, long digit runs and known names stays (cheap and reliable); a cue-word name guesser was considered and not built.
 
 ## Feature 39: GLiNER dropped
 
 GLiNER and the whole names-and-places model pass are removed (`gliner_entity_finder.dart`, `entity_finder.dart`, `AdvisorRedactor.redactWithModel`, the `entities` part of the manifest and loader, their tests). Earlier sections that mention GLiNER (Features 35 and 36 and the "known limits" notes) are history; where they conflict, this section wins.
 
 - The Advisor question is redacted by rules only (`AdvisorRedactor.redact`): emails, links, @handles, dates, digit runs of 6 or more, and names the app knows (alias, pill nickname, clinic names). **A name or place the app has never seen is sent as typed.** The consent screen already says this and asks people not to type them; keep that wording in the clinical review.
-- The manifest has only `safety_net` (Laya by default, `cosine` optional). BGE-M3's Unigram tokenizer is still used by the cosine net.
+- The manifest has only `safety_net` (Laya by default, `cosine` optional). The cosine net requires the matching Qwen3 Model2Vec ONNX file, tokenizer, and reference vectors.
 - If names matter later, a names model can be added again as one more builder; nothing else depends on it.
 
 ## Feature 40: backup in the person's own cloud, no password, no account (replaces Features 3, 25, 33, 34, 35's password and server parts)

@@ -3,6 +3,7 @@
 ///
 /// ALL WORDING IS A DRAFT FOR CLINICAL AND COUNSELLING REVIEW (`reviewed: false`).
 /// The emergency number must be confirmed for the launch country.
+library;
 
 /// Ambulance in Vietnam. Confirm before launch.
 const String kEmergencyNumber = '115';

@@ -1,5 +1,5 @@
 // Generated screens (layout + interactions). Interactions call the store, which appends events.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
 import '../kit.dart';
@@ -69,7 +69,7 @@ class HomeMissedScreen extends StatelessWidget {
       children: [
         WBubble('I waited for you. I\'m not upset.'),
         WPet(label: 'Bông waiting calmly', size: 140, mood: WPetMood.waiting),
-        WCard(children: [WH('Yesterday\'s 8:00 pm dose wasn\'t logged'), WP('What happened?'), WBtn('I took it, log it now', to: R.takenLate, primary: true, act: (c) => StoreScope.of(c).logDose()), WBtn('I skipped it', to: R.skip), WLink('I\'m not sure what to do', to: R.help)], tone: 'warn'),
+        WCard(tone: 'warn', children: [WH('Yesterday\'s 8:00 pm dose wasn\'t logged'), WP('What happened?'), WBtn('I took it, log it now', to: R.takenLate, primary: true, act: (c) => StoreScope.of(c).logDose()), WBtn('I skipped it', to: R.skip), WLink('I\'m not sure what to do', to: R.help)]),
         WNote('Your streak starts again from here. Your days together never reset, and nothing you\'ve earned was taken away.', tone: 'good'),
         WStats([WStat(tr('{streak} days', {'streak': s.streak}), 'Streak', 'A fresh start'), WStat(tr('{together} days', {'together': s.together}), 'Together', 'Never resets')]),
         WProto('Prototype: 3 days later', to: R.home, act: (c) { StoreScope.of(c).advance(const Duration(days: 3)); return null; }),

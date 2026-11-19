@@ -1,7 +1,10 @@
-.PHONY: tidy test run initdb migrate ingest seed up pubmed ingest-pubmed crawl
+.PHONY: tidy test run initdb migrate ingest seed up down build logs pubmed ingest-pubmed crawl
 tidy:    ; go mod tidy
 test:    ; go vet ./... && go test ./...
 up:      ; docker compose -f deploy/docker-compose.yml up -d --wait
+down:    ; docker compose -f deploy/docker-compose.yml down
+build:   ; docker compose -f deploy/docker-compose.yml build
+logs:    ; docker compose -f deploy/docker-compose.yml logs -f app
 initdb:  ; go run ./cmd/advisor initdb
 migrate: ; go run ./cmd/advisor migrate
 ingest:  ; go run ./cmd/advisor ingest ./corpus-sample
