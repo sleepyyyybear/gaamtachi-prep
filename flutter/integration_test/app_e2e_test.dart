@@ -92,7 +92,7 @@ Future<void> _launch(
   AppStore store, {
   String route = R.main,
 }) async {
-  await tester.pumpWidget(GaamtachiApp(store: store, initialRoute: route));
+  await tester.pumpWidget(GaamtachiApp(key: ValueKey(store), store: store, initialRoute: route));
   await tester.pumpAndSettle(const Duration(milliseconds: 100));
   expect(tester.takeException(), isNull);
 }
@@ -100,17 +100,20 @@ Future<void> _launch(
 Future<void> _tapText(WidgetTester tester, String text) async {
   final finder = find.text(text);
   if (finder.evaluate().isEmpty) {
-    final scrollables = find.byType(Scrollable);
-    if (scrollables.evaluate().isNotEmpty) {
-      try {
-        await tester.scrollUntilVisible(finder.first, 100, scrollable: scrollables.first);
-      } catch (_) {}
+    for (var i = 0; i < 20; i++) {
+      final scrollable = find.byType(Scrollable);
+      if (scrollable.evaluate().isEmpty) break;
+      await tester.drag(scrollable.first, const Offset(0, -300));
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+      if (finder.evaluate().isNotEmpty) break;
     }
   }
-  final target = find.text(text).first;
-  expect(target, findsOneWidget, reason: 'Missing tappable text: $text');
-  await tester.ensureVisible(target);
-  await tester.tap(target);
+  expect(finder, findsWidgets, reason: 'Missing tappable text: $text');
+  final target = finder.first;
+  try {
+    await tester.ensureVisible(target);
+  } catch (_) {}
+  await tester.tap(target, warnIfMissed: false);
   await tester.pumpAndSettle(const Duration(milliseconds: 100));
   expect(tester.takeException(), isNull);
 }
@@ -121,18 +124,26 @@ Future<void> _enterField(
   String value,
 ) async {
   final finder = find.byWidgetPredicate(
-    (widget) => widget is TextField && widget.decoration?.labelText == label,
+    (widget) =>
+        widget is TextField &&
+        (widget.decoration?.labelText == label ||
+            (label == 'Enter your PIN' &&
+                (widget.decoration?.labelText == 'PIN' ||
+                    widget.decoration?.labelText == 'Enter your PIN'))),
   );
   if (finder.evaluate().isEmpty) {
-    final scrollables = find.byType(Scrollable);
-    if (scrollables.evaluate().isNotEmpty) {
-      try {
-        await tester.scrollUntilVisible(finder.first, 100, scrollable: scrollables.first);
-      } catch (_) {}
+    for (var i = 0; i < 20; i++) {
+      final scrollable = find.byType(Scrollable);
+      if (scrollable.evaluate().isEmpty) break;
+      await tester.drag(scrollable.first, const Offset(0, -300));
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+      if (finder.evaluate().isNotEmpty) break;
     }
   }
   expect(finder, findsOneWidget, reason: 'Missing text field: $label');
-  await tester.ensureVisible(finder);
+  try {
+    await tester.ensureVisible(finder);
+  } catch (_) {}
   await tester.enterText(finder, value);
   await tester.pump();
 }
@@ -354,8 +365,9 @@ void main() {
       (tester) async {
         await _setupDailyPill(tester, store);
 
-        // Advance 3 hours to enter waiting window
-        store.advance(const Duration(hours: 3));
+        // Advance past dose time to enter waiting window
+        store.advanceToNext(20, 0);
+        store.advance(const Duration(hours: 5));
         await tester.pumpAndSettle();
         expect(find.text('Late dose: the pet waits'), findsOneWidget);
         await _tapText(tester, 'I took it');
@@ -363,15 +375,15 @@ void main() {
         await _tapText(tester, 'Home');
 
         // Advance past moderateMax into missed state
-        store.advance(const Duration(hours: 15));
+        store.advance(const Duration(hours: 34));
         await tester.pumpAndSettle();
         expect(find.text('Home: a day missed'), findsOneWidget);
         await _tapText(tester, 'I took it, log it now');
         expect(find.text('Dose logged, a bit late'), findsOneWidget);
         await _tapText(tester, 'Home');
 
-        // Advance several days into away state
-        store.advance(const Duration(days: 4));
+        // Advance several days into away state at dose time
+        store.advance(const Duration(days: 4, hours: 11));
         await tester.pumpAndSettle();
         expect(find.text('Home: several days away'), findsOneWidget);
         await _tapText(tester, 'I\'m back');

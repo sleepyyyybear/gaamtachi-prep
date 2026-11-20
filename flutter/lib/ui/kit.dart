@@ -557,9 +557,9 @@ class _WSwitchState extends State<WSwitch> {
         : store == null
             ? _on
             : (store.p.settings[widget.setting!] as bool? ?? widget.on);
-    return Container(
-      decoration: BoxDecoration(
-          color: _card(context), borderRadius: BorderRadius.circular(WRadius.row)),
+    return Material(
+      color: _card(context),
+      borderRadius: BorderRadius.circular(WRadius.row),
       child: SwitchListTile(
         value: value,
         onChanged: (v) {
