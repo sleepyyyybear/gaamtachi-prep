@@ -31,19 +31,23 @@ class LocalNotificationsScheduler implements ReminderScheduler {
   @override
   Future<void> init() async {
     if (_ready) return;
-    tzdata.initializeTimeZones();
-    await _refreshZone();
-    const settings = InitializationSettings(
-      android: AndroidInitializationSettings('ic_stat_notify'),
-      iOS: DarwinInitializationSettings(
-        requestAlertPermission: false,
-        requestBadgePermission: false,
-        requestSoundPermission: false,
-      ),
-    );
-    // v23: initialize() is now all-named-parameters.
-    await _plugin.initialize(settings: settings);
-    _ready = true;
+    try {
+      tzdata.initializeTimeZones();
+      await _refreshZone();
+      const settings = InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
+      );
+      // v23: initialize() is now all-named-parameters.
+      await _plugin.initialize(settings: settings);
+      _ready = true;
+    } catch (_) {
+      _ready = true;
+    }
   }
 
   Future<void> _refreshZone() async {

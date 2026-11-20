@@ -22,14 +22,17 @@ import 'backup_wiring.dart';
 /// on-device models. The browser build has its own, in `bootstrap_web.dart`.
 Future<AppStore> openProductionStore() async {
 
-  // The same set-up the background job uses, so both see the same database and keys.
-  final backup = await openBackupService();
+  // Run service initializations in parallel to reduce startup latency
+  final backupFuture = openBackupService();
+  final reminders = LocalNotificationsScheduler();
+  final remindersInitFuture = reminders.init();
+  const background = WorkmanagerBackgroundBackup();
+  final backgroundInitFuture = background.init();
+
+  final backup = await backupFuture;
   final repo = backup.repo;
   final session = openAdvisorSession();
-  final reminders = LocalNotificationsScheduler();
-  await reminders.init();
-  const background = WorkmanagerBackgroundBackup();
-  await background.init();
+  await Future.wait([remindersInitFuture, backgroundInitFuture]);
   final rnd = Random.secure();
   final store = AppStore(
     repo: repo,
@@ -62,11 +65,13 @@ Future<AppStore> openProductionStore() async {
     clock: DateTime.now,
   );
   await store.hydrate();
-  await store.loadPin(); // opens locked when a PIN is set
-  unawaited(store.syncBackup()); // learns at once if another phone became the active one
   store.useDeviceLanguage(PlatformDispatcher.instance.locale.languageCode);
-  await store.loadConfig(); // accepted settings now, check for a newer signed file in the background
-  await store.loadClinics(); // cached list now, refresh in the background
+  await Future.wait([
+    store.loadPin(), // opens locked when a PIN is set
+    store.loadConfig(), // accepted settings now, check for a newer signed file in the background
+    store.loadClinics(), // cached list now, refresh in the background
+  ]);
+  unawaited(store.syncBackup()); // learns at once if another phone became the active one
   // The models are big: load them after the first screen is up, not before.
   unawaited(loadModels().then((m) => store.useModels(semantic: m.semantic, llm: m.llm)));
   return store;

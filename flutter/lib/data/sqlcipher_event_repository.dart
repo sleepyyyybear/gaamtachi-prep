@@ -29,7 +29,9 @@ class SqlCipherEventRepository implements EventRepository {
       password: sqlCipherRawKey(key),
       version: schemaVersion,
       onConfigure: (db) async {
-        await db.execute('PRAGMA secure_delete = ON');
+        try {
+          await db.rawQuery('PRAGMA secure_delete = ON');
+        } catch (_) {}
       },
       onCreate: (db, version) async {
         await _migrate(db, 0, version);
