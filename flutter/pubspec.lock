@@ -509,7 +509,7 @@ packages:
     source: hosted
     version: "1.0.1"
   llamadart:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       name: llamadart
       sha256: fc903411dd0a6a6f48f1f9eca467ef32253621087bd19f741e2b9e9141c0a050
@@ -517,7 +517,7 @@ packages:
     source: hosted
     version: "0.20.1"
   llamadart_llama_cpp_flutter:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       name: llamadart_llama_cpp_flutter
       sha256: dd2b2baad3dcce3270a4686398682123518a75f3cb9eca8fccf5b02887e3bf82
@@ -572,14 +572,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "9.6.4"
-  onnxruntime:
-    dependency: "direct main"
-    description:
-      name: onnxruntime
-      sha256: e77ec05acafc135cc5fe7bcdf11b101b39f06513c9d5e9fa02cb1929f6bac72a
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.4.1"
   package_config:
     dependency: transitive
     description:

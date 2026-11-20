@@ -23,6 +23,7 @@ import '../domain/history.dart';
 import '../domain/home_state.dart';
 import '../domain/projection.dart';
 import '../domain/setup_validation.dart';
+import '../models/local_llm_engine.dart';
 import '../services/advisor_gateway.dart';
 import '../services/advisor_redactor.dart';
 import '../services/pet_answerer.dart';
@@ -140,9 +141,13 @@ class AppStore extends ChangeNotifier {
   /// A second look after the rules (optional; off when the model files are not shipped).
   SemanticSafetyNet semantic;
 
+  /// Optional on-device generative LLM engine (e.g. Qwen 3.5 0.8B).
+  LocalLlmEngine? llm;
+
   /// The models load after the app has started; the checks switch on when they are ready.
-  void useModels({SemanticSafetyNet? semantic}) {
+  void useModels({SemanticSafetyNet? semantic, LocalLlmEngine? llm}) {
     if (semantic != null) this.semantic = semantic;
+    if (llm != null) this.llm = llm;
   }
   final PetAnswerer pet;
   final AdvisorGateway advisor;

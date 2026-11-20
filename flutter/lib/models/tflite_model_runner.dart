@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:tflite_flutter/tflite_flutter.dart';
 
-import 'onnx_runner.dart';
+import 'model_runner.dart';
 
 /// [ModelRunner] on the `tflite_flutter` package (LiteRT / TensorFlow Lite, CPU), for the Laya
 /// graphs. Written from the package's documentation and NOT compiled or run: the only file that

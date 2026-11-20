@@ -72,7 +72,7 @@ class FaqMatch {
 /// Lexical retrieval over the shipped FAQ: BM25 plus an idf-weighted coverage
 /// number. Offline, same answer every time, no model.
 ///
-/// Later a Qwen3 Model2Vec similarity can sit behind this same interface for questions
+/// Later a dense vector similarity model can sit behind this same interface for questions
 /// that share no words with the FAQ. Until then, anything not found is "I don't
 /// know that one yet", never a guess.
 class FaqRetriever {

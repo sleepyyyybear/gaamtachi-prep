@@ -646,13 +646,13 @@ Nothing logged on a phone is lost just because it signed out.
 The second safety net and the names-and-places finder now have real model code behind them. Nothing runs until the model files are provisioned and `kManifestSha256` is set; until then both stay off.
 
 **Code (`lib/models/`)**
-- `qwen3_model2vec_tokenizer.dart`: mirrors the pinned tokenizer's NFC, punctuation/whitespace normalization, byte-level preprocessing, and Unigram scoring. Its output matched the Hugging Face tokenizer on English, Vietnamese, decomposed accents, punctuation, whitespace, emoji, and supported added tokens.
-- `onnx_runner.dart` (`ModelRunner`, `ModelTensor`) and `ort_model_runner.dart` (the only file that touches the `onnxruntime` package; decodes the FP16 output used by the pinned Qwen model).
-- `qwen3_model2vec_embedding.dart`: sends flattened token ids plus bag offsets (no BOS/EOS or attention mask) to the static ONNX graph and reads its normalized 256-dimensional `embeddings` output. Implements `EmbeddingModel`, so `CosineSafetyNet` uses it unchanged.
-- `gliner_entity_finder.dart`: the GLiNER prompt (`<<ENT>> person name <<ENT>> place <<SEP>>`), span inputs, scores to spans (best wins on overlap), character offsets for the redactor. Implements `EntityFinder`. Written from the project's description; if an export names its inputs differently, adjust the names in `find`.
-- `model_loader.dart`: reads `<app support>/models/`, (since Feature 38) reads `manifest.json`, checks it against `kManifestSha256` and every file against the hashes in the manifest (a file not listed, or with a different hash, is NOT loaded), builds what is valid and leaves the rest off. Never throws. `main.dart` calls it after the first screen and `AppStore.useModels` switches the checks on when it returns.
-- `tool/export_models.py`: fetches the pinned ONNX and tokenizer files, builds matching reference vectors, writes the manifest, and prints its hash. The upstream ONNX file is 77.6 MB, float16—not INT4.
-- Tests: `test/model_integration_test.dart` covers tokenizer, input building, output reading, and loader with fakes. A local macOS smoke run also loaded the pinned ONNX through a verified manifest and completed real inference.
+- `llama_embedding_model.dart`: provides 384-dimensional dense embeddings with `intfloat/multilingual-e5-small` in GGUF via `llamadart`, performing SentencePiece tokenization, bidirectional attention, mean-pooling, and L2 normalization in native C++.
+- `model_runner.dart` (`ModelRunner`, `ModelTensor`): shared tensor and model runner interfaces for on-device inference without ONNX runtime dependencies.
+- `device_profile.dart` and `llm_engine_factory.dart`: device hardware profiling (RAM, SoC, Neural Engine/NPU) and execution routing (native Core ML / MLX Swift / LiteRT-LM with automatic fallback to `llama.cpp` GGUF).
+- `llama_cpp_engine.dart`: unified `LocalLlmEngine` implementation running Qwen 3.5 GGUF via `llamadart`.
+- `model_loader.dart`: reads `<app support>/models/`, reads `manifest.json`, checks it against `kManifestSha256` and every file against the hashes in the manifest (a file not listed, or with a different hash, is NOT loaded), builds what is valid (`safety_net` and optional `llm`) and leaves the rest off. Never throws. `main.dart` calls it after the first screen and `AppStore.useModels` switches the checks on when it returns.
+- `tool/export_models.py`: prepares the manifest and reference vectors with `intfloat/multilingual-e5-small`.
+- Tests: `test/device_profile_test.dart`, `test/llama_embedding_model_test.dart`, and `test/model_integration_test.dart` cover device profiling, streaming/batch generation, embedding normalization, and manifest loading with fakes.
 
 **App UI device E2E suite:** `integration_test/app_e2e_test.dart` exercises onboarding and a daily dose, injection setup, 2-1-1 setup and mission launch, companion/chat/shop/rewards navigation, and settings. It also smoke-renders every registered screen route:
 

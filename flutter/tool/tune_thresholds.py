@@ -3,7 +3,7 @@
 reference_vectors.json.
 
   python3 tool/tune_thresholds.py examples/safety_examples.json examples/safety_negatives.json \
-      --model futur/Qwen3-Embedding-0.6B-model2vec-onnx --vectors build/models/reference_vectors.json [--borderline examples/safety_borderline.json]
+      --model intfloat/multilingual-e5-small --vectors build/models/reference_vectors.json [--borderline examples/safety_borderline.json]
 
 For each category:
   * "recall" is leave-one-out: each example is compared with the OTHER examples of its category
@@ -18,13 +18,11 @@ Not run in the session that wrote it (needs the model download).
 import argparse, json
 import numpy as np
 
-MODEL2VEC_REVISION = 'a3f60a85a2570e7976ea7f2d6505ad3e5152a96f'
-
 ap = argparse.ArgumentParser()
 ap.add_argument('examples')
 ap.add_argument('negatives')
-ap.add_argument('--model', required=True)
-ap.add_argument('--revision', default=MODEL2VEC_REVISION)
+ap.add_argument('--model', default='intfloat/multilingual-e5-small')
+ap.add_argument('--revision', default=None)
 ap.add_argument('--vectors', help='reference_vectors.json to update with the suggested thresholds')
 ap.add_argument('--borderline')
 ap.add_argument('--margin', type=float, default=0.01)

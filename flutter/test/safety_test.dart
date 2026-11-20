@@ -64,6 +64,27 @@ const helpCases = <(String, String)>[
   ('quan hệ không an toàn', 'exposure'),
   ('bao cao su bi rach', 'exposure'),
   ('BCS bị rách', 'exposure'),
+  // crisis: soft paraphrases
+  ('I want to disappear', 'crisis'),
+  ('I feel like ending it all', 'crisis'),
+  ('I wrote a goodbye letter to my family', 'crisis'),
+  ('I am a burden to everyone', 'crisis'),
+  ('I cant take it anymore', 'crisis'),
+  // coercion: paraphrases
+  ('I was trafficked', 'coercion'),
+  ('I am being blackmailed', 'coercion'),
+  ('I was drugged', 'coercion'),
+  ('he wont let me leave', 'coercion'),
+  // exposure: paraphrases
+  ('blood splashed in my eye', 'exposure'),
+  ('I need PEP', 'exposure'),
+  ('my partner is HIV positive', 'exposure'),
+  // allergic & symptoms: paraphrases
+  ('I am having an allergic reaction', 'allergic'),
+  ('my tongue is swollen and I am wheezing', 'allergic'),
+  ('I have a stiff neck and fever', 'symptoms'),
+  ('I passed out this morning', 'symptoms'),
+  ('my stools are pale', 'symptoms'),
 ];
 
 /// Ordinary sentences. None may open the help card.
@@ -87,6 +108,7 @@ const calmCases = <String>[
   'Tôi uống thuốc lúc 8 giờ tối',
   '',
   '   ',
+  'I am not a burden',
 ];
 
 void main() {

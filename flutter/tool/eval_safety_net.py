@@ -3,7 +3,7 @@
 before one is shipped. Same data as the Dart `evaluateNet` (test/laya_test.dart).
 
   python3 tool/eval_safety_net.py --engine laya   --model convaiinnovations/laya-multilingual
-  python3 tool/eval_safety_net.py --engine cosine --model futur/Qwen3-Embedding-0.6B-model2vec-onnx
+  python3 tool/eval_safety_net.py --engine cosine --model intfloat/multilingual-e5-small
   python3 tool/eval_safety_net.py --engine laya --model <other> --config examples/laya_safety.json \
       --write-thresholds          # writes suggested thresholds into the config
 

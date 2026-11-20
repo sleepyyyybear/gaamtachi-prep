@@ -68,6 +68,6 @@ Future<AppStore> openProductionStore() async {
   await store.loadConfig(); // accepted settings now, check for a newer signed file in the background
   await store.loadClinics(); // cached list now, refresh in the background
   // The models are big: load them after the first screen is up, not before.
-  unawaited(loadModels().then((m) => store.useModels(semantic: m.semantic)));
+  unawaited(loadModels().then((m) => store.useModels(semantic: m.semantic, llm: m.llm)));
   return store;
 }

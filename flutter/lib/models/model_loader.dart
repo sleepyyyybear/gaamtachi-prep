@@ -5,29 +5,26 @@ import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../services/embedding_model.dart';
 import '../services/semantic_safety_net.dart';
-import 'bpe_tokenizer.dart';
-import 'laya_classifier.dart';
-import 'laya_safety_net.dart';
-import 'onnx_runner.dart';
-import 'ort_model_runner.dart';
-import 'qwen3_model2vec_embedding.dart';
-import 'qwen3_model2vec_tokenizer.dart';
+import 'device_profile.dart';
+import 'llama_embedding_model.dart';
+import 'llm_engine_factory.dart';
+import 'local_llm_engine.dart';
+import 'model_runner.dart';
 import 'tflite_model_runner.dart';
 
 /// Which models the app uses is decided by ONE file, `<app support>/models/manifest.json`:
 ///
 /// ```json
 /// {
-///   "safety_net": {"kind": "laya", "runtime": "tflite",
-///                  "files": {"model": "laya_ml_s256_wfp16.tflite", "tokenizer": "laya_tokenizer.json",
-///                            "config": "laya_safety.json"},
-///                  "output_shapes": {"token_logits": [1, 256], "pooled_cls": [1, 768]}},
-///   "sha256": {"laya_ml_s256_wfp16.tflite": "...", "...": "..."}
+///   "safety_net": {"kind": "cosine", "runtime": "gguf",
+///                  "files": {"model": "multilingual-e5-small.gguf", "vectors": "reference_vectors.json"}},
+///   "sha256": {"multilingual-e5-small.gguf": "...", "...": "..."}
 /// }
 /// ```
 /// To try another model: put its files next to the manifest and change `kind` (or the files).
-/// Kinds today: safety net `laya` and `cosine` (Qwen3 Model2Vec embeddings).
+/// Kinds today: safety net `cosine` (multilingual GGUF embeddings).
 /// Either part can be left out: it simply stays off.
 ///
 /// Trust: the app has ONE hash written in it, [kManifestSha256], for the manifest. The manifest
@@ -41,11 +38,18 @@ const String kManifestFile = 'manifest.json';
 const String? kManifestSha256 = null;
 
 class ModelSpec {
-  const ModelSpec({required this.kind, required this.runtime, required this.files, this.outputShapes = const {}});
+  const ModelSpec({
+    required this.kind,
+    required this.runtime,
+    required this.files,
+    this.outputShapes = const {},
+    this.config = const {},
+  });
   final String kind;
-  final String runtime; // onnx | tflite
+  final String runtime; // tflite | gguf
   final Map<String, String> files; // role -> file name
   final Map<String, List<int>> outputShapes;
+  final Map<String, dynamic> config;
 
   static ModelSpec? tryParse(Object? j) {
     try {
@@ -56,6 +60,7 @@ class ModelSpec {
         files: (m['files'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
         outputShapes: ((m['output_shapes'] as Map<String, dynamic>?) ?? const {})
             .map((k, v) => MapEntry(k, [for (final x in v as List) (x as num).toInt()])),
+        config: (m['config'] as Map<String, dynamic>?) ?? const {},
       );
     } catch (_) {
       return null;
@@ -69,26 +74,57 @@ class ModelReport {
   final List<String> notes = [];
   bool semanticOn = false;
   String? safetyKind;
+  bool llmOn = false;
+  String? llmBackend;
 }
 
 class LoadedModels {
-  const LoadedModels({required this.semantic, required this.report});
+  const LoadedModels({
+    required this.semantic,
+    required this.report,
+    this.llm,
+  });
   final SemanticSafetyNet semantic;
   final ModelReport report;
+  final LocalLlmEngine? llm;
 }
 
 typedef RunnerFactory = Future<ModelRunner> Function(File file, ModelSpec spec);
+typedef EmbeddingLoader = Future<EmbeddingModel> Function(
+  File modelFile, {
+  required String modelId,
+  required int dims,
+});
 
-/// Everything a builder needs: verified files by role, and a way to open a runner.
+/// Everything a builder needs: verified files by role, and a way to open a runner or embedding.
 class ModelBuild {
-  ModelBuild(this.spec, this._verified, this._open, this.report);
+  ModelBuild(
+    this.spec,
+    this._verified,
+    this._open,
+    this.report, {
+    EmbeddingLoader? openEmbedding,
+  }) : _openEmbedding = openEmbedding ??
+            ((f, {required modelId, required dims}) => LlamaEmbeddingModel.load(
+                  modelPath: f.path,
+                  modelId: modelId,
+                  dims: dims,
+                ));
+
   final ModelSpec spec;
   final Future<File?> Function(String role) _verified;
   final RunnerFactory _open;
+  final EmbeddingLoader _openEmbedding;
   final ModelReport report;
 
   Future<File?> file(String role) => _verified(role);
   Future<ModelRunner> runner(File f) => _open(f, spec);
+  Future<EmbeddingModel> embedding(
+    File f, {
+    required String modelId,
+    required int dims,
+  }) =>
+      _openEmbedding(f, modelId: modelId, dims: dims);
 }
 
 typedef SafetyNetBuilder = Future<SemanticSafetyNet?> Function(ModelBuild c);
@@ -96,54 +132,28 @@ typedef SafetyNetBuilder = Future<SemanticSafetyNet?> Function(ModelBuild c);
 /// The model kinds the app knows. To support another model, add a builder here: that is the
 /// whole change (plus its files and a manifest entry).
 final Map<String, SafetyNetBuilder> kSafetyNetBuilders = {
-  'laya': _buildLaya,
   'cosine': _buildCosine,
 };
 
-Future<SemanticSafetyNet?> _buildLaya(ModelBuild c) async {
-  final model = await c.file('model');
-  final tok = await c.file('tokenizer');
-  final cfgFile = await c.file('config');
-  if (model == null || tok == null || cfgFile == null) return null;
-  final cfg = LayaSafetyConfig.tryParse(await cfgFile.readAsString());
-  if (cfg == null) {
-    c.report.notes.add('laya config: not usable');
-    return null;
-  }
-  final tokenizer = BpeTokenizer.fromJson(await tok.readAsString());
-  final classifier = LayaClassifier(
-    runner: await c.runner(model),
-    tokenizer: tokenizer,
-    window: cfg.window,
-    tokens: LayaTokens(
-      cls: tokenizer.specialId(['<bos>', '[CLS]']) ?? 2,
-      sep: tokenizer.specialId(['<eos>', '[SEP]']) ?? 1,
-      pad: tokenizer.specialId(['<pad>', '[PAD]']) ?? 0,
-      mask: tokenizer.specialId(['<mask>', '[MASK]']) ?? 4,
-    ),
-    temperatures: cfg.temperatures,
-  );
-  return LayaSafetyNet(classifier: classifier, config: cfg);
-}
-
 Future<SemanticSafetyNet?> _buildCosine(ModelBuild c) async {
   final model = await c.file('model');
-  final tok = await c.file('tokenizer');
   final vec = await c.file('vectors');
-  if (model == null || tok == null || vec == null) return null;
+  if (model == null || vec == null) return null;
   final refs = ReferenceVectors.tryParse(await vec.readAsString());
   if (refs == null) {
     c.report.notes.add('reference vectors: not usable');
     return null;
   }
-  if (refs.model != Qwen3Model2VecEmbedding.modelId ||
-      refs.dims != Qwen3Model2VecEmbedding.embeddingDimensions) {
+  const expectedModel = 'intfloat/multilingual-e5-small';
+  const expectedDims = 384;
+  if (refs.model != expectedModel || refs.dims != expectedDims) {
     c.report.notes.add('reference vectors were made with a different model: off');
     return null;
   }
-  final embedding = Qwen3Model2VecEmbedding(
-    runner: await c.runner(model),
-    tokenizer: Qwen3Model2VecTokenizer.fromJson(await tok.readAsString()),
+  final embedding = await c.embedding(
+    model,
+    modelId: refs.model,
+    dims: refs.dims,
   );
   final net = CosineSafetyNet(model: embedding, reference: refs);
   if (!net.compatible) {
@@ -181,8 +191,6 @@ Future<String> fileSha256(File f) async {
 
 Future<ModelRunner> _defaultRunner(File f, ModelSpec spec) {
   switch (spec.runtime) {
-    case 'onnx':
-      return OrtModelRunner.open(f);
     case 'tflite':
       return TfliteModelRunner.open(f, outputShapes: spec.outputShapes);
   }
@@ -195,10 +203,13 @@ Future<LoadedModels> loadModels({
   Directory? dir,
   String? manifestSha256 = kManifestSha256,
   RunnerFactory openRunner = _defaultRunner,
+  EmbeddingLoader? openEmbedding,
+  DeviceProfile? deviceProfile,
   Map<String, SafetyNetBuilder>? safetyBuilders,
 }) async {
   final report = ModelReport();
   SemanticSafetyNet semantic = const NoSemanticSafetyNet();
+  LocalLlmEngine? llmEngine;
   try {
     final d = dir ?? await modelDirectory();
     final mf = File(p.join(d.path, kManifestFile));
@@ -247,6 +258,7 @@ Future<LoadedModels> loadModels({
           },
           openRunner,
           report,
+          openEmbedding: openEmbedding,
         );
 
     final sb = ModelSpec.tryParse(m['safety_net']);
@@ -267,12 +279,38 @@ Future<LoadedModels> loadModels({
         }
       }
     }
+
+    final lb = ModelSpec.tryParse(m['llm']);
+    if (lb != null) {
+      final modelFile = await verify(lb.files['model'] ?? '');
+      if (modelFile != null) {
+        try {
+          final profile = deviceProfile ?? DeviceProfiler.current();
+          llmEngine = await LlmEngineFactory.loadWithFallback(
+            profile: profile,
+            modelPath: modelFile.path,
+            config: lb.config,
+          );
+          if (llmEngine != null && llmEngine.isLoaded) {
+            report.llmOn = true;
+            report.llmBackend = llmEngine.backendType.name;
+          }
+        } catch (e) {
+          report.notes.add('llm (${lb.kind}) failed to load: ${e.runtimeType}');
+        }
+      }
+    }
   } catch (e) {
     report.notes.add('models: ${e.runtimeType}');
   }
-  return LoadedModels(semantic: semantic, report: report);
+  return LoadedModels(semantic: semantic, report: report, llm: llmEngine);
 }
 
 /// For tests and logs: JSON of a report.
-String reportJson(ModelReport r) =>
-    jsonEncode({'semantic': r.semanticOn, 'safety': r.safetyKind, 'notes': r.notes});
+String reportJson(ModelReport r) => jsonEncode({
+      'semantic': r.semanticOn,
+      'safety': r.safetyKind,
+      'llm': r.llmOn,
+      'backend': r.llmBackend,
+      'notes': r.notes,
+    });

@@ -14,13 +14,12 @@ Not run here: this needs the model download and a machine with Python packages.
 """
 import argparse, json
 
-MODEL2VEC_REPO = 'futur/Qwen3-Embedding-0.6B-model2vec-onnx'
-MODEL2VEC_REVISION = 'a3f60a85a2570e7976ea7f2d6505ad3e5152a96f'
+DEFAULT_MODEL = 'intfloat/multilingual-e5-small'
 
 ap = argparse.ArgumentParser()
 ap.add_argument('examples')
-ap.add_argument('--model', default=MODEL2VEC_REPO)
-ap.add_argument('--revision', default=MODEL2VEC_REVISION)
+ap.add_argument('--model', default=DEFAULT_MODEL)
+ap.add_argument('--revision', default=None)
 ap.add_argument('--out', required=True)
 ap.add_argument('--threshold', type=float, default=0.60, help='starting value for every category')
 a = ap.parse_args()

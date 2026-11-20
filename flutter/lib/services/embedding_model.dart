@@ -1,7 +1,7 @@
 import 'dart:math';
 
 /// Turns text into a vector so that sentences with the same meaning land close together.
-/// The real one is a multilingual Qwen3 Model2Vec model running on the phone; nothing
+/// The real one is an on-device multilingual embedding model running on the phone; nothing
 /// is sent anywhere. [embed] returns null when the model is not there or fails, and callers
 /// treat that as "no second opinion", never as an error.
 abstract class EmbeddingModel {

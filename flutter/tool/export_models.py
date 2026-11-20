@@ -5,10 +5,10 @@
   python3 tool/export_models.py --out build/models --examples examples/safety_examples.json --safety cosine
 
 Steps:
-  1. Fetches the pinned Qwen3 Model2Vec ONNX model and tokenizer.
+  1. Uses the pinned embedding model (multilingual-e5-small).
   2. reference_vectors.json from the reviewed example sentences, with the SAME model
      (tool/build_safety_vectors.py does the vectors; this calls it).
-  3. Default --safety laya (Model2Vec is skipped unless --safety cosine): downloads the Laya multilingual LiteRT model + tokenizer + calibration from
+  3. Default --safety laya (embedding is skipped unless --safety cosine): downloads the Laya multilingual LiteRT model + tokenizer + calibration from
      litert-community/laya-LiteRT and copies examples/laya_safety.json next to them.
   4. Writes manifest.json (which model does what, plus the SHA-256 of every file) and prints the
      SHA-256 of the manifest: paste it into kManifestSha256 in lib/models/model_loader.dart.
@@ -18,8 +18,7 @@ NOT run in the session that wrote it (needs downloads and a machine with the pac
 """
 import argparse, hashlib, json, os, shutil, subprocess, sys
 
-MODEL2VEC_REPO = 'futur/Qwen3-Embedding-0.6B-model2vec-onnx'
-MODEL2VEC_REVISION = 'a3f60a85a2570e7976ea7f2d6505ad3e5152a96f'
+DEFAULT_EMBED_REPO = 'intfloat/multilingual-e5-small'
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', required=True)
@@ -51,15 +50,9 @@ def sha(path):
 
 files = []
 if not a.skip_embedding:
-    from huggingface_hub import hf_hub_download
-    for remote, local in [('onnx/model.onnx', 'qwen3_model2vec.onnx'),
-                          ('tokenizer.json', 'qwen3_model2vec_tokenizer.json')]:
-        shutil.copy(hf_hub_download(MODEL2VEC_REPO, remote, revision=MODEL2VEC_REVISION),
-                    os.path.join(a.out, local))
-        files.append(local)
     if a.examples:
         subprocess.check_call([sys.executable, os.path.join(os.path.dirname(__file__), 'build_safety_vectors.py'),
-                               a.examples, '--model', MODEL2VEC_REPO, '--revision', MODEL2VEC_REVISION,
+                               a.examples, '--model', DEFAULT_EMBED_REPO,
                                '--out', os.path.join(a.out, 'reference_vectors.json')])
         files.append('reference_vectors.json')
 
@@ -79,9 +72,8 @@ if a.safety == 'laya':
                               # the window is 256 tokens; check these against the model you ship
                               'output_shapes': {'token_logits': [1, 256], 'pooled_cls': [1, 768]}}
 elif a.safety == 'cosine':
-    manifest['safety_net'] = {'kind': 'cosine', 'runtime': 'onnx',
-                              'files': {'model': 'qwen3_model2vec.onnx',
-                                        'tokenizer': 'qwen3_model2vec_tokenizer.json',
+    manifest['safety_net'] = {'kind': 'cosine', 'runtime': 'gguf',
+                              'files': {'model': 'multilingual_e5_small.gguf',
                                         'vectors': 'reference_vectors.json'}}
 used = {f for part in manifest.values() for f in part['files'].values()}
 manifest['sha256'] = {f: sha(os.path.join(a.out, f)) for f in sorted(used)}

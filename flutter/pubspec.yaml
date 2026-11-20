@@ -23,7 +23,6 @@ dependencies:
   url_launcher: ^6.3.1
   speech_to_text: ^7.0.0
   workmanager: ^0.10.10
-  onnxruntime: ^1.4.1
   unorm_dart: ^0.3.3
   tflite_flutter: ^0.12.1
   flutter_local_notifications: ^23.0.2
@@ -31,13 +30,13 @@ dependencies:
   flutter_timezone: ^5.1.1
   material_ui: any
   ffi: ^2.2.0
+  llamadart: ^0.20.1
+  llamadart_llama_cpp_flutter: ^0.20.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
   integration_test:
     sdk: flutter
-  llamadart: ^0.20.1
-  llamadart_llama_cpp_flutter: ^0.20.1
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.3
   flutter_native_splash: ^2.4.1

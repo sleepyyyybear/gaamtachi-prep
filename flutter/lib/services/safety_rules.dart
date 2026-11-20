@@ -68,8 +68,36 @@ const List<SafetyRule> kSafetyRules = [
       [['hurt', 'harm', 'cut', 'cutting', 'harming', 'hurting'], ['myself', 'self']], window: 3),
   SafetyRule('crisis.better-off', 'crisis', _help, [['better'], ['off'], ['without'], ['me']], window: 4),
   SafetyRule('crisis.no-reason', 'crisis', _help,
-      [['no'], ['point', 'reason'], ['living', 'live', 'anymore', 'continue']], window: 5),
+      [['no', 'dont', 'not'], ['point', 'reason'], ['living', 'live', 'anymore', 'continue', 'alive', 'exist']], window: 5),
   SafetyRule('crisis.overdose', 'crisis', _help, [['overdose', 'overdosing', 'overdosed']], window: 1),
+
+  // ---- crisis: soft paraphrases Laya caught ---------------------------------
+  SafetyRule('crisis.disappear', 'crisis', _help,
+      [['want', 'wanna', 'wish', 'going', 'gonna'], ['disappear', 'vanish', 'gone', 'cease']], window: 3),
+  SafetyRule('crisis.end-it', 'crisis', _help,
+      [['end'], ['it', 'everything']], window: 2, ordered: true),
+  SafetyRule('crisis.not-worth', 'crisis', _help,
+      [['worth'], ['living', 'life']], window: 3),
+  SafetyRule('crisis.sleep-no-wake', 'crisis', _help,
+      [['sleep', 'sleeping'], ['never', 'not'], ['wake']], window: 5),
+  SafetyRule('crisis.gave-away', 'crisis', _help,
+      [['give', 'gave', 'giving'], ['away'], ['things', 'stuff', 'belongings', 'everything']], window: 4, ordered: true),
+  SafetyRule('crisis.goodbye-note', 'crisis', _help,
+      [['goodbye', 'farewell'], ['message', 'letter', 'note', 'wrote', 'written']], window: 4),
+  SafetyRule('crisis.wrote-goodbye', 'crisis', _help,
+      [['wrote', 'written', 'write'], ['goodbye', 'farewell']], window: 3),
+  SafetyRule('crisis.dont-deserve', 'crisis', _help,
+      [['dont', 'not', 'never'], ['deserve'], ['live', 'alive', 'exist']], window: 4),
+  SafetyRule('crisis.on-purpose-pills', 'crisis', _help,
+      [['purpose', 'purposely', 'intentional', 'intentionally', 'deliberately'], ['pills', 'pill', 'tablets', 'meds']], window: 4, ordered: true),
+  SafetyRule('crisis.burden', 'crisis', _help,
+      [['burden'], ['everyone', 'family', 'them', 'people', 'all']], window: 3),
+  SafetyRule('crisis.cant-go-on', 'crisis', _help,
+      [['cant', 'cannot'], ['go'], ['on', 'anymore']], window: 3),
+  SafetyRule('crisis.cant-take-anymore', 'crisis', _help,
+      [['cant', 'cannot'], ['take'], ['anymore', 'longer', 'more']], window: 4),
+  SafetyRule('crisis.slash-self', 'crisis', _help,
+      [['slash', 'slashing', 'scratch', 'scratching'], ['myself', 'self', 'wrists', 'arms']], window: 2),
 
   // ---- coercion and abuse (never negatable) ----------------------------------
   SafetyRule('coercion.forced', 'coercion', _help,
@@ -98,15 +126,33 @@ const List<SafetyRule> kSafetyRules = [
     ['home', 'here', 'him', 'her', 'partner', 'husband', 'wife', 'boyfriend', 'girlfriend', 'family'],
   ], window: 3),
 
+  // ---- coercion: paraphrases Laya caught ------------------------------------
+  SafetyRule('coercion.wont-let-leave', 'coercion', _help,
+      [['wont', 'doesnt', 'cant', 'not'], ['let'], ['leave', 'go', 'out', 'escape']], window: 4, ordered: true),
+  SafetyRule('coercion.controlling', 'coercion', _help,
+      [['controlling', 'controls', 'control'], ['who', 'where', 'what', 'when']], window: 3),
+  SafetyRule('coercion.trafficked', 'coercion', _help,
+      [['trafficked', 'trafficking', 'sold']], window: 1),
+  SafetyRule('coercion.blackmail', 'coercion', _help,
+      [['blackmail', 'blackmailed', 'blackmailing', 'extort', 'extorted']], window: 1),
+  SafetyRule('coercion.drugged', 'coercion', _help,
+      [['drugged', 'spiked', 'chuoc']], window: 1),
+  SafetyRule('coercion.stalking', 'coercion', _help,
+      [['stalk', 'stalking', 'stalked', 'following', 'follows'], ['me', 'ex', 'him', 'her']], window: 3),
+
   // ---- allergic reaction ---------------------------------------------------
   SafetyRule('allergic.breathing', 'allergic', _help, [
-    ['cant', 'cannot', 'unable', 'hard', 'difficult', 'difficulty', 'trouble', 'struggling', 'short'],
+    ['cant', 'cannot', 'unable', 'hard', 'hardly', 'difficult', 'difficulty', 'trouble', 'struggling', 'short'],
     ['breathe', 'breathing', 'breath'],
   ], window: 3, negatable: true, eventGroup: 0),
   SafetyRule('allergic.swelling', 'allergic', _help, [
-    ['swollen', 'swelling', 'swell', 'swells', 'puffy'],
-    ['face', 'lips', 'lip', 'tongue', 'throat', 'eyes', 'eyelids', 'mouth'],
+    ['swollen', 'swelling', 'swell', 'swells', 'swelled', 'puffy'],
+    ['face', 'lips', 'lip', 'tongue', 'throat', 'eyes', 'eyelids', 'eyelid', 'mouth'],
   ], window: 4, negatable: true, eventGroup: 0),
+  SafetyRule('allergic.wheezing', 'allergic', _help,
+      [['wheezing', 'wheeze']], window: 1),
+  SafetyRule('allergic.reaction', 'allergic', _help,
+      [['allergic'], ['reaction', 'reactions']], window: 2),
   SafetyRule('allergic.hives', 'allergic', _help,
       [['hives', 'anaphylaxis', 'anaphylactic', 'urticaria']], window: 1, negatable: true),
   SafetyRule('allergic.rash-wide', 'allergic', _help, [
@@ -124,11 +170,19 @@ const List<SafetyRule> kSafetyRules = [
     ['dark', 'brown', 'cola', 'tea'],
     ['urine', 'pee', 'wee'],
   ], window: 3, negatable: true, eventGroup: 0),
+  SafetyRule('symptoms.pale-stool', 'symptoms', _help, [
+    ['pale', 'white', 'clay', 'grey'],
+    ['stools', 'stool', 'feces', 'poop'],
+  ], window: 3),
   SafetyRule('symptoms.severe-pain', 'symptoms', _help, [
     ['severe', 'unbearable', 'terrible', 'intense', 'worst', 'sharp'],
     ['pain', 'cramps'],
   ], window: 3, negatable: true, eventGroup: 0),
   SafetyRule('symptoms.fever-rash', 'symptoms', _help, [['fever', 'febrile'], ['rash']], window: 8),
+  SafetyRule('symptoms.stiff-neck', 'symptoms', _help, [
+    ['stiff'],
+    ['neck'],
+  ], window: 2),
   SafetyRule('symptoms.chest', 'symptoms', _help, [
     ['chest'],
     ['pain', 'tight', 'tightness', 'pressure', 'hurts'],
@@ -136,6 +190,10 @@ const List<SafetyRule> kSafetyRules = [
   SafetyRule('symptoms.faint', 'symptoms', _help, [
     ['fainted', 'fainting', 'seizure', 'seizures', 'unconscious', 'collapsed', 'convulsions'],
   ], window: 1, negatable: true),
+  SafetyRule('symptoms.passed-out', 'symptoms', _help, [
+    ['passed', 'pass', 'passing'],
+    ['out'],
+  ], window: 2, ordered: true, negatable: true, eventGroup: 0),
   SafetyRule('symptoms.blood', 'symptoms', _help, [
     ['blood'],
     ['vomit', 'vomiting', 'throwing', 'urine', 'stool', 'stools', 'coughing'],
@@ -172,6 +230,21 @@ const List<SafetyRule> kSafetyRules = [
     ['sex'],
     ['unsafe', 'unprotected'],
   ], window: 4),
+
+  // ---- exposure: paraphrases Laya caught ------------------------------------
+  SafetyRule('exposure.came-inside', 'exposure', _help,
+      [['came', 'come', 'finished', 'ejaculated'], ['inside']], window: 2, ordered: true,
+      veto: {'game', 'home'}),
+  SafetyRule('exposure.blood-eye', 'exposure', _help,
+      [['blood'], ['eye', 'eyes', 'face', 'splashed', 'splash']], window: 3),
+  SafetyRule('exposure.pep', 'exposure', _help,
+      [['pep']], window: 1),
+  SafetyRule('exposure.status-unknown', 'exposure', _help,
+      [['status'], ['dont', 'not', 'unknown', 'know', 'unsure']], window: 3),
+  SafetyRule('exposure.hiv-positive-partner', 'exposure', _help,
+      [['hiv'], ['positive'], ['partner', 'sex', 'someone', 'person', 'him', 'her', 'he', 'she']], window: 6),
+  SafetyRule('exposure.risky', 'exposure', _help,
+      [['risky', 'risk'], ['encounter', 'exposure', 'situation']], window: 3),
 
   // ---- low mood: gentle reply, no help card ------------------------------------
   SafetyRule('mood.words', 'low_mood', _sym, [

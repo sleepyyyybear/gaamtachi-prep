@@ -5,3 +5,4 @@ backend-go/corpus-crawl.tar.gz
 backend-go/corpus-markdown.tar.gz
 backend-go/.venv/**
 backend-go/corpus-clean/**
+flutter/node_modules/**

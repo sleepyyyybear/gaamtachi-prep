@@ -8,7 +8,7 @@ class ModelTensor {
   final List<num> data;
   final bool ints;
 
-  /// Integers that must be 32-bit (some TFLite graphs) rather than 64-bit (ONNX graphs).
+  /// Integers that must be 32-bit (some TFLite graphs) rather than 64-bit.
   final bool int32;
 
   int get length => shape.fold(1, (a, b) => a * b);
@@ -27,9 +27,8 @@ class ModelTensor {
   Float32List toFloat32() => Float32List.fromList([for (final v in data) v.toDouble()]);
 }
 
-/// Runs one model file (ONNX or TFLite). The real one is [OrtModelRunner] (the `onnxruntime` package); tests
-/// use a fake, so the tokenising, the inputs and the reading of outputs are checked without
-/// a model file.
+/// Runs one model file (e.g. TFLite). Tests use a fake, so tokenizing, inputs, and output
+/// parsing can be checked without native library dependencies.
 abstract class ModelRunner {
   /// Names of the model's inputs and outputs, so the code can adapt to export differences.
   List<String> get inputNames;
