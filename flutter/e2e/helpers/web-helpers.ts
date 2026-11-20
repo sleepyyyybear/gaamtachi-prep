@@ -8,7 +8,7 @@ export async function completeOnboarding(flutter: FlutterHelper) {
   await flutter.tap('Continue');
   await flutter.tap('Next');
   await flutter.tap('Next');
-  await flutter.tap('Start with Bông');
+  await flutter.tap('Start with Gaâmtachi');
   await expect(flutter.getText('Home: first day')).toBeVisible();
 }
 

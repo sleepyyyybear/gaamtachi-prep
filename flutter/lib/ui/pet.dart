@@ -11,7 +11,7 @@ enum WPetMood { calm, happy, waiting }
 /// Same shapes as the mockup (180 x 180 drawing space). The species comes from the store
 /// unless one is passed in (the chooser shows both side by side).
 class WPet extends StatelessWidget {
-  const WPet({super.key, this.label = 'Bông', this.size = 140, this.mood = WPetMood.calm, this.species, this.outfit});
+  const WPet({super.key, this.label = 'Gaâmtachi', this.size = 140, this.mood = WPetMood.calm, this.species, this.outfit});
 
   final String label; // used as the accessibility label
   final double size;

@@ -46,7 +46,7 @@ void main() {
   });
 
   group('store', () {
-    test('a flagged Bông message aims the card at its topic, read once', () {
+    test('a flagged Gaâmtachi message aims the card at its topic, read once', () {
       for (final (text, category) in helpCases) {
         final s = AppStore();
         expect(s.sendPet(text), R.help, reason: text);

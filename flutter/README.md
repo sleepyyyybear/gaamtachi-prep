@@ -39,7 +39,7 @@ To work offline, bundle the font files and replace GoogleFonts in `lib/app/theme
         store_scope.dart    InheritedNotifier
       ui/
         kit.dart            shared widgets (WScaffold, WBtn, WCard, WRow, WChat, WInputBar, ...)
-        pet.dart            Bông drawn with CustomPaint (calm, happy, waiting)
+        pet.dart            Gaâmtachi drawn with CustomPaint (calm, happy, waiting)
         home_router.dart    one Home route -> resolved state screen
         wire_index.dart     list of all screens
         screens/*.dart      one <Board>Screen class per mockup board
@@ -75,7 +75,7 @@ Streaks, coins and mood are never stored. Clinical rules sit in `ClinicalConfig`
 | Learning card | readCard() | learningCardRead | game |
 | Buy | buySelected() | purchaseMade | game |
 | Open the gift | openGift() | giftOpened | game |
-| Send in Bông chat | sendPet() | chatSent (channel, length, flag; never the text) | journal |
+| Send in Gaâmtachi chat | sendPet() | chatSent (channel, length, flag; never the text) | journal |
 | Send in Advisor chat | sendAdvisor() | chatSent | journal |
 | Agree to the Advisor | setConsent('advisor', true) | consentChanged | clinical |
 | Any settings switch | setSetting(key, value) | settingChanged | clinical |
@@ -149,7 +149,7 @@ Code in `lib/data/backup/`.
 Code: `lib/services/text_normalizer.dart`, `safety_rules.dart`, `rule_safety_router.dart`.
 
 - **Where it runs**: in front of every typed or spoken message, offline, no model. This now includes the AI Advisor box, which skipped the check before. A flagged message opens the help card and never reaches the Advisor, even when offline or without consent.
-- **Categories**: crisis, coercion/abuse, allergic reaction, warning symptoms, possible exposure (help card), and low mood (a warm line from Bông, then the normal answer, no help card). When several fire, crisis > coercion > allergic > symptoms > exposure.
+- **Categories**: crisis, coercion/abuse, allergic reaction, warning symptoms, possible exposure (help card), and low mood (a warm line from Gaâmtachi, then the normal answer, no help card). When several fire, crisis > coercion > allergic > symptoms > exposure.
 - **Languages**: the text is lowercased, accents are stripped, punctuation and stretched letters are cleaned, teen-speak is expanded (ko, hok, bcs), and Vietnamese phrases are mapped to canonical English tokens. One rule list covers both languages, with or without accents. Phrases that collide once accents are gone (từ từ = slowly, tự tử = suicide, sốt ruột = impatient, đánh giá = evaluate) are handled while the accents are still there. A message typed with no accents, like "tu tu", is NOT read as suicide, because it would fire on "slowly".
 - **Matching**: a rule fires when a word from every group appears close together. Typos are tolerated on long words only (7+ letters).
 - **Denials**: a direct "no / not / never / khong / chua" in front of the key word cancels a few rules ("condom didn't break", "no swelling"). It is never used for crisis or coercion, so "I'm not sure I want to live" still triggers. "Not sure if the condom broke" also still triggers.
@@ -260,7 +260,7 @@ Clinical settings: only after the clinical reviewer signs off; the file's `revie
 
 Code: `lib/content/help_topics.dart` (the fixed text), `WHelpCard` at the end of `lib/ui/kit.dart`, `callEmergency` / `takePendingHelpTopic` in `AppStore`, Help screen in `tool/gen_screens.py` (regenerated).
 
-- **Right card, first time**: when the safety router sends someone to Help (from Bông chat or the AI Advisor), the card opens on the matching topic: possible exposure, warning symptoms, crisis, allergic reaction, or pressure/abuse. Before, it always opened on "exposure", even for someone who had just written about hurting themselves. The topic comes from the router's category, never from the message text.
+- **Right card, first time**: when the safety router sends someone to Help (from Gaâmtachi chat or the AI Advisor), the card opens on the matching topic: possible exposure, warning symptoms, crisis, allergic reaction, or pressure/abuse. Before, it always opened on "exposure", even for someone who had just written about hurting themselves. The topic comes from the router's category, never from the message text.
 - **Plain tap on Help** still opens on the first topic. The pending topic is read once and cleared, so an old flag cannot show up on a later visit. Low-mood messages still get the warm line and no card.
 - **Chips switch the topic by hand**, so a wrong guess costs one tap.
 - **Each topic has its own buttons**:
@@ -307,11 +307,11 @@ Code: `lib/l10n/tr.dart` (the lookup), `lib/l10n/l10n.dart` (rebuild on language
 
 - **How it works**: every visible English string in the code is a key. `tr('Saved')` returns the Vietnamese line when the app is in Vietnamese, otherwise the English. A line with no translation shows in English, so a gap never blanks a screen. Values go in `{name}` slots, so Vietnamese can reorder them: `tr('{n} pills left', {'n': 5})` gives "Còn 5 viên".
 - **Widgets translate at the last moment** (titles, buttons, notes, chips, rows, fields, tooltips, navigation). That keeps stored values canonical: a chip saved as "Blue" is stored as "Blue" even when it shows "Xanh dương", so events and backups do not depend on the language.
-- **What the person types is never translated.** Chat messages from "me" are shown as typed. Bông's fixed lines and the pet's answers are translated; the pet's FAQ answers were already bilingual and follow the language of the question.
+- **What the person types is never translated.** Chat messages from "me" are shown as typed. Gaâmtachi's fixed lines and the pet's answers are translated; the pet's FAQ answers were already bilingual and follow the language of the question.
 - **Choosing the language**: Settings → Language (English / Tiếng Việt). It is saved as a setting event, so it comes back on a new phone. On first start the phone's language is used if it is Vietnamese. Switching rebuilds the app in place.
 - **Also translated**: form messages, status text, the backup messages, the help topics (including crisis and abuse), reminder texts (notification wording follows the language when the plan is made), dates ("23 thg 10"), and the date and time pickers (Vietnamese locale is now declared with `flutter_localizations`).
 - **Adding or changing text**: write the English in the code, run `python3 tool/check_l10n.py` to list what is missing, add the line in a `tool/l10n/vi_*.py` file, then run it with `--write` to regenerate `lib/l10n/vi.dart`. The check also fails on a line whose `{values}` differ from the English.
-- **Review needed**: all Vietnamese is a first draft by the assistant. Every clinical, safety and consent line needs a Vietnamese-speaking clinician and counsellor, and the whole app a native speaker's pass for tone (for example "mình" for Bông and "bạn" for the person).
+- **Review needed**: all Vietnamese is a first draft by the assistant. Every clinical, safety and consent line needs a Vietnamese-speaking clinician and counsellor, and the whole app a native speaker's pass for tone (for example "mình" for Gaâmtachi and "bạn" for the person).
 - **Checked**: `test/l10n_test.dart` (lookup, fallback, matching values in every line, safety text exists, store and widgets follow the language, typed text untouched) and `tool/check_l10n.py` (569 keys, none missing). Please run the tests; nothing is compiled.
 - **Not done**: iOS and Android need the two languages listed (`CFBundleLocalizations`, `resConfigs`) once the platform folders exist; the demo chat lines, the screen index and developer-only buttons stay English; some counts still read oddly ("Supply left: 9 ngày" counts pills, an old wording issue); the notification permission prompt and the phone dialer use the phone's own language; the FAQ's own Vietnamese content has not been reviewed by a clinician either.
 
@@ -430,7 +430,7 @@ Tests: `test/supply_box_test.dart` (not run).
 
 ## Feature 20: "Check on me tomorrow"
 
-The switch on the Help card now works. It is **off** until the person turns it on. On: one local notification the next morning at 10:00 (`AppStore.checkInHour`). The wording is fixed and says nothing about why ("Bông is thinking of you" / "Come and say hi when you are ready."), so it is safe on a lock screen. Off, or once it has been sent, the switch goes back off.
+The switch on the Help card now works. It is **off** until the person turns it on. On: one local notification the next morning at 10:00 (`AppStore.checkInHour`). The wording is fixed and says nothing about why ("Gaâmtachi is thinking of you" / "Come and say hi when you are ready."), so it is safe on a lock screen. Off, or once it has been sent, the switch goes back off.
 
 - It is not tied to the schedule: it works when there is no schedule, or when paused or stopped. It is not switched off by "reminders on this phone" being off, because the person asked for it.
 - It lives in the log as one `settingChanged` event (`checkIn`: true or false). No reason, no text.
@@ -461,7 +461,7 @@ Settings → Privacy and reminders → **PIN lock**. A 4 to 6 digit PIN covers t
 
 ## Feature 23: the real pet-only room (second PIN)
 
-"Hide the health screens" (Home and the Help card) and a second PIN now open a real pet-only room: a full-screen cover with only Bông (Feed, Play, Dress up). It shows nothing about doses, schedule, clinics, history or help, and it **writes nothing** (no events, no coins), so a person looking over the shoulder learns nothing.
+"Hide the health screens" (Home and the Help card) and a second PIN now open a real pet-only room: a full-screen cover with only Gaâmtachi (Feed, Play, Dress up). It shows nothing about doses, schedule, clinics, history or help, and it **writes nothing** (no events, no coins), so a person looking over the shoulder learns nothing.
 
 - **Second PIN:** Settings → Privacy and reminders → PIN lock → "Pet-only PIN". It needs the main PIN, and must be a different one. At the lock screen it opens the pet room with no message that gives it away. The main PIN opens the app as before. Turning off the main PIN turns this one off too. Same wrong-try waits as the main PIN (a wait blocks both).
 - **Leaving the room:** "Unlock" asks for the main PIN when there is one. Without a PIN the room closes at once. Coming back after being away more than 30 seconds asks for a PIN again.
@@ -487,10 +487,10 @@ Several Settings screens were prototype text. They now show real data, or say ho
 
 - **Consent history:** the real answers and dates from the log (Backup, AI Advisor, Sharing with human review), a log of changes, and "Withdraw AI Advisor consent". Only scope, answer and date are kept.
 - **Our journey:** the milestone list comes from the game settings and the log (Done, Open it, or "In N days"). Tapping "Open it" opens the gift.
-- **How firm should Bông be?** (Settings): Gentle, Standard or Strict. It only changes how many extra follow-up nudges come after a late dose (0, 2 or 3 days). The reminder at dose time is always sent, and no clinical rule uses it.
+- **How firm should Gaâmtachi be?** (Settings): Gentle, Standard or Strict. It only changes how many extra follow-up nudges come after a late dose (0, 2 or 3 days). The reminder at dose time is always sent, and no clinical rule uses it.
 - **Backup row:** shows Off, On, or "On · last backed up ..." (the time is only remembered until the app closes).
 - **Log out:** erases this phone and goes to the first screen. It says whether a backup exists to bring the data back.
-- **What Bông remembers / What the Advisor remembers / My devices:** the invented sample entries are gone. The text now says what is true: Bông keeps no notes, the Advisor keeps nothing between questions (and shows the questions left this month), and a new phone restores from the backup with the password.
+- **What Gaâmtachi remembers / What the Advisor remembers / My devices:** the invented sample entries are gone. The text now says what is true: Gaâmtachi keeps no notes, the Advisor keeps nothing between questions (and shows the questions left this month), and a new phone restores from the backup with the password.
 - **Removed:** the "Change password" screen, because it did nothing. It still needs building (it must re-encrypt the backup and the local key).
 - **Still placeholders:** "That helped" and "Flag for human review" in the Advisor chat (the second needs a server), the recent-coins list on Rewards, the mini-game, and the source line on the learning card.
 - Tests: `test/settings_screens_test.dart` (not run).
@@ -532,7 +532,7 @@ After a real Advisor answer two buttons appear: **That helped** and **Not helpfu
 
 ## Feature 28: the mini-game "Catch the stars"
 
-The placeholder card is now a small game: drag (or tap) to move Bông left and right and catch falling stars. No timer, no lives, no score to beat: a missed star just goes away. **Nothing is saved, no events are logged, no coins are paid.** It pauses by itself when the app goes to the background, and has a Pause button. With "reduce motion" on, the stars fall at half speed.
+The placeholder card is now a small game: drag (or tap) to move Gaâmtachi left and right and catch falling stars. No timer, no lives, no score to beat: a missed star just goes away. **Nothing is saved, no events are logged, no coins are paid.** It pauses by itself when the app goes to the background, and has a Pause button. With "reduce motion" on, the stars fall at half speed.
 
 - `lib/ui/star_game.dart`: `StarField` holds the rules (no drawing, easy to test); `WStarGame` draws it.
 - Design to check on a real phone: speed, star size, and how big the catching band is. They are first guesses (`StarField` and `_WStarGameState`).
@@ -551,10 +551,10 @@ The single made-up card is now a small set in `lib/content/learning_cards.dart` 
 
 ## Feature 30: launcher icon
 
-Bông's happy face on the app's mint colour. It is drawn from the same shapes as the in-app pet (`tool/make_icons.py`, needs Pillow), so it matches, and it is a pet and nothing else: the icon does not say what the app is for.
+Gaâmtachi's happy face on the app's mint colour. It is drawn from the same shapes as the in-app pet (`tool/make_icons.py`, needs Pillow), so it matches, and it is a pet and nothing else: the icon does not say what the app is for.
 
 - `assets/icon/icon.png`: 1024 px, solid, no transparency (iOS and old Android).
-- `icon_foreground.png` + mint background `#DDEFE9`: Android adaptive icon, with Bông kept inside the middle 60% so round and squircle crops do not cut him.
+- `icon_foreground.png` + mint background `#DDEFE9`: Android adaptive icon, with Gaâmtachi kept inside the middle 60% so round and squircle crops do not cut him.
 - `icon_monochrome.png`: Android 13+ themed icon (white shape with the face cut out; the system tints it).
 - **To apply:** `flutter pub get`, then `dart run flutter_launcher_icons` (settings are in `pubspec.yaml`). Re-run `python3 tool/make_icons.py` first if you change the drawing.
 - The small notification icon is separate (`platform/android/ic_stat_notify.xml`, already wired).
@@ -584,7 +584,7 @@ no model is shipped it is simply off.
 - `lib/services/embedding_model.dart`: `EmbeddingModel` (text to vector), `NoEmbeddingModel`, a test-only bag-of-words one, `cosine`.
 - `lib/services/semantic_safety_net.dart`: `ReferenceVectors` (example sentences per category, already turned into vectors, with model id, size and a threshold per category; rejected if malformed) and `CosineSafetyNet`. A model/vector mismatch, a crash or a 2-second timeout all mean "no opinion".
 - Advisor: the second net runs BEFORE anything is sent; a hit opens the help card and the question never leaves the phone.
-- Bông chat: Bông answers as before, then, if the net fires, adds one careful line ("tap Help…") and aims the Help card at the topic. Nothing is taken back.
+- Gaâmtachi chat: Gaâmtachi answers as before, then, if the net fires, adds one careful line ("tap Help…") and aims the Help card at the topic. Nothing is taken back.
 - `lib/services/entity_finder.dart` and `AdvisorRedactor.redactWithModel`: a names-and-places pass (GLiNER is the plan) on top of the rule-based redaction. Failure falls back to the rule-based result.
 - `tool/build_safety_vectors.py`: builds the vectors file from reviewed example sentences. Not run here.
 - Tests: `test/second_net_test.dart` (fakes only).
@@ -598,8 +598,8 @@ no model is shipped it is simply off.
 ## Known limits, addressed
 
 - **Password change cut short (fixed).** The new key and salt are now written to the keystore as a *pending change* BEFORE the server is asked to swap. If the phone dies or loses the connection afterwards, the next sync (or the next password change) asks the server which salt it holds: the new one means the swap happened and the phone adopts the new key; the old one means it did not and the note is dropped. Offline leaves it pending for next time. `BackupService.recoverPending`, `PendingChange`; tests in `test/password_change_test.dart` ("a password change cut short"). One edge remains: if the server copy was deleted in the meantime, recovery would write the new salt to an empty server, which is harmless (the next sync uploads everything again).
-- **Pet-only room (unchanged, on purpose).** It shows only Bông and writes nothing, so Bông does not remember being fed. That is the point: a second set of saved data would be a second place where health or app data could leak, and would make "which PIN did I open with" visible in the log. The README note stays: it is a cover against a glance, not a promise of safety against someone who knows the app.
-- **Store artwork and splash (added).** `python3 tool/make_icons.py` now also writes `assets/icon/splash.png`, `assets/store/play_icon_512.png` and `assets/store/play_feature_1024x500.png` (Bông, the name and a neutral line; change the line to your final wording). `flutter_native_splash` is configured in `pubspec.yaml`: run `dart run flutter_native_splash:create` once. Still to make by you: store screenshots (take them from a real build with demo data; use the demo `main_demo.dart`), the store text, and the Apple 1024 icon is `assets/icon/icon.png`.
+- **Pet-only room (unchanged, on purpose).** It shows only Gaâmtachi and writes nothing, so Gaâmtachi does not remember being fed. That is the point: a second set of saved data would be a second place where health or app data could leak, and would make "which PIN did I open with" visible in the log. The README note stays: it is a cover against a glance, not a promise of safety against someone who knows the app.
+- **Store artwork and splash (added).** `python3 tool/make_icons.py` now also writes `assets/icon/splash.png`, `assets/store/play_icon_512.png` and `assets/store/play_feature_1024x500.png` (Gaâmtachi, the name and a neutral line; change the line to your final wording). `flutter_native_splash` is configured in `pubspec.yaml`: run `dart run flutter_native_splash:create` once. Still to make by you: store screenshots (take them from a real build with demo data; use the demo `main_demo.dart`), the store text, and the Apple 1024 icon is `assets/icon/icon.png`.
 
 ## Feature 33: the backup login comes from the password
 
@@ -689,7 +689,7 @@ For desktop smoke runs, provide the downloaded model path directly with
 2. Reviewed example sentences per category in English and Vietnamese, then thresholds measured on a held-out set.
 3. Decide how the files reach the phone: inside the install, or a one-time download into the models folder. The loader works with either; a download also needs its own check that the hashes match.
 4. Paste the manifest hash into `kManifestSha256` (Feature 38 replaced the per-file `kModelSha256`).
-5. Run it on a real phone: ONNX inference was checked with ONNX Runtime 1.15.1 on desktop, but iOS load time, memory use, and per-message latency still need device testing. Messages are checked in the background after Bông has answered, and before anything goes to the Advisor (with a 2-second limit).
+5. Run it on a real phone: ONNX inference was checked with ONNX Runtime 1.15.1 on desktop, but iOS load time, memory use, and per-message latency still need device testing. Messages are checked in the background after Gaâmtachi has answered, and before anything goes to the Advisor (with a 2-second limit).
 
 ## Feature 37: example sentences for the second safety net (drafts for review)
 

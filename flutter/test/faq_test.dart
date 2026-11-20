@@ -19,7 +19,7 @@ const answerCases = <(String, String)>[
   ('how does my streak work', 'faq-streak'),
   ('why did my streak reset', 'faq-streak'),
   ('chuỗi ngày là gì', 'faq-streak'),
-  ('will Bông leave me', 'faq-pet-leaves'),
+  ('will Gaâmtachi leave me', 'faq-pet-leaves'),
   ('how do I pause', 'faq-pause'),
   ('tạm dừng thế nào', 'faq-pause'),
   ('can I change the reminder text', 'faq-hide-reminders'),

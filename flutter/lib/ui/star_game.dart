@@ -25,7 +25,7 @@ class StarField {
   final double catchWidth;
   final int maxStars;
 
-  /// The band near the bottom where Bông can catch a star.
+  /// The band near the bottom where Gaâmtachi can catch a star.
   static const double catchTop = 0.78;
   static const double catchBottom = 0.97;
 
@@ -57,7 +57,7 @@ class StarField {
   }
 }
 
-/// "Catch the stars": drag Bông left and right. Just for fun: nothing is saved, no
+/// "Catch the stars": drag Gaâmtachi left and right. Just for fun: nothing is saved, no
 /// events, no coins. It pauses by itself when the app goes to the background.
 class WStarGame extends StatefulWidget {
   const WStarGame({super.key, this.random});

@@ -4,7 +4,7 @@ import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
 import '../kit.dart';
 
-/// Bông's room
+/// Gaâmtachi's room
 class PetRoomScreen extends StatelessWidget {
   const PetRoomScreen({super.key});
 
@@ -12,23 +12,23 @@ class PetRoomScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
     return WScaffold(
-      title: 'Bông\'s room',
+      title: 'Gaâmtachi\'s room',
       nav: 1,
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 0, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
         WCoin(tr('{coins} coins', {'coins': s.coins}), to: R.rewards),
-        WPet(label: 'Bông in the room', size: 180, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi in the room', size: 180, mood: WPetMood.calm),
         WRow('Feed', sub: 'Free, as much as you like'),
         WRow('Play', sub: 'Free'),
         WRow('Cuddle', sub: 'Free'),
-        WCard(children: [WH('Today with Bông'), WRow('Mood check-in', sub: '+2 coins, once a day', to: R.checkin), WRow('Learning card', sub: '+2 coins, once a day', to: R.learnCard), WRow('Catch the stars', sub: 'Just for fun, no coins', to: R.miniGame)]),
+        WCard(children: [WH('Today with Gaâmtachi'), WRow('Mood check-in', sub: '+2 coins, once a day', to: R.checkin), WRow('Learning card', sub: '+2 coins, once a day', to: R.learnCard), WRow('Catch the stars', sub: 'Just for fun, no coins', to: R.miniGame)]),
         WBtn('Dress up', to: R.shop),
       ],
     );
   }
 }
 
-/// Bông shop
+/// Gaâmtachi shop
 class ShopScreen extends StatelessWidget {
   const ShopScreen({super.key});
 
@@ -36,11 +36,11 @@ class ShopScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
     return WScaffold(
-      title: 'Bông shop',
+      title: 'Gaâmtachi shop',
       nav: 1,
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 2, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
-        WPet(label: 'Bông, dressed up', size: 120, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi, dressed up', size: 120, mood: WPetMood.calm),
         WCoin(tr('{coins} coins', {'coins': s.coins}), to: R.rewards),
         WChips(['Outfits', 'Rooms', 'Toys', 'Voices'], selected: 0, draft: 'shopTab'),
         WShopGrid(),
@@ -108,7 +108,7 @@ class JourneyScreen extends StatelessWidget {
       title: 'Our journey',
       nav: 1,
       children: [
-        WPet(label: 'Bông growing', size: 120, mood: WPetMood.happy),
+        WPet(label: 'Gaâmtachi growing', size: 120, mood: WPetMood.happy),
         WH(tr('{together} days together', {'together': s.together})),
         WS('This never resets.'),
         WJourney(),
@@ -129,12 +129,12 @@ class MilestoneScreen extends StatelessWidget {
       title: 'Milestone gift',
       nav: 1,
       children: [
-        WPet(label: 'Bông with a gift', size: 140, mood: WPetMood.happy),
+        WPet(label: 'Gaâmtachi with a gift', size: 140, mood: WPetMood.happy),
         WH('A gift for you'),
         WP(tr('We\'ve been together {giftDays} days.', {'giftDays': s.giftDays})),
         WCard(tone: 'warn', children: [WH('Golden collar'), WP('A free cosmetic gift + 1 streak freeze')]),
         WBtn('Open the gift', to: null, primary: true, act: (c) { StoreScope.of(c).openGift(); return kStay; }),
-        WBtn('Back to Bông\'s room', to: R.petRoom),
+        WBtn('Back to Gaâmtachi\'s room', to: R.petRoom),
       ],
     );
   }
@@ -168,9 +168,9 @@ class MiniGameScreen extends StatelessWidget {
       children: [
         WH('Catch the stars'),
         WS('Just for fun. No timer, no coins, nothing is saved.'),
-        WS('Drag Bông left and right to catch the falling stars.'),
+        WS('Drag Gaâmtachi left and right to catch the falling stars.'),
         WStarGame(),
-        WBtn('Back to Bông\'s room', to: R.petRoom),
+        WBtn('Back to Gaâmtachi\'s room', to: R.petRoom),
       ],
     );
   }

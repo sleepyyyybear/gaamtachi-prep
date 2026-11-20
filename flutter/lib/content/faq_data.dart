@@ -127,10 +127,10 @@ const List<FaqEntry> kFaq = [
     keywords: ['streak', 'freeze', 'reset', 'chuoi', 'ngay'],
     answerEn: 'Your streak counts days in a row you took your dose on time or a little late. '
         'A longer delay can use a freeze if you have one, and a missed day starts the streak over. '
-        'Your days together with Bông never reset.',
+        'Your days together with Gaâmtachi never reset.',
     answerVi: 'Chuỗi đếm số ngày liên tiếp bạn uống thuốc đúng giờ hoặc trễ một chút. '
         'Trễ lâu hơn có thể dùng một lượt đóng băng nếu bạn còn, và bỏ lỡ một ngày thì chuỗi bắt đầu lại. '
-        'Số ngày bên nhau với Bông không bao giờ mất.',
+        'Số ngày bên nhau với Gaâmtachi không bao giờ mất.',
   ),
   FaqEntry(
     id: 'faq-pause',
@@ -139,18 +139,18 @@ const List<FaqEntry> kFaq = [
     questionsEn: ['How do I pause?', 'Can I take a break from the app?'],
     questionsVi: ['Làm sao để tạm dừng?', 'Tôi muốn nghỉ một thời gian'],
     keywords: ['pause', 'break', 'tam', 'dung', 'nghi'],
-    answerEn: 'You can pause from your schedule any time. Your streak and your days together with Bông stay safe, and Bông waits for you.',
-    answerVi: 'Bạn có thể tạm dừng trong lịch của mình bất cứ lúc nào. Chuỗi và số ngày bên nhau với Bông vẫn được giữ, Bông sẽ chờ bạn.',
+    answerEn: 'You can pause from your schedule any time. Your streak and your days together with Gaâmtachi stay safe, and Gaâmtachi waits for you.',
+    answerVi: 'Bạn có thể tạm dừng trong lịch của mình bất cứ lúc nào. Chuỗi và số ngày bên nhau với Gaâmtachi vẫn được giữ, Gaâmtachi sẽ chờ bạn.',
   ),
   FaqEntry(
     id: 'faq-pet-leaves',
     kind: 'app',
     reviewed: true,
-    questionsEn: ['Will Bông leave if I am away?', 'Does the pet get sad or die?'],
-    questionsVi: ['Bông có bỏ đi nếu tôi vắng mặt không?', 'Thú cưng có buồn hay chết không?'],
-    keywords: ['leave', 'die', 'sad', 'away', 'bong', 'bo', 'di'],
-    answerEn: 'Bông never leaves. If you are away, Bông just waits, and is happy when you are back.',
-    answerVi: 'Bông không bao giờ bỏ đi. Nếu bạn vắng mặt, Bông chỉ chờ, và rất vui khi bạn quay lại.',
+    questionsEn: ['Will Gaâmtachi leave if I am away?', 'Does the pet get sad or die?'],
+    questionsVi: ['Gaâmtachi có bỏ đi nếu tôi vắng mặt không?', 'Thú cưng có buồn hay chết không?'],
+    keywords: ['leave', 'die', 'sad', 'away', 'gaamtachi', 'bong', 'bo', 'di'],
+    answerEn: 'Gaâmtachi never leaves. If you are away, Gaâmtachi just waits, and is happy when you are back.',
+    answerVi: 'Gaâmtachi không bao giờ bỏ đi. Nếu bạn vắng mặt, Gaâmtachi chỉ chờ, và rất vui khi bạn quay lại.',
   ),
   FaqEntry(
     id: 'faq-hide-reminders',
@@ -169,8 +169,8 @@ const List<FaqEntry> kFaq = [
     questionsEn: ['What are coins for?', 'Can I buy coins?'],
     questionsVi: ['Xu dùng để làm gì?', 'Tôi có thể mua xu không?'],
     keywords: ['coin', 'coins', 'shop', 'buy', 'money', 'xu', 'mua', 'tien'],
-    answerEn: 'Coins are just for fun, to dress up Bông and decorate its room. You cannot buy them with money, and there are no timers.',
-    answerVi: 'Xu chỉ để vui, dùng để mặc đồ và trang trí phòng cho Bông. Không thể mua bằng tiền, và không có giới hạn thời gian.',
+    answerEn: 'Coins are just for fun, to dress up Gaâmtachi and decorate its room. You cannot buy them with money, and there are no timers.',
+    answerVi: 'Xu chỉ để vui, dùng để mặc đồ và trang trí phòng cho Gaâmtachi. Không thể mua bằng tiền, và không có giới hạn thời gian.',
   ),
   FaqEntry(
     id: 'faq-backup',

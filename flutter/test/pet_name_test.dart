@@ -5,7 +5,7 @@ import 'package:gaamtachi/domain/pet_name.dart';
 void main() {
   // Same cases as the JavaScript port that was run to check the algorithm.
   final cases = <List<Object?>>[
-    ['Bông', null],
+    ['Gaâmtachi', null],
     ['Mực', null],
     ['Tèo', null],
     ['Gạo Nếp', null],
@@ -34,6 +34,7 @@ void main() {
     ['Classy', null],
     ['Hunter', null],
     ['Bo\u0302ng', null],
+    ['Ga\u0302mtachi', null],
     ['Edit Me', null],
     ['fuck', PetNameProblem.notAllowed],
     ['F u c k', PetNameProblem.notAllowed],
@@ -57,10 +58,10 @@ void main() {
     ['HIV', PetNameProblem.healthTerm],
     ['PrEP', PetNameProblem.healthTerm],
     ['Bé Prep', PetNameProblem.healthTerm],
-    ['Bông 12345', PetNameProblem.contactInfo],
+    ['Gaâmtachi 12345', PetNameProblem.contactInfo],
     ['0901234567', PetNameProblem.contactInfo],
     ['a@b', PetNameProblem.contactInfo],
-    ['Bông😀', PetNameProblem.badCharacters],
+    ['Gaâmtachi😀', PetNameProblem.badCharacters],
     ['f.u.c.k', PetNameProblem.badCharacters],
     ['Бông', PetNameProblem.badCharacters],
     ['A', PetNameProblem.tooShort],

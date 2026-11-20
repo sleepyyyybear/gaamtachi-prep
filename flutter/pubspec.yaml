@@ -43,7 +43,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-# Launcher icons: `python3 tool/make_icons.py` draws assets/icon/*.png from Bông's own shapes,
+# Launcher icons: `python3 tool/make_icons.py` draws assets/icon/*.png from Gaâmtachi's own shapes,
 # then `dart run flutter_launcher_icons` writes them into the Android and iOS projects.
 flutter_launcher_icons:
   android: true
@@ -54,7 +54,7 @@ flutter_launcher_icons:
   adaptive_icon_foreground: "assets/icon/icon_foreground.png"
   adaptive_icon_monochrome: "assets/icon/icon_monochrome.png"
 
-# Splash screen: Bông on the app's mint colour, nothing that names the app's purpose.
+# Splash screen: Gaâmtachi on the app's mint colour, nothing that names the app's purpose.
 # `dart run flutter_native_splash:create` writes it into the Android and iOS projects.
 flutter_native_splash:
   color: "#DDEFE9"

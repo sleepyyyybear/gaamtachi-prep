@@ -153,7 +153,7 @@ Future<void> _completeOnboarding(WidgetTester tester) async {
   await _tapText(tester, 'Continue');
   await _tapText(tester, 'Next');
   await _tapText(tester, 'Next');
-  await _tapText(tester, 'Start with Bông');
+  await _tapText(tester, 'Start with Gaâmtachi');
   expect(find.text('Home: first day'), findsOneWidget);
 }
 
@@ -227,14 +227,14 @@ void main() {
         await _tapText(tester, 'Unlock');
         expect(find.text('Home: dose due'), findsOneWidget);
 
-        await _tapBottomNav(tester, 'Bông');
-        expect(find.text('Bông\'s room'), findsOneWidget);
+        await _tapBottomNav(tester, 'Gaâmtachi');
+        expect(find.text('Gaâmtachi\'s room'), findsOneWidget);
         await _tapText(tester, 'Chat');
-        expect(find.text('Chat: Bông'), findsOneWidget);
+        expect(find.text('Chat: Gaâmtachi'), findsOneWidget);
 
         final chatInput = find.byWidgetPredicate(
           (widget) =>
-              widget is TextField && widget.decoration?.hintText == 'Ask Bông…',
+              widget is TextField && widget.decoration?.hintText == 'Ask Gaâmtachi…',
         );
         await tester.enterText(chatInput, 'Hello');
         await tester.tap(find.byTooltip('Send'));
@@ -243,7 +243,7 @@ void main() {
         expect(store.petChat.last.text, isNotEmpty);
 
         await _tapText(tester, 'Shop');
-        expect(find.text('Bông shop'), findsOneWidget);
+        expect(find.text('Gaâmtachi shop'), findsOneWidget);
         await _tapText(tester, 'Rewards');
         expect(find.text('Rewards'), findsWidgets);
         await _tapBottomNav(tester, 'Settings');

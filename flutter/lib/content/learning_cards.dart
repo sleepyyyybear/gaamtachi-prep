@@ -32,7 +32,7 @@ const List<LearningCard> kLearningCards = [
     topic: 'Taking it every day',
     title: 'A few hours late still counts',
     body:
-        'A daily pill taken a few hours late still counts. Log it when you take it, and Bông will be glad you\'re here. Not sure about a longer delay? Ask your clinic.',
+        'A daily pill taken a few hours late still counts. Log it when you take it, and Gaâmtachi will be glad you\'re here. Not sure about a longer delay? Ask your clinic.',
   ),
   LearningCard(
     id: 'first-days',
@@ -46,7 +46,7 @@ const List<LearningCard> kLearningCards = [
     topic: 'Looking after yourself',
     title: 'Testing is part of the routine',
     body:
-        'Regular HIV tests are part of PrEP care. Bông only keeps the date you tested, never the result. A clinic can answer questions about a result.',
+        'Regular HIV tests are part of PrEP care. Gaâmtachi only keeps the date you tested, never the result. A clinic can answer questions about a result.',
   ),
   LearningCard(
     id: 'refill',
@@ -67,7 +67,7 @@ const List<LearningCard> kLearningCards = [
     topic: 'Being kind to yourself',
     title: 'A missed day is not a failure',
     body:
-        'Missing a dose does not make you a bad person. Log it honestly, and Bông will be glad you are here. If you are unsure what to do next, a clinic can tell you.',
+        'Missing a dose does not make you a bad person. Log it honestly, and Gaâmtachi will be glad you are here. If you are unsure what to do next, a clinic can tell you.',
   ),
   LearningCard(
     id: 'travel',

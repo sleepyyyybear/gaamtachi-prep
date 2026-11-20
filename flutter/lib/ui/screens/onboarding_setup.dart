@@ -14,9 +14,9 @@ class MainScreen extends StatelessWidget {
       title: 'Welcome',
       back: false,
       children: [
-        WPet(label: 'Bông says hi', size: 140, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi says hi', size: 140, mood: WPetMood.calm),
         WH('Welcome'),
-        WP('Meet Bông, your pet companion.'),
+        WP('Meet Gaâmtachi, your pet companion.'),
         WLogin(),
       ],
     );
@@ -34,7 +34,7 @@ class CompanionScreen extends StatelessWidget {
       back: false,
       children: [
         WH('Choose your companion'),
-        WP('Bông will be with you every day. Pick a puppy or a kitten, and give it a name.'),
+        WP('Gaâmtachi will be with you every day. Pick a puppy or a kitten, and give it a name.'),
         WCompanionPicker(firstRun: true),
       ],
     );
@@ -50,7 +50,7 @@ class RestoreScreen extends StatelessWidget {
     return WScaffold(
       title: 'Restore my progress',
       children: [
-        WPet(label: 'Bông is glad you are back', size: 140, mood: WPetMood.happy),
+        WPet(label: 'Gaâmtachi is glad you are back', size: 140, mood: WPetMood.happy),
         WH('Welcome back'),
         WRestore(),
         WLink('Back', to: kBack),
@@ -69,7 +69,7 @@ class Intro1Screen extends StatelessWidget {
       title: 'How it works: 1 of 3',
       back: false,
       children: [
-        WPet(label: 'Bông waving', size: 140, mood: WPetMood.happy),
+        WPet(label: 'Gaâmtachi waving', size: 140, mood: WPetMood.happy),
         WH('What stays on your phone'),
         WP('Your doses, tests and notes are saved on this phone, encrypted. Only dates and counts are kept. Test results are never asked for.'),
         WBtn('Next', to: R.intro2, primary: true),
@@ -88,7 +88,7 @@ class Intro2Screen extends StatelessWidget {
     return WScaffold(
       title: 'How it works: 2 of 3',
       children: [
-        WPet(label: 'Bông listening', size: 140, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi listening', size: 140, mood: WPetMood.calm),
         WH('Nothing is sent without asking'),
         WP('A backup is optional, and it is locked with a key only you hold. The AI Advisor stays off until you agree, and you can change your mind any time in Settings.'),
         WBtn('Next', to: R.intro3, primary: true),
@@ -107,10 +107,10 @@ class Intro3Screen extends StatelessWidget {
     return WScaffold(
       title: 'How it works: 3 of 3',
       children: [
-        WPet(label: 'Bông at home', size: 140, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi at home', size: 140, mood: WPetMood.calm),
         WH('Private when you need it'),
         WP('Reminders use neutral words. When you leave the app, its screen is hidden. The Help button is always there if something feels urgent.'),
-        WBtn('Start with Bông', to: null, primary: true, act: (c) { Navigator.of(c).pushNamedAndRemoveUntil(R.home, (_) => false); return kStay; }),
+        WBtn('Start with Gaâmtachi', to: null, primary: true, act: (c) { Navigator.of(c).pushNamedAndRemoveUntil(R.home, (_) => false); return kStay; }),
         WLink('Back', to: kBack),
       ],
     );
@@ -128,9 +128,9 @@ class HomeNewScreen extends StatelessWidget {
       nav: 0,
       help: true,
       children: [
-        WBubble('Hi, I\'m Bông.'),
-        WPet(label: 'Bông waving', size: 140, mood: WPetMood.happy),
-        WCard(children: [WH('No schedule yet'), WP('Set up when you\'re ready. Bông is here either way.'), WBtn('Set up my PrEP', to: R.setupRegimen, primary: true), WBtn('Not now, just say hi', to: R.petRoom)]),
+        WBubble('Hi, I\'m Gaâmtachi.'),
+        WPet(label: 'Gaâmtachi waving', size: 140, mood: WPetMood.happy),
+        WCard(children: [WH('No schedule yet'), WP('Set up when you\'re ready. Gaâmtachi is here either way.'), WBtn('Set up my PrEP', to: R.setupRegimen, primary: true), WBtn('Not now, just say hi', to: R.petRoom)]),
       ],
     );
   }

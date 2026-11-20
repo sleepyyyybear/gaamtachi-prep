@@ -5,7 +5,7 @@ VI = {
 "Your backup is locked with your password. The AI Advisor stays off until you agree, and you can change your mind any time in Settings.": "Bản sao lưu được khóa bằng mật khẩu của bạn. Cố vấn AI luôn tắt cho đến khi bạn đồng ý, và bạn có thể đổi ý bất cứ lúc nào trong Cài đặt.",
 "Private when you need it": "Riêng tư khi bạn cần",
 "Reminders use neutral words. When you leave the app, its screen is hidden. The Help button is always there if something feels urgent.": "Lời nhắc dùng từ ngữ trung tính. Khi bạn rời khỏi ứng dụng, màn hình sẽ được ẩn đi. Nút Trợ giúp luôn có sẵn nếu có việc gấp.",
-"Start with Bông": "Bắt đầu cùng Bông",
+"Start with Gaâmtachi": "Bắt đầu cùng Gaâmtachi",
 "Skip": "Bỏ qua",
 "How Gaâmtachi works": "Gaâmtachi hoạt động thế nào",
 "Next": "Tiếp",

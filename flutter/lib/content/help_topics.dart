@@ -54,7 +54,7 @@ const List<HelpTopic> kHelpTopics = [
     chip: 'Warning symptoms',
     title: 'Some symptoms need a clinician to look at them',
     body: 'Fever, a new rash, bad stomach pain, yellow skin or eyes, or feeling very unwell can have many causes. '
-        'Bông can\'t tell which one it is.',
+        'Gaâmtachi can\'t tell which one it is.',
     next: 'Your next step: contact a clinic today. If you feel very unwell, go to the nearest emergency room.',
     emergency: true,
   ),

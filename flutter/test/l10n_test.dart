@@ -41,7 +41,7 @@ void main() {
       L10n.lang = AppLang.vi;
       expect(tr('English'), 'English');
       expect(tr('Tiếng Việt'), 'Tiếng Việt');
-      expect(tr('Bông'), 'Bông');
+      expect(tr('Gaâmtachi'), 'Gaâmtachi');
     });
   });
 

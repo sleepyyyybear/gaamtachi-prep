@@ -80,7 +80,7 @@ class AddPillsScreen extends StatelessWidget {
     return WScaffold(
       title: 'I picked up more pills',
       children: [
-        WPet(label: 'Bông with a bag', size: 100, mood: WPetMood.waiting),
+        WPet(label: 'Gaâmtachi with a bag', size: 100, mood: WPetMood.waiting),
         WH('Picked up more pills?'),
         WP(tr('You have {pillsLeft} pills now. How many did you get?', {'pillsLeft': s.pillsLeft})),
         WField('Pills picked up', hint: '30', obscure: false, lines: 1, numeric: true, draft: 'addPills'),
@@ -102,12 +102,12 @@ class LogTestScreen extends StatelessWidget {
     return WScaffold(
       title: 'I had an HIV test',
       children: [
-        WPet(label: 'Bông with you', size: 100, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi with you', size: 100, mood: WPetMood.calm),
         WH('Log an HIV test'),
         WP(tr('Testing regularly is part of looking after yourself. Last test logged: {lastTestText}.', {'lastTestText': s.lastTestText})),
         WDateField('Date of the test', draft: 'testDate', future: false),
         WSwitch('Remind me to test again in about 3 months', on: true, draft: 'testReminder'),
-        WNote('Bông does not ask for your result and does not keep it. If you have questions about a result, a clinic can help.', tone: 'info'),
+        WNote('Gaâmtachi does not ask for your result and does not keep it. If you have questions about a result, a clinic can help.', tone: 'info'),
         WBtn('Save', to: kBack, primary: true, act: (c) { final s = StoreScope.of(c); final err = s.logTestError(); if (err != null) { wSnack(c, err); return kStay; } s.saveTest(); wSnack(c, s.testSavedMessage); return null; }),
         WLink('Find a clinic', to: R.clinicList),
         WLink('Cancel', to: kBack),
@@ -145,7 +145,7 @@ class PauseConfirmScreen extends StatelessWidget {
     return WScaffold(
       title: 'Pause your schedule',
       children: [
-        WPet(label: 'Bông resting', size: 140, mood: WPetMood.waiting),
+        WPet(label: 'Gaâmtachi resting', size: 140, mood: WPetMood.waiting),
         WH('Pause your schedule?'),
         WP('Reminders stop. Your streak waits and nothing you\'ve earned is lost. I\'ll check in gently after a while.'),
         WNote('Pausing because of side effects? A clinic can help.', tone: 'warn'),
@@ -206,7 +206,7 @@ class ResumeConfirmScreen extends StatelessWidget {
     return WScaffold(
       title: 'Start again',
       children: [
-        WPet(label: 'Bông happy', size: 140, mood: WPetMood.happy),
+        WPet(label: 'Gaâmtachi happy', size: 140, mood: WPetMood.happy),
         WH('Welcome back'),
         WP('Your streak and your days together are still here.'),
         WNote('After a break a clinic may want to check something first. The app can\'t decide that. [Wording for clinician review]', tone: 'review'),

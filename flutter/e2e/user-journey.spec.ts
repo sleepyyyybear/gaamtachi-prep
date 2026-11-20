@@ -30,8 +30,8 @@ test.describe('Web full user journey in responsive frame', () => {
     await performMoodCheckIn(flutter);
 
     // 5. Navigate companion tabs
-    await flutter.tap('Bông');
-    await expect(flutter.getText(/Bông's room/)).toBeVisible();
+    await flutter.tap('Gaâmtachi');
+    await expect(flutter.getText(/Gaâmtachi's room/)).toBeVisible();
 
     await flutter.tap('Settings');
     await expect(flutter.getText('Settings')).toBeVisible();

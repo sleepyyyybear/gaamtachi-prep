@@ -105,7 +105,7 @@ VI = {
 "Your next step: contact a clinic that can give you PEP today.": "Bước tiếp theo: hôm nay hãy liên hệ một phòng khám có thể cấp thuốc PEP cho bạn.",
 "Warning symptoms": "Triệu chứng đáng lo",
 "Some symptoms need a clinician to look at them": "Một số triệu chứng cần nhân viên y tế khám",
-"Fever, a new rash, bad stomach pain, yellow skin or eyes, or feeling very unwell can have many causes. Bông can't tell which one it is.": "Sốt, phát ban mới, đau bụng nhiều, vàng da hoặc vàng mắt, hay cảm thấy rất không khỏe đều có thể do nhiều nguyên nhân. Bông không thể biết đó là nguyên nhân nào.",
+"Fever, a new rash, bad stomach pain, yellow skin or eyes, or feeling very unwell can have many causes. Gaâmtachi can't tell which one it is.": "Sốt, phát ban mới, đau bụng nhiều, vàng da hoặc vàng mắt, hay cảm thấy rất không khỏe đều có thể do nhiều nguyên nhân. Gaâmtachi không thể biết đó là nguyên nhân nào.",
 "Your next step: contact a clinic today. If you feel very unwell, go to the nearest emergency room.": "Bước tiếp theo: hôm nay hãy liên hệ phòng khám. Nếu bạn thấy rất không khỏe, hãy đến phòng cấp cứu gần nhất.",
 "Feeling unsafe or in crisis": "Cảm thấy không an toàn hoặc đang khủng hoảng",
 "You don't have to carry this alone": "Bạn không phải mang điều này một mình",
@@ -124,5 +124,5 @@ VI = {
 "That sounds heavy. I'm here, and you don't have to rush. If you want to talk to someone, tap Help any time.": "Nghe có vẻ nặng nề. Mình ở đây, và bạn không cần vội. Nếu muốn nói chuyện với ai đó, hãy bấm Trợ giúp bất cứ lúc nào.",
 "This matters more than an answer from me. Let's find the right help.": "Chuyện này quan trọng hơn một câu trả lời từ mình. Cùng tìm sự giúp đỡ phù hợp nhé.",
 "Pet food is running low": "Thức ăn của thú cưng sắp hết",
-"Time for Bông's check-up": "Đến giờ khám cho Bông rồi",
+"Time for Gaâmtachi's check-up": "Đến giờ khám cho Gaâmtachi rồi",
 }

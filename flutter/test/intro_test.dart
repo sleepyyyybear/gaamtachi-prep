@@ -20,7 +20,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Private when you need it'), findsOneWidget);
     expect(find.text('Next'), findsNothing);
-    await t.tap(find.text('Start with Bông'));
+    await t.tap(find.text('Start with Gaâmtachi'));
     await t.pumpAndSettle();
     expect(find.text('Private when you need it'), findsNothing);
   });

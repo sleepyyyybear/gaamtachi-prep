@@ -24,11 +24,11 @@ void main() {
   tearDown(() => L10n.petName = L10n.defaultPetName);
 
   group('the companion in the store', () {
-    test('starts as the puppy called Bông, not yet chosen', () {
+    test('starts as the puppy called Gaâmtachi, not yet chosen', () {
       final s = AppStore(seedDemo: false);
       expect(s.companionChosen, false);
       expect(s.petSpecies, PetSpecies.dog);
-      expect(s.petName, 'Bông');
+      expect(s.petName, 'Gaâmtachi');
     });
 
     test('saves species and name, and the name reaches tr()', () {
@@ -37,14 +37,14 @@ void main() {
       expect(s.companionChosen, true);
       expect(s.petSpecies, PetSpecies.cat);
       expect(s.petName, 'Mít');
-      expect(tr('How firm should Bông be?'), 'How firm should Mít be?');
+      expect(tr('How firm should Gaâmtachi be?'), 'How firm should Mít be?');
     });
 
     test('a refused name saves nothing', () {
       final s = AppStore(seedDemo: false);
       expect(s.setCompanion(PetSpecies.cat, 'a'), PetNameProblem.tooShort);
       expect(s.companionChosen, false);
-      expect(s.petName, 'Bông');
+      expect(s.petName, 'Gaâmtachi');
     });
 
     test('switching the animal keeps the name', () {
@@ -63,7 +63,7 @@ void main() {
     test('a bad name written by other means never shows', () {
       final s = AppStore(seedDemo: false);
       s.setSetting('petName', 'dit me');
-      expect(s.petName, 'Bông');
+      expect(s.petName, 'Gaâmtachi');
     });
   });
 
@@ -85,7 +85,7 @@ void main() {
       await t.pumpWidget(host(s, const WCompanionPicker(firstRun: true)));
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
-      expect(s.petName, 'Bông');
+      expect(s.petName, 'Gaâmtachi');
       expect(s.companionChosen, true);
     });
 

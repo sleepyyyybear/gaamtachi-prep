@@ -381,7 +381,7 @@ class AppStore extends ChangeNotifier {
   // ---- the companion: which animal, and what it is called ----------------------------
 
   /// False until the person has picked one at first run (or in Settings). Until then the pet
-  /// is the puppy called Bông, so people who had the app before see no change.
+  /// is the puppy called Gaâmtachi, so people who had the app before see no change.
   bool get companionChosen => p.settings['petSpecies'] != null;
 
   PetSpecies get petSpecies => PetSpecies.fromId(p.settings['petSpecies']);
@@ -410,9 +410,9 @@ class AppStore extends ChangeNotifier {
   /// Switch the animal and keep the name.
   void setPetSpecies(PetSpecies species) => setSetting('petSpecies', species.id);
 
-  // ---- how firm Bông is --------------------------------------------------------------
+  // ---- how firm Gaâmtachi is --------------------------------------------------------------
 
-  /// gentle | standard | strict. Only changes how many extra nudges Bông sends after a
+  /// gentle | standard | strict. Only changes how many extra nudges Gaâmtachi sends after a
   /// late dose. The first reminder is always sent, and no clinical rule depends on it.
   String get petTone {
     final v = p.settings['petTone'];
@@ -1626,7 +1626,7 @@ class AppStore extends ChangeNotifier {
     return R.main;
   }
 
-  /// Bông chat. Returns the help route on a red-flag hit, else [kStay].
+  /// Gaâmtachi chat. Returns the help route on a red-flag hit, else [kStay].
   /// A low-mood message gets a warm line first, then the normal answer.
   String sendPet(String text, {InputMode input = InputMode.text}) {
     final t = text.trim();
@@ -1654,7 +1654,7 @@ class AppStore extends ChangeNotifier {
     return kStay;
   }
 
-  /// The second net, run after Bông has already answered. A hit adds one careful line and
+  /// The second net, run after Gaâmtachi has already answered. A hit adds one careful line and
   /// aims the Help card at the topic; it never takes the answer back.
   Future<void> _secondLook(List<String> candidates) async {
     final hit = await semantic.look(candidates);
@@ -1793,7 +1793,7 @@ class AppStore extends ChangeNotifier {
     aiChat.add(ChatMessage('me', t));
     if (advisorQuestionsLeft <= 0) {
       aiChat.add(const ChatMessage('ai',
-          'You have used all your Advisor questions for this month. Bông can still answer common questions, and a clinic can help with the rest.'));
+          'You have used all your Advisor questions for this month. Gaâmtachi can still answer common questions, and a clinic can help with the rest.'));
       notifyListeners();
       return kStay;
     }
@@ -1854,7 +1854,7 @@ class AppStore extends ChangeNotifier {
       case 'offline':
         return 'I could not reach the Advisor. Please try again when you are online.';
       case 'capReached':
-        return 'The Advisor has reached its limit for now. Bông can still answer common questions, and a clinic can help with the rest.';
+        return 'The Advisor has reached its limit for now. Gaâmtachi can still answer common questions, and a clinic can help with the rest.';
       case 'noConsent':
         return 'Please agree first.';
       case 'signIn':

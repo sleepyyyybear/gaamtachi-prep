@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Draws the launcher icons from Bông's own shapes (the same numbers as lib/ui/pet.dart).
+"""Draws the launcher icons from Gaâmtachi's own shapes (the same numbers as lib/ui/pet.dart).
 
   python3 tool/make_icons.py        writes assets/icon/*.png
 
 Then, once:  dart run flutter_launcher_icons   (settings are in pubspec.yaml)
 
-Needs Pillow. The picture is Bông's happy face on the app's mint colour: a pet, nothing
+Needs Pillow. The picture is Gaâmtachi's happy face on the app's mint colour: a pet, nothing
 that says what the app is for.
 """
 import os
@@ -35,7 +35,7 @@ def ear(a, b, c, d):
 
 
 def draw_pet(d, ox, oy, k, mono=False):
-    """Bông on a 200 x 200 grid, scaled by k and moved to (ox, oy)."""
+    """Gaâmtachi on a 200 x 200 grid, scaled by k and moved to (ox, oy)."""
     def P(x, y): return (ox + x * k, oy + y * k)
     def poly(pts, col): d.polygon([P(*p) for p in pts], fill=col)
     def oval(cx, cy, w, h, col): d.ellipse([P(cx - w / 2, cy - h / 2), P(cx + w / 2, cy + h / 2)], fill=col)
@@ -66,7 +66,7 @@ def make(size, bg, scale, mono=False):
     d = ImageDraw.Draw(img)
     k = big * scale / 200
     off = (big - 200 * k) / 2
-    # Bông's body sits a little below the middle of his box; nudge so he looks centred
+    # Gaâmtachi's body sits a little below the middle of his box; nudge so he looks centred
     draw_pet(d, off, off - 4 * k, k, mono)
     out = img.resize((size, size), Image.LANCZOS)
     return out
@@ -76,14 +76,14 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     # iOS and the legacy Android icon: solid, no transparency
     make(1024, MINT + (255,), 0.74).convert('RGB').save(os.path.join(OUT, 'icon.png'))
-    # Android adaptive icon: the system crops to a circle or a squircle, so keep Bông in the
+    # Android adaptive icon: the system crops to a circle or a squircle, so keep Gaâmtachi in the
     # middle 60% of the canvas.
     make(1024, (0, 0, 0, 0), 0.56).save(os.path.join(OUT, 'icon_foreground.png'))
     # Android 13+ themed icon: one colour, the system tints it.
     make(1024, (0, 0, 0, 0), 0.56, mono=True).save(os.path.join(OUT, 'icon_monochrome.png'))
     # A flat copy of the background colour for tools that want a file
     Image.new('RGB', (1024, 1024), MINT).save(os.path.join(OUT, 'icon_background.png'))
-    # Splash: Bông alone on transparent (flutter_native_splash puts it on the mint colour).
+    # Splash: Gaâmtachi alone on transparent (flutter_native_splash puts it on the mint colour).
     # Android 12 draws it inside a circle, so he stays in the middle 60%.
     make(1152, (0, 0, 0, 0), 0.56).save(os.path.join(OUT, 'splash.png'))
     # Store pictures (not part of the app build)
@@ -100,7 +100,7 @@ FONTS = ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
 
 
 def feature_graphic(path):
-    """Google Play feature graphic, 1024x500: Bông on the left, the name on the right.
+    """Google Play feature graphic, 1024x500: Gaâmtachi on the left, the name on the right.
     The words are only the app's name and a neutral line: nothing about health, so it is
     safe to show on a phone screen in public. Replace the line with your final wording."""
     W, H = 1024, 500

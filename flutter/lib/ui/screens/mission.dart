@@ -42,7 +42,7 @@ class MissionScreen extends StatelessWidget {
         WS('If you miss a step, I won\'t guess. I\'ll point you to a clinic.'),
       ],
       children: [
-        WPet(label: 'Bông with you', size: 90, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi with you', size: 90, mood: WPetMood.calm),
         WH('Your 2-1-1 mission'),
         WMissionSteps(),
         WBtn('I took it', to: null, primary: true, act: (c) => StoreScope.of(c).missionTake()),
@@ -84,7 +84,7 @@ class MissionLateScreen extends StatelessWidget {
       dark: true,
       help: true,
       children: [
-        WPet(label: 'Bông with you', size: 100, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi with you', size: 100, mood: WPetMood.calm),
         WH('This step is late'),
         WP('Thanks for telling me. What happened?'),
         WBtn('I took it, but late', to: R.missionOffPlan, act: (c) { StoreScope.of(c).missionLate(); return null; }),
@@ -106,7 +106,7 @@ class MissionOffPlanScreen extends StatelessWidget {
       title: '2-1-1: off plan, check with a clinic',
       dark: true,
       children: [
-        WPet(label: 'Bông caring', size: 100, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi caring', size: 100, mood: WPetMood.calm),
         WH('Let\'s check with a clinic'),
         WP('I can\'t tell whether you\'re still protected. Your mission is on hold, not lost.'),
         WNote('PEP works best within 72 hours. [Wording for clinician review]', tone: 'review'),
@@ -129,11 +129,11 @@ class MissionCompleteScreen extends StatelessWidget {
       title: '2-1-1: mission complete',
       nav: 0,
       children: [
-        WPet(label: 'Bông celebrating', size: 140, mood: WPetMood.happy),
+        WPet(label: 'Gaâmtachi celebrating', size: 140, mood: WPetMood.happy),
         WH('Mission complete!'),
         WCard(tone: 'warn', children: [WS('Coins found'), WH(tr('+{rewardCoins}', {'rewardCoins': s.rewardCoins})), WBar('This month\'s limit', s.missionUsed / 60, trail: tr('{missionUsed} of 60', {'missionUsed': s.missionUsed})), WS('The limit exists so the app never pays for more exposure.')]),
         WBtn('Back to Home', to: R.homeEvent, primary: true),
-        WLink('Bông\'s room', to: R.petRoom),
+        WLink('Gaâmtachi\'s room', to: R.petRoom),
       ],
     );
   }

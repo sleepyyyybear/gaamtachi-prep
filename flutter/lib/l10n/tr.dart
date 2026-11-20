@@ -16,7 +16,7 @@ class L10n {
 
   /// The pet's name in the source text. Whatever the person chose replaces it on screen,
   /// in both languages, so no string has to be written twice.
-  static const String defaultPetName = 'Bông';
+  static const String defaultPetName = 'Gaâmtachi';
   static String petName = defaultPetName;
 
   /// Replaceable in tests.

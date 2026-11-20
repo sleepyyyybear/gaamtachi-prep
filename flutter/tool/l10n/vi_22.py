@@ -1,7 +1,7 @@
 # DRAFT Vietnamese for choosing and naming the companion. Needs review by a Vietnamese speaker.
 VI = {
 "Choose your companion": "Chọn người bạn đồng hành",
-"Bông will be with you every day. Pick a puppy or a kitten, and give it a name.": "Bông sẽ ở bên bạn mỗi ngày. Hãy chọn chó con hoặc mèo con, rồi đặt tên cho bạn ấy.",
+"Gaâmtachi will be with you every day. Pick a puppy or a kitten, and give it a name.": "Gaâmtachi sẽ ở bên bạn mỗi ngày. Hãy chọn chó con hoặc mèo con, rồi đặt tên cho bạn ấy.",
 "Change animal or name": "Đổi con vật hoặc tên",
 "Your companion": "Người bạn đồng hành của bạn",
 "Puppy": "Chó con",

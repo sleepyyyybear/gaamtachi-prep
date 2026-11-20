@@ -26,8 +26,8 @@ class SettingsScreen extends StatelessWidget {
         WRow('Consent history', to: R.consentHistory),
         WS('Your pet'),
         WRow('Change animal or name', to: R.companionSettings),
-        WRow('How firm should Bông be?', to: R.petTone),
-        WRow('What Bông remembers', to: R.petMemory),
+        WRow('How firm should Gaâmtachi be?', to: R.petTone),
+        WRow('What Gaâmtachi remembers', to: R.petMemory),
         WS('AI'),
         WRow('AI Advisor', sub: 'Off by default', to: R.advisorConsent),
         WRow('What the Advisor remembers', to: R.advisorMemory),
@@ -113,17 +113,17 @@ class ConsentHistoryScreen extends StatelessWidget {
   }
 }
 
-/// What Bông remembers
+/// What Gaâmtachi remembers
 class PetMemoryScreen extends StatelessWidget {
   const PetMemoryScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return WScaffold(
-      title: 'What Bông remembers',
+      title: 'What Gaâmtachi remembers',
       children: [
-        WH('What Bông remembers'),
-        WCard(children: [WP('Bông does not keep notes about what you say. What you type to Bông is not saved.'), WP('Bông only knows your days together, your streak and your coins.')]),
+        WH('What Gaâmtachi remembers'),
+        WCard(children: [WP('Gaâmtachi does not keep notes about what you say. What you type to Gaâmtachi is not saved.'), WP('Gaâmtachi only knows your days together, your streak and your coins.')]),
         WNote('Sensitive things are never brought up unless you do.', tone: 'info'),
       ],
     );
@@ -219,16 +219,16 @@ class BackupKeyScreen extends StatelessWidget {
   }
 }
 
-/// How firm should Bông be?
+/// How firm should Gaâmtachi be?
 class PetToneScreen extends StatelessWidget {
   const PetToneScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return WScaffold(
-      title: 'How firm should Bông be?',
+      title: 'How firm should Gaâmtachi be?',
       children: [
-        WH('How firm should Bông be?'),
+        WH('How firm should Gaâmtachi be?'),
         WPetTone(),
       ],
     );

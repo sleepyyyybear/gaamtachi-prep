@@ -9,7 +9,6 @@ import '../app/routes.dart';
 import '../app/theme.dart';
 import '../l10n/l10n.dart';
 import '../content/help_topics.dart';
-import '../content/learning_cards.dart';
 import '../domain/clinic.dart';
 import '../domain/history.dart';
 import '../domain/projection.dart';
@@ -78,7 +77,7 @@ class WScaffold extends StatelessWidget {
   final String title;
   final List<Widget> children;
   final bool back;
-  final int? nav; // 0 Home, 1 Bông, 2 Check-in, 3 Settings
+  final int? nav; // 0 Home, 1 Gaâmtachi, 2 Check-in, 3 Settings
   final bool dark;
   final bool help;
   final List<Widget> bottom; // pinned above the nav bar
@@ -155,7 +154,7 @@ class WBottomNav extends StatelessWidget {
       onDestinationSelected: (i) => Navigator.of(context).pushNamed(_routes[i]),
       destinations: [
         NavigationDestination(icon: const Icon(Icons.home_outlined), label: context.tr('Home')),
-        NavigationDestination(icon: const Icon(Icons.pets_outlined), label: 'Bông'),
+        NavigationDestination(icon: const Icon(Icons.pets_outlined), label: 'Gaâmtachi'),
         NavigationDestination(icon: const Icon(Icons.favorite_border), label: context.tr('Check-in')),
         NavigationDestination(icon: const Icon(Icons.tune), label: context.tr('Settings')),
       ],
@@ -1707,7 +1706,7 @@ class _WPinSettingsState extends State<WPinSettings> {
           WCard(children: [
             WS(context.tr('Pet-only PIN')),
             WH(s.petPinOn ? context.tr('On') : context.tr('Off')),
-            WP(context.tr('A second PIN that opens a room with only Bông in it: nothing about doses, schedule or clinics. Use it if someone makes you open the app.')),
+            WP(context.tr('A second PIN that opens a room with only Gaâmtachi in it: nothing about doses, schedule or clinics. Use it if someone makes you open the app.')),
             if (!s.petPinOn && !_petSetup)
               WBtn('Set a pet-only PIN', act: (c) {
                 setState(() {
@@ -1760,7 +1759,7 @@ class WPetOnlyRoom extends StatefulWidget {
 }
 
 class _WPetOnlyRoomState extends State<WPetOnlyRoom> {
-  String _says = 'Bông is happy you are here.';
+  String _says = 'Gaâmtachi is happy you are here.';
   WPetMood _mood = WPetMood.calm;
 
   void _do(String says, WPetMood mood) => setState(() {
@@ -1782,7 +1781,7 @@ class _WPetOnlyRoomState extends State<WPetOnlyRoom> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  WPet(label: 'Bông at home', size: 180, mood: _mood),
+                  WPet(label: 'Gaâmtachi at home', size: 180, mood: _mood),
                   const WGap(12),
                   WBubble(_says),
                   const WGap(16),
@@ -1810,7 +1809,7 @@ class _WPetOnlyRoomState extends State<WPetOnlyRoom> {
   }
 }
 
-// ---- consent history, journey, how firm Bông is, log out ----------------------------
+// ---- consent history, journey, how firm Gaâmtachi is, log out ----------------------------
 
 String _consentName(String scope) {
   switch (scope) {
@@ -1895,7 +1894,7 @@ class WJourney extends StatelessWidget {
   }
 }
 
-/// How firm Bông is: gentle, standard or strict. Only the number of extra nudges after a
+/// How firm Gaâmtachi is: gentle, standard or strict. Only the number of extra nudges after a
 /// late dose changes.
 class WPetTone extends StatelessWidget {
   const WPetTone({super.key});
@@ -2065,10 +2064,10 @@ class WLearningCard extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const WPet(label: 'Bông curious', size: 80, mood: WPetMood.happy),
+          const WPet(label: 'Gaâmtachi curious', size: 80, mood: WPetMood.happy),
           const WGap(8),
           WP(context.tr('No cards right now. Check back soon.')),
-          WBtn('Back to Bông\'s room', to: R.petRoom),
+          WBtn('Back to Gaâmtachi\'s room', to: R.petRoom),
         ],
       );
     }
@@ -2077,7 +2076,7 @@ class WLearningCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         WBubble('I learned something today. Want to hear?'),
-        const WPet(label: 'Bông curious', size: 80, mood: WPetMood.happy),
+        const WPet(label: 'Gaâmtachi curious', size: 80, mood: WPetMood.happy),
         const WGap(8),
         WCard(children: [
           WS(c.topic),

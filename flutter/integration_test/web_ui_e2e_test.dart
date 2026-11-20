@@ -289,7 +289,7 @@ void main() {
       await _tapText(tester, 'Continue');
       await _tapText(tester, 'Next');
       await _tapText(tester, 'Next');
-      await _tapText(tester, 'Start with Bông');
+      await _tapText(tester, 'Start with Gaâmtachi');
       expect(find.text('Home: first day'), findsOneWidget);
 
       // Daily dose setup
@@ -320,8 +320,8 @@ void main() {
       );
 
       // Bottom nav navigation
-      await _tapBottomNav(tester, 'Bông');
-      expect(find.text('Bông\'s room'), findsOneWidget);
+      await _tapBottomNav(tester, 'Gaâmtachi');
+      expect(find.text('Gaâmtachi\'s room'), findsOneWidget);
 
       await _tapBottomNav(tester, 'Settings');
       expect(find.text('Settings'), findsWidgets);

@@ -48,7 +48,7 @@ void main() {
     });
   });
 
-  group('how firm Bông is', () {
+  group('how firm Gaâmtachi is', () {
     test('standard unless changed, and bad values are ignored', () {
       final s = AppStore(seedDemo: false);
       expect(s.petTone, 'standard');

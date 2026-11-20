@@ -5,7 +5,6 @@ import '../app/theme.dart';
 import '../domain/companion.dart';
 import '../domain/pet_name.dart';
 import '../l10n/l10n.dart';
-import '../store/app_store.dart';
 import '../store/store_scope.dart';
 import 'pet.dart';
 

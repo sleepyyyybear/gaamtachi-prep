@@ -19,7 +19,7 @@ void main() {
       expect(f.stars.first.y, greaterThan(y));
     });
 
-    test('Bông catches a star that falls on him, once', () {
+    test('Gaâmtachi catches a star that falls on him, once', () {
       final f = StarField(random: Random(1));
       f.stars.add(Star(0.5, 0.7, 0.3));
       f.moveBong(0.5);
@@ -103,7 +103,7 @@ void main() {
       expect(t.getTopLeft(find.byIcon(Icons.star).first), isNot(before));
     });
 
-    testWidgets('dragging moves Bông', (t) async {
+    testWidgets('dragging moves Gaâmtachi', (t) async {
       await t.pumpWidget(host());
       await t.pump();
       final area = find.byType(GestureDetector).first;

@@ -36,12 +36,12 @@ class ReminderPlan {
 /// or the app's purpose. The user can replace the wording (Privacy and reminders).
 const String kDefaultReminderText = 'Time to feed your pet';
 const String kSupplyReminderText = 'Pet food is running low';
-const String kTestReminderText = 'Time for Bông\'s check-up';
+const String kTestReminderText = 'Time for Gaâmtachi\'s check-up';
 const int kMaxReminderText = 60;
 
 /// The "Check on me tomorrow" message. Fixed, not written by AI, and it says nothing
 /// about why: it can sit on a lock screen that someone else sees.
-const String kCheckInTitle = 'Bông is thinking of you';
+const String kCheckInTitle = 'Gaâmtachi is thinking of you';
 const String kCheckInBody = 'Come and say hi when you are ready.';
 
 /// Turns the projection into the list of notifications that should exist.

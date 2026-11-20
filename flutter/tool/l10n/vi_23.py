@@ -1,6 +1,6 @@
 # DRAFT Vietnamese for the bigger shop. Needs review by a Vietnamese speaker.
 VI = {
-"Bông, dressed up": "Bông đang diện đồ",
+"Gaâmtachi, dressed up": "Gaâmtachi đang diện đồ",
 "Buy \"{item}\"?": "Mua \"{item}\"?",
 "{price} coins · {left} left": "{price} xu · còn lại {left}",
 "In the room.": "Đang ở trong phòng.",

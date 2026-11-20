@@ -4,22 +4,22 @@ import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
 import '../kit.dart';
 
-/// Chat: Bông
+/// Chat: Gaâmtachi
 class AskScreen extends StatelessWidget {
   const AskScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return WScaffold(
-      title: 'Chat: Bông',
+      title: 'Chat: Gaâmtachi',
       nav: 1,
       help: true,
       bottom: [
-        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
+        WInputBar('Ask Gaâmtachi…', mic: true, enabled: true, channel: 'pet'),
       ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
-        WTabs(['Bông', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
+        WTabs(['Gaâmtachi', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
         WChatLive('pet'),
         WLink('Ask the AI Advisor', to: R.advisorConsent),
         WLink('Find my clinic', to: R.clinicList),
@@ -30,22 +30,22 @@ class AskScreen extends StatelessWidget {
   }
 }
 
-/// Chat: Bông, listening (Mic state (not a separate board in the mockup))
+/// Chat: Gaâmtachi, listening (Mic state (not a separate board in the mockup))
 class AskListeningScreen extends StatelessWidget {
   const AskListeningScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return WScaffold(
-      title: 'Chat: Bông, listening',
+      title: 'Chat: Gaâmtachi, listening',
       nav: 1,
       help: true,
       bottom: [
-        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
+        WInputBar('Ask Gaâmtachi…', mic: true, enabled: true, channel: 'pet'),
       ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
-        WTabs(['Bông', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
+        WTabs(['Gaâmtachi', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
         WChatLive('pet'),
         WListening(),
         WS('When you stop, your words appear in the box. Nothing is sent until you press Send.'),
@@ -54,23 +54,23 @@ class AskListeningScreen extends StatelessWidget {
   }
 }
 
-/// Chat: Bông (offline)
+/// Chat: Gaâmtachi (offline)
 class AskOfflineScreen extends StatelessWidget {
   const AskOfflineScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return WScaffold(
-      title: 'Chat: Bông (offline)',
+      title: 'Chat: Gaâmtachi (offline)',
       nav: 1,
       help: true,
       bottom: [
-        WInputBar('Ask Bông…', mic: true, enabled: true, channel: 'pet'),
+        WInputBar('Ask Gaâmtachi…', mic: true, enabled: true, channel: 'pet'),
       ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
-        WTabs(['Bông', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
-        WNote('You\'re offline. Bông still works.', tone: 'info'),
+        WTabs(['Gaâmtachi', 'AI Advisor'], index: 0, routes: [R.ask, R.advisorChat]),
+        WNote('You\'re offline. Gaâmtachi still works.', tone: 'info'),
         WChatLive('pet'),
         WProto('Prototype: back online', to: R.ask, act: (c) { StoreScope.of(c).toggleOnline(true); return null; }),
       ],
@@ -88,7 +88,7 @@ class AdvisorConsentScreen extends StatelessWidget {
       title: 'Before you ask the AI Advisor',
       nav: 1,
       children: [
-        WPet(label: 'Bông with a helper', size: 90, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi with a helper', size: 90, mood: WPetMood.calm),
         WH('Before you ask the AI Advisor'),
         WCard(children: [WS('What it sees'), WP('Your question, with phone numbers, emails and links removed, and a short summary: your regimen and streak. Please do not type your name or where you live.')]),
         WCard(children: [WS('What it never sees'), WP('Your dose log, your journal, your name and your phone number.')]),
@@ -118,7 +118,7 @@ class AdvisorChatScreen extends StatelessWidget {
       ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
-        WTabs(['Bông', 'AI Advisor'], index: 1, routes: [R.ask, R.advisorChat]),
+        WTabs(['Gaâmtachi', 'AI Advisor'], index: 1, routes: [R.ask, R.advisorChat]),
         WNote('AI Advisor · not a doctor', tone: 'info'),
         WChatLive('ai'),
         WAdvisorFeedback(),
@@ -145,10 +145,10 @@ class AdvisorOfflineScreen extends StatelessWidget {
       ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
-        WTabs(['Bông', 'AI Advisor'], index: 1, routes: [R.ask, R.advisorChat]),
+        WTabs(['Gaâmtachi', 'AI Advisor'], index: 1, routes: [R.ask, R.advisorChat]),
         WNote('Needs internet', tone: 'warn'),
         WChatLive('ai'),
-        WCard(children: [WP('While you\'re offline:'), WBtn('Ask Bông', to: R.ask), WBtn('Find my clinic', to: R.clinicList)]),
+        WCard(children: [WP('While you\'re offline:'), WBtn('Ask Gaâmtachi', to: R.ask), WBtn('Find my clinic', to: R.clinicList)]),
         WProto('Prototype: back online', to: R.advisorChat, act: (c) { StoreScope.of(c).toggleOnline(true); return null; }),
       ],
     );

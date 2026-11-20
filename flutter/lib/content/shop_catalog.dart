@@ -1,4 +1,4 @@
-/// Everything Bông can own. Only for fun: coins come from caring, and nothing here touches
+/// Everything Gaâmtachi can own. Only for fun: coins come from caring, and nothing here touches
 /// health. Names are the stable keys (they are what a purchase records and what tr() translates),
 /// so rename with care.
 enum ShopCategory {

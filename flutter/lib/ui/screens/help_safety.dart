@@ -13,11 +13,11 @@ class HelpScreen extends StatelessWidget {
     return WScaffold(
       title: 'Help card',
       children: [
-        WPet(label: 'Bông caring', size: 100, mood: WPetMood.calm),
+        WPet(label: 'Gaâmtachi caring', size: 100, mood: WPetMood.calm),
         WBubble('I\'m here with you. Let\'s find the right help.'),
         WHelpCard(),
         WSwitch('Check on me tomorrow', on: false, sub: 'One gentle message tomorrow morning. It does not say why.', setting: 'checkIn'),
-        WS('This is a fixed message, not written by AI. Bông can\'t tell what is wrong, so please check with a clinic or emergency services.'),
+        WS('This is a fixed message, not written by AI. Gaâmtachi can\'t tell what is wrong, so please check with a clinic or emergency services.'),
       ],
     );
   }

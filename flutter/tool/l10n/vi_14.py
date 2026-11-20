@@ -1,7 +1,7 @@
 VI = {
-"Bông does not keep notes about what you say. What you type to Bông is not saved.": "Bông không ghi chú lại những gì bạn nói. Những gì bạn gõ cho Bông không được lưu.",
-"Bông only knows your days together, your streak and your coins.": "Bông chỉ biết số ngày bên nhau, chuỗi ngày và số xu của bạn.",
-"Sensitive things are never brought up unless you do.": "Bông không bao giờ tự nhắc đến chuyện nhạy cảm nếu bạn không nhắc trước.",
+"Gaâmtachi does not keep notes about what you say. What you type to Gaâmtachi is not saved.": "Gaâmtachi không ghi chú lại những gì bạn nói. Những gì bạn gõ cho Gaâmtachi không được lưu.",
+"Gaâmtachi only knows your days together, your streak and your coins.": "Gaâmtachi chỉ biết số ngày bên nhau, chuỗi ngày và số xu của bạn.",
+"Sensitive things are never brought up unless you do.": "Gaâmtachi không bao giờ tự nhắc đến chuyện nhạy cảm nếu bạn không nhắc trước.",
 "The Advisor keeps nothing between questions. Each question is sent on its own, with a short summary: your regimen and streak.": "Cố vấn không giữ gì giữa các câu hỏi. Mỗi câu hỏi được gửi riêng, kèm một bản tóm tắt ngắn: phác đồ và chuỗi ngày của bạn.",
 "Questions left this month": "Số câu hỏi còn lại trong tháng này",
 "Turn off the Advisor": "Tắt Cố vấn",
