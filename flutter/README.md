@@ -14,6 +14,106 @@ Everything the user sees is replayed from an append-only event log.
 Needs Flutter 3.47+ (Dart 3.6+). Nunito loads through google_fonts on first run.
 To work offline, bundle the font files and replace GoogleFonts in `lib/app/theme.dart`.
 
+## Compiling and deploying on mobile devices
+
+All commands are run from the `flutter/` directory.
+
+### 1. Platform configuration
+
+Run the repository's platform configurator script to apply required native configurations (Block Store, SQLCipher dependencies, notification receivers, permissions, background backup tasks, and iOS CloudKit/Info.plist entries):
+
+```bash
+python3 platform/apply.py
+```
+
+*(Optional) Generate launcher icons:*
+```bash
+python3 tool/make_icons.py
+dart run flutter_launcher_icons
+```
+
+---
+
+### 2. Android device
+
+#### Prerequisites
+- Android device running Android 6.0+ (API 23+).
+- **USB Debugging** enabled: *Settings > About Phone > tap "Build Number" 7 times*, then go to *Settings > System > Developer Options > USB Debugging*.
+- Connect phone via USB and allow USB debugging when prompted.
+
+#### Run in development / debug mode
+```bash
+flutter devices                                # verify your device is listed
+flutter run -d <device-id>                     # real app (lib/main.dart: SQLCipher, Keystore, real clock)
+flutter run -d <device-id> -t lib/main_demo.dart # prototype app (in-memory demo with time-jump controls)
+```
+
+#### Build and install release APK
+```bash
+flutter build apk --release
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+*(For Google Play store upload, run `flutter build appbundle --release`).*
+
+---
+
+### 3. iOS device
+
+#### Prerequisites
+- macOS with **Xcode 15+** and **CocoaPods** installed.
+- iPhone running iOS 13+ (on iOS 16+, enable **Developer Mode** under *Settings > Privacy & Security > Developer Mode* and reboot).
+- Apple Developer account (free or paid) configured in Xcode.
+
+#### Setup & CocoaPods
+```bash
+cd ios && pod install && cd ..
+```
+
+#### Signing & capabilities in Xcode (Required once)
+1. Open the workspace (always use `.xcworkspace`, never `.xcodeproj`):
+   ```bash
+   open ios/Runner.xcworkspace
+   ```
+2. In the project navigator, select **Runner**, then configure both targets (**Runner** and **GaamtachiWidget**):
+   - Under **Signing & Capabilities**, enable **Automatically manage signing** and choose your **Team**.
+   - Ensure the Bundle Identifier is valid (e.g. `com.gaamtachi.gaamtachi` or your developer team bundle prefix).
+3. On the **Runner** target, ensure required capabilities are enabled:
+   - **iCloud** (CloudKit container enabled, e.g. `iCloud.com.gaamtachi.gaamtachi`)
+   - **Sign in with Apple**
+   - **Background Modes** (*Background fetch* and *Background processing*)
+
+#### Run on connected iPhone
+1. Connect your iPhone via USB, unlock it, and select **Trust This Computer**.
+2. Run via Flutter CLI:
+   ```bash
+   flutter devices
+   flutter run -d <ios-device-id>
+   ```
+   *Or select your physical device in Xcode and press `Cmd + R`.*
+3. If running for the first time with a free account, trust the certificate on the device:
+   *Settings > General > VPN & Device Management > Developer App > Trust*.
+
+#### Build release IPA for TestFlight / Distribution
+```bash
+flutter build ipa --release
+```
+Upload via Xcode Organizer (*Window > Organizer > Archives*).
+
+---
+
+### 4. Running integration & widget E2E tests on device
+
+To run end-to-end integration tests directly on an attached mobile device:
+
+```bash
+# Test Home Widget interaction & sync
+flutter test integration_test/home_widget_e2e_test.dart -d <device-id>
+
+# Test full user journey
+flutter test integration_test/app_e2e_test.dart -d <device-id>
+```
+
 ## Structure
 
     lib/
