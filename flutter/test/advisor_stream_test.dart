@@ -49,7 +49,7 @@ void main() {
 
   test('an error event maps to the same reasons as plain status codes', () async {
     for (final e in {422: 'rejected', 500: 'server'}.entries) {
-      final c = MockClient.streaming((_, __) async => _sse('event: error\ndata: {"status":${e.key}}\n\n'));
+      final c = MockClient.streaming((_, _) async => _sse('event: error\ndata: {"status":${e.key}}\n\n'));
       await expectLater(_ask(_gateway(c)), throwsA(isA<AdvisorUnavailable>().having((x) => x.reason, 'reason', e.value)));
     }
   });
@@ -57,7 +57,7 @@ void main() {
   test('status codes before the stream starts', () async {
     final unauthorized = <String>[];
     for (final e in {401: 'signIn', 403: 'noConsent', 429: 'capReached', 400: 'rejected'}.entries) {
-      final c = MockClient.streaming((_, __) async => _sse('', status: e.key));
+      final c = MockClient.streaming((_, _) async => _sse('', status: e.key));
       await expectLater(
           _ask(_gateway(c, unauthorized: unauthorized)),
           throwsA(isA<AdvisorUnavailable>().having((x) => x.reason, 'reason', e.value)));
@@ -66,12 +66,12 @@ void main() {
   });
 
   test('a stream that ends without an answer is offline, never a half answer', () async {
-    final c = MockClient.streaming((_, __) async => _sse('event: stage\ndata: {"stage":"writing"}\n\n'));
+    final c = MockClient.streaming((_, _) async => _sse('event: stage\ndata: {"stage":"writing"}\n\n'));
     await expectLater(_ask(_gateway(c)), throwsA(isA<AdvisorUnavailable>().having((x) => x.reason, 'reason', 'offline')));
   });
 
   test('an answer the app guard refuses is not shown', () async {
-    final c = MockClient.streaming((_, __) async => _sse(
+    final c = MockClient.streaming((_, _) async => _sse(
         'event: answer\ndata: {"answer":"See https://example.com","citations":[{"title":"Guide"}]}\n\n'));
     await expectLater(_ask(_gateway(c)), throwsA(isA<AdvisorUnavailable>().having((x) => x.reason, 'reason', 'badAnswer')));
   });
@@ -93,7 +93,7 @@ void main() {
 
   test('no session means nothing is sent', () async {
     var sent = false;
-    final c = MockClient.streaming((_, __) async {
+    final c = MockClient.streaming((_, _) async {
       sent = true;
       return _sse(_answer);
     });

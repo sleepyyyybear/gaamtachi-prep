@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gaamtachi/advisor/internal/corpus"
 )
 
 const article = `<html><head><title>Sốt xuất huyết &amp; chăm sóc</title><script>var x=1;</script></head><body>
@@ -90,15 +92,22 @@ func TestExportWritesRawFilesThatIngestIgnores(t *testing.T) {
 		t.Fatalf("n=%d failed=%v err=%v", n, failed, err)
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*"))
-	if len(files) != 1 || !strings.HasSuffix(files[0], ".md") {
+	if len(files) != 1 || !strings.HasSuffix(files[0], ".raw") {
 		t.Fatalf("files: %v", files)
 	}
 	b, _ := os.ReadFile(files[0])
 	s := string(b)
-	for _, want := range []string{"SOURCE: " + srv.URL, "RETRIEVED: ", "do not load this file", "ba giai đoạn"} {
+	for _, want := range []string{"source: " + srv.URL, "retrieved_at: ", "Do not ingest directly", "ba giai đoạn"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q", want)
 		}
+	}
+	docs, err := corpus.ParseFS(os.DirFS(dir), ".")
+	if err != nil {
+		t.Fatalf("ParseFS failed: %v", err)
+	}
+	if len(docs) != 0 {
+		t.Fatalf("corpus loader must ignore .raw files, but parsed %d docs", len(docs))
 	}
 }
 

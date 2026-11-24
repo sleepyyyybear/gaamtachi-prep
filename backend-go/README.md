@@ -88,7 +88,9 @@ Make shortcuts: `make pubmed`, then `make ingest-pubmed`.
 - **Labelled as research.** Titles start with `PubMed:` and the version is `PMID n, year`. The model sees only the title as the passage label and the app shows title and version as the citation, so a study is never presented as a guideline. The `source` header says "research abstract, not a guideline; needs clinical review".
 - **Polite client.** Identifies itself (tool + email), paces requests (350 ms, 110 ms with a key), retries 429/5xx up to three times, caps responses at 25 MB, accepts only numeric PMIDs, and never puts the API key in an error message.
 
-**Settings** (read by this command only): `NCBI_EMAIL` (required), `NCBI_API_KEY`, `PUBMED_QUERIES_FILE`, `PUBMED_MAX_PER_QUERY` (1–200, default 20), `PUBMED_MIN_YEAR`, `PUBMED_BASE_URL`.
+**Settings** (read by this command only): `NCBI_EMAIL` (required), `NCBI_API_KEY`, `PUBMED_QUERIES_FILE`, `PUBMED_MAX_PER_QUERY` (1–200, default 20), `PUBMED_MIN_YEAR`, `PUBMED_BASE_URL`, `PUBMED_CACHE` (default `on`), `PUBMED_CACHE_DIR` (default `./corpus-pubmed-cache`), `PUBMED_SEARCH_CACHE_TTL` (default `24h`), `PUBMED_ARTICLE_CACHE_TTL` (default `168h`), `PUBMED_CACHE_ONLY` (default `false`).
+
+- **Disk cache.** Searches and fetched articles are saved under `corpus-pubmed-cache/` so repeated exports do not flood NCBI and runs survive NCBI outages. Search results are fresh for 24h, articles for 168h (stale entries are refreshed when possible, falling back to cached text if NCBI is unavailable). Cached operational data is never ingested into the Advisor and never committed.
 
 **Open points for the team**
 1. **System prompt.** It says "use only the passages" and does not say what to do when a study and a guideline disagree. Adding "if a guideline passage and a `PubMed:` passage disagree, follow the guideline" is a clinical-safety change, so it is not made here; it needs review (OPEN-6). Until then, keep guideline files in the corpus and treat PubMed as support.
@@ -121,6 +123,13 @@ It is polite on purpose: it obeys `robots.txt`; it tells site owners who you are
 **If a site blocks the crawler, do not work around it.** The crawler does not hide its identity, rotate addresses or solve CAPTCHAs, and it should not be changed to. A block means the owner does not want automated access. Email the hospital's communications or IT office, say who you are (a non-profit PrEP-adherence app) and what you want to use, and ask for permission or for the content in a form they can share (a sitemap, an RSS feed, a data export, or the right to quote with credit). Until then, read the pages by hand and write your own notes.
 
 The `.raw` files are **raw material, not seed content**: the pages belong to their publishers, and `ingest` and the seed loader never read `.raw`. Read each one, write a short note in your own words into `internal/seed/content/` (with the link and date in `source`), add a line to `internal/seed/SOURCES.md`, and have a clinician review it. This was written and tested against a local test server only; the sandbox could not reach the real sites, so check the output of a first small run.
+
+## Book and source candidates
+
+`docs/BOOK_CANDIDATES.md` tracks proposed Tier A/B sources, licences, permission state and
+evidence. `corpus-books/SOURCES.md` records only cleared, converted and clinically reviewed books.
+Raw books and generated book text are ignored by git and by `ingest`; only manifests and the ledger
+are committed.
 
 ## Privacy rules kept in code
 

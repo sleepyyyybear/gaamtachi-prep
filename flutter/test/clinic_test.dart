@@ -28,7 +28,7 @@ String listJson({
     jsonEncode({
       'version': version,
       'updatedAt': updatedAt,
-      if (hotline != null) 'hotline': hotline,
+      'hotline': ?hotline,
       'clinics': clinics ?? [clinic('a'), clinic('b')],
     });
 

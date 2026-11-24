@@ -44,11 +44,13 @@ ehthumbs.db
 *~
 
 # Project-specific / Crawl and scratch data
-corpus-crawl/
-corpus-markdown/
-corpus-md/
-corpus-md-v2/
-corpus-pubmed/
+corpus-crawl/**
+corpus-markdown/**
+corpus-md/**
+corpus-md-v2/**
+corpus-pubmed/**
+corpus-books/**
+corpus-pubmed-cache/**
 *.tar.gz
 all-targets.txt
 discovered-*.txt

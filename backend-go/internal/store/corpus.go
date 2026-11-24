@@ -30,10 +30,10 @@ func (c *Catalog) Save(ctx context.Context, d corpus.Doc, pieces []corpus.Piece)
 	}
 	defer tx.Rollback() //nolint:errcheck
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO corpus_documents (id, title, version, language, source, checksum, updated_at)
-		 VALUES (?,?,?,?,?,?,?)
-		 ON DUPLICATE KEY UPDATE source = VALUES(source), checksum = VALUES(checksum), updated_at = VALUES(updated_at)`,
-		d.ID, d.Title, d.Version, d.Language, d.Source, d.Checksum, c.s.utc()); err != nil {
+		`INSERT INTO corpus_documents (id, title, version, language, source, checksum, updated_at, doc_type, license)
+		 VALUES (?,?,?,?,?,?,?,?,?)
+		 ON DUPLICATE KEY UPDATE source = VALUES(source), checksum = VALUES(checksum), updated_at = VALUES(updated_at), doc_type = VALUES(doc_type), license = VALUES(license)`,
+		d.ID, d.Title, d.Version, d.Language, d.Source, d.Checksum, c.s.utc(), d.DocType, d.License); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM corpus_chunks WHERE document_id = ?`, d.ID); err != nil {

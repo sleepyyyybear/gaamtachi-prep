@@ -6,7 +6,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../services/embedding_model.dart';
+import '../services/rag_knowledge_service.dart';
 import '../services/semantic_safety_net.dart';
+import '../services/zvec_rag_knowledge_service.dart';
 import 'device_profile.dart';
 import 'llama_embedding_model.dart';
 import 'llm_engine_factory.dart';
@@ -76,6 +78,8 @@ class ModelReport {
   String? safetyKind;
   bool llmOn = false;
   String? llmBackend;
+  bool ragOn = false;
+  String? ragRuntime;
 }
 
 class LoadedModels {
@@ -83,10 +87,12 @@ class LoadedModels {
     required this.semantic,
     required this.report,
     this.llm,
+    this.rag,
   });
   final SemanticSafetyNet semantic;
   final ModelReport report;
   final LocalLlmEngine? llm;
+  final RagKnowledgeService? rag;
 }
 
 typedef RunnerFactory = Future<ModelRunner> Function(File file, ModelSpec spec);
@@ -210,6 +216,7 @@ Future<LoadedModels> loadModels({
   final report = ModelReport();
   SemanticSafetyNet semantic = const NoSemanticSafetyNet();
   LocalLlmEngine? llmEngine;
+  RagKnowledgeService? ragService;
   try {
     final d = dir ?? await modelDirectory();
     final mf = File(p.join(d.path, kManifestFile));
@@ -300,10 +307,32 @@ Future<LoadedModels> loadModels({
         }
       }
     }
+    final rb = ModelSpec.tryParse(m['rag']);
+    if (rb != null) {
+      final dbFile = await verify(rb.files['collection'] ?? rb.files['db'] ?? '');
+      if (dbFile != null) {
+        try {
+          EmbeddingModel? embedModel;
+          if (semantic is CosineSafetyNet) {
+            embedModel = semantic.model;
+          }
+          if (embedModel != null) {
+            ragService = await ZvecRagKnowledgeService.open(
+              collectionPath: dbFile.path,
+              embeddingModel: embedModel,
+            );
+            report.ragOn = true;
+            report.ragRuntime = 'zvec';
+          }
+        } catch (e) {
+          report.notes.add('rag (zvec) failed to load: ${e.runtimeType}');
+        }
+      }
+    }
   } catch (e) {
     report.notes.add('models: ${e.runtimeType}');
   }
-  return LoadedModels(semantic: semantic, report: report, llm: llmEngine);
+  return LoadedModels(semantic: semantic, report: report, llm: llmEngine, rag: ragService);
 }
 
 /// For tests and logs: JSON of a report.
@@ -312,5 +341,7 @@ String reportJson(ModelReport r) => jsonEncode({
       'safety': r.safetyKind,
       'llm': r.llmOn,
       'backend': r.llmBackend,
+      'rag': r.ragOn,
+      'rag_runtime': r.ragRuntime,
       'notes': r.notes,
     });

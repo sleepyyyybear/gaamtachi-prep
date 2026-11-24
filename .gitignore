@@ -5,4 +5,11 @@ backend-go/corpus-crawl.tar.gz
 backend-go/corpus-markdown.tar.gz
 backend-go/.venv/**
 backend-go/corpus-clean/**
+backend-go/corpus-books/raw/**
+backend-go/corpus-books/en/**
+backend-go/corpus-books/vi/**
+backend-go/corpus-pubmed-cache/**
 flutter/node_modules/**
+data-pipeline/data/raw/**
+data-pipeline/data/*.sqlite
+*.sqlite

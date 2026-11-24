@@ -16,6 +16,7 @@
         "flutter_timezone",
         "google_fonts",
         "google_sign_in",
+        "home_widget",
         "http",
         "llamadart",
         "llamadart_llama_cpp_flutter",
@@ -30,9 +31,11 @@
         "timezone",
         "unorm_dart",
         "url_launcher",
-        "workmanager"
+        "workmanager",
+        "zvec"
       ],
       "devDependencies": [
+        "crypto",
         "flutter_launcher_icons",
         "flutter_lints",
         "flutter_native_splash",
@@ -107,6 +110,19 @@
       ]
     },
     {
+      "name": "crypto",
+      "version": "3.0.8",
+      "dependencies": []
+    },
+    {
+      "name": "zvec",
+      "version": "0.8.0",
+      "dependencies": [
+        "ffi",
+        "flutter"
+      ]
+    },
+    {
       "name": "llamadart_llama_cpp_flutter",
       "version": "0.20.1",
       "dependencies": [
@@ -148,6 +164,15 @@
         "intl",
         "material_color_utilities",
         "vector_math"
+      ]
+    },
+    {
+      "name": "home_widget",
+      "version": "0.6.0",
+      "dependencies": [
+        "flutter",
+        "path_provider",
+        "path_provider_foundation"
       ]
     },
     {
@@ -591,11 +616,6 @@
       "dependencies": []
     },
     {
-      "name": "crypto",
-      "version": "3.0.8",
-      "dependencies": []
-    },
-    {
       "name": "archive",
       "version": "4.7.1",
       "dependencies": [
@@ -627,6 +647,16 @@
         "flutter",
         "flutter_localizations",
         "intl"
+      ]
+    },
+    {
+      "name": "path_provider_foundation",
+      "version": "2.6.0",
+      "dependencies": [
+        "ffi",
+        "flutter",
+        "objective_c",
+        "path_provider_platform_interface"
       ]
     },
     {
@@ -907,16 +937,6 @@
         "path",
         "path_provider_platform_interface",
         "xdg_directories"
-      ]
-    },
-    {
-      "name": "path_provider_foundation",
-      "version": "2.6.0",
-      "dependencies": [
-        "ffi",
-        "flutter",
-        "objective_c",
-        "path_provider_platform_interface"
       ]
     },
     {
@@ -1206,6 +1226,19 @@
       ]
     },
     {
+      "name": "objective_c",
+      "version": "9.6.4",
+      "dependencies": [
+        "code_assets",
+        "collection",
+        "ffi",
+        "hooks",
+        "logging",
+        "meta",
+        "pub_semver"
+      ]
+    },
+    {
       "name": "xdg_directories",
       "version": "1.1.0",
       "dependencies": [
@@ -1221,19 +1254,6 @@
         "ffi",
         "meta",
         "xml"
-      ]
-    },
-    {
-      "name": "objective_c",
-      "version": "9.6.4",
-      "dependencies": [
-        "code_assets",
-        "collection",
-        "ffi",
-        "hooks",
-        "logging",
-        "meta",
-        "pub_semver"
       ]
     },
     {

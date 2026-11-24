@@ -6,7 +6,6 @@ import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/domain/history.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/store/app_store.dart';
-import 'package:gaamtachi/store/store_scope.dart';
 import 'package:gaamtachi/ui/kit.dart';
 
 final t0 = DateTime(2026, 10, 23, 20, 5);

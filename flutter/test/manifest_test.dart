@@ -149,7 +149,11 @@ void main() {
     }
 
     final alwaysHelpBuilders = <String, SafetyNetBuilder>{
-      'always-help': (c) async => _ScriptedNet({'x': 'crisis'}),
+      'always-help': (c) async {
+        final f = await c.file('model');
+        if (f == null) return null;
+        return _ScriptedNet({'x': 'crisis'});
+      },
     };
 
     test('no manifest: both off, nothing thrown', () async {

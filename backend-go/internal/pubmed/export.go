@@ -87,9 +87,16 @@ func (o Options) Reject(a Article) string {
 }
 
 type Report struct {
-	Found    int            // distinct PMIDs the searches returned
-	Written  int            // review files written
-	Rejected map[string]int // reason -> count
+	Found         int            // distinct PMIDs the searches returned
+	Written       int            // review files written
+	Rejected      map[string]int // reason -> count
+	SearchHits    int            // searches served from fresh cache
+	SearchMisses  int            // searches not in cache
+	StaleSearches int            // stale searches refreshed or reused
+	ArticleHits   int            // articles served from fresh/stale cache
+	ArticleMisses int            // articles not in cache
+	StaleArticles int            // stale articles reused or refreshed
+	NotFetched    int            // PMIDs with no data available
 }
 
 // Export searches, fetches, filters and writes one review file per kept article, plus
@@ -97,12 +104,31 @@ type Report struct {
 // Existing pmid-*.md files in dir are overwritten with the current NCBI text; files the
 // reviewer deleted come back on the next run, so keep a "do not use" list outside this folder
 // or run export into a fresh folder.
-func Export(ctx context.Context, c *Client, o Options, dir string) (Report, error) {
+func Export(ctx context.Context, c *Client, o Options, dir string) (rep Report, err error) {
 	o.defaults()
-	rep := Report{Rejected: map[string]int{}}
+	rep = Report{Rejected: map[string]int{}}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return rep, err
 	}
+
+	if c.Cache == nil {
+		settings := envSettings(os.Getenv)
+		cache, err := NewCache(settings.Dir, settings.SearchTTL, settings.ArticleTTL, settings.Enabled, settings.Only, func(f string, a ...any) { o.Logf(f, a...) })
+		if err != nil {
+			return rep, err
+		}
+		c.Cache = cache
+	}
+	defer func() {
+		rep.SearchHits = c.searchHits
+		rep.SearchMisses = c.searchMisses
+		rep.StaleSearches = c.staleSearches
+		rep.ArticleHits = c.articleHits
+		rep.ArticleMisses = c.articleMisses
+		rep.StaleArticles = c.staleArticles
+		rep.NotFetched = c.notFetched
+	}()
+
 	seen := map[string]bool{}
 	var ids []string
 	for _, q := range o.Queries {
@@ -124,7 +150,7 @@ func Export(ctx context.Context, c *Client, o Options, dir string) (Report, erro
 	kept := 0
 	for i := 0; i < len(ids); i += 100 {
 		end := min(i+100, len(ids))
-		arts, err := c.Fetch(ctx, ids[i:end])
+		arts, missing, err := c.Fetch(ctx, ids[i:end])
 		if err != nil {
 			return rep, err
 		}
@@ -145,6 +171,11 @@ func Export(ctx context.Context, c *Client, o Options, dir string) (Report, erro
 			}
 			kept++
 			rep.Written++
+		}
+		for _, id := range missing {
+			url := "https://pubmed.ncbi.nlm.nih.gov/" + id + "/"
+			rows = append(rows, []string{id, "", "", "", "", url, "left out: not fetched, not cached, PubMed unavailable"})
+			rep.Rejected["left out: not fetched, not cached, PubMed unavailable"]++
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i][0] < rows[j][0] })
@@ -185,7 +216,7 @@ func ToMarkdown(a Article) string {
 	}
 	src += " · research abstract, not a guideline; needs clinical review"
 	var b strings.Builder
-	fmt.Fprintf(&b, "---\ntitle: %s\nversion: %s\nlanguage: en\nsource: %s\n---\n%s\n", title, version, src, a.AbstractText())
+	fmt.Fprintf(&b, "---\ntitle: %s\nversion: %s\nlanguage: en\nsource: %s\ndoc_type: research\n---\n%s\n", title, version, src, a.AbstractText())
 	return b.String()
 }
 

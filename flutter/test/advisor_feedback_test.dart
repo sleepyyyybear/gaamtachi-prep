@@ -2,10 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
-import 'package:gaamtachi/l10n/tr.dart';
 import 'package:gaamtachi/services/advisor_gateway.dart';
 import 'package:gaamtachi/store/app_store.dart';
-import 'package:gaamtachi/store/store_scope.dart';
 import 'package:gaamtachi/ui/kit.dart';
 
 class Gate implements AdvisorGateway {

@@ -26,7 +26,9 @@ import '../domain/setup_validation.dart';
 import '../models/local_llm_engine.dart';
 import '../services/advisor_gateway.dart';
 import '../services/advisor_redactor.dart';
+import '../services/edge_advisor_gateway.dart';
 import '../services/pet_answerer.dart';
+import '../services/rag_knowledge_service.dart';
 import '../services/phone_dialer.dart';
 import '../services/privacy_screen.dart';
 import '../services/speech_recognizer.dart';
@@ -36,6 +38,7 @@ import '../services/auth/identity.dart';
 import '../services/background_backup.dart';
 import '../services/pin_guard.dart';
 import '../services/reminder_scheduler.dart';
+import '../services/home_widget_service.dart';
 import '../content/help_topics.dart';
 import '../content/learning_cards.dart';
 import '../services/rule_safety_router.dart';
@@ -83,6 +86,8 @@ class AppStore extends ChangeNotifier {
     this.safety = const RuleSafetyRouter(),
     this.lastUploadTimeout = const Duration(seconds: 8),
     this.semantic = const NoSemanticSafetyNet(),
+    this.llm,
+    this.rag,
     PetAnswerer? pet,
     this.advisor = const StubAdvisorGateway(),
     this.advisorMonthlyLimit = 30,
@@ -144,10 +149,14 @@ class AppStore extends ChangeNotifier {
   /// Optional on-device generative LLM engine (e.g. Qwen 3.5 0.8B).
   LocalLlmEngine? llm;
 
+  /// Optional precomputed RAG knowledge service (SQLite or Zvec).
+  RagKnowledgeService? rag;
+
   /// The models load after the app has started; the checks switch on when they are ready.
-  void useModels({SemanticSafetyNet? semantic, LocalLlmEngine? llm}) {
+  void useModels({SemanticSafetyNet? semantic, LocalLlmEngine? llm, RagKnowledgeService? rag}) {
     if (semantic != null) this.semantic = semantic;
     if (llm != null) this.llm = llm;
+    if (rag != null) this.rag = rag;
   }
   final PetAnswerer pet;
   final AdvisorGateway advisor;
@@ -404,11 +413,62 @@ class AppStore extends ChangeNotifier {
     if (!r.ok) return r.problem;
     setSetting('petSpecies', species.id);
     setSetting('petName', r.name);
+    unawaited(refreshWidget());
     return null;
   }
 
   /// Switch the animal and keep the name.
-  void setPetSpecies(PetSpecies species) => setSetting('petSpecies', species.id);
+  void setPetSpecies(PetSpecies species) {
+    setSetting('petSpecies', species.id);
+    unawaited(refreshWidget());
+  }
+
+  // ---- home-screen widget ------------------------------------------------------------------
+
+  /// Whether the home-screen widget is enabled. Off by default.
+  bool get widgetEnabled => p.settings['widget'] == true;
+
+  /// The pet mood for the widget: 'happy' when on track, 'waiting' when late/missed/paused.
+  String get widgetMood {
+    switch (homeState) {
+      case HomeState.doseDue:
+      case HomeState.injection:
+      case HomeState.eventReady:
+      case HomeState.firstDay:
+        return 'happy';
+      case HomeState.waiting:
+      case HomeState.dayMissed:
+      case HomeState.away:
+      case HomeState.paused:
+        return 'waiting';
+    }
+  }
+
+  /// Enable or disable the home-screen widget.
+  Future<void> setWidgetEnabled(bool on) async {
+    setSetting('widget', on);
+    if (on) {
+      await _refreshWidget();
+    } else {
+      await HomeWidgetService.disableWidget();
+    }
+  }
+
+  /// Refresh the widget with the current species, locale, and mood.
+  Future<void> refreshWidget() async {
+    if (!widgetEnabled) return;
+    await _refreshWidget();
+  }
+
+  Future<void> _refreshWidget() async {
+    final speciesStr = petSpecies == PetSpecies.cat ? 'cat' : 'dog';
+    final localeStr = lang == AppLang.vi ? 'vi' : 'en';
+    await HomeWidgetService.updateWidget(
+      species: speciesStr,
+      locale: localeStr,
+      mood: widgetMood,
+    );
+  }
 
   // ---- how firm Gaâmtachi is --------------------------------------------------------------
 
@@ -743,7 +803,7 @@ class AppStore extends ChangeNotifier {
   String get pausedSince => p.pausedSince == null ? '[DATE]' : _fmtDate(p.pausedSince!);
   bool get hasPendingGift => p.pendingGifts.isNotEmpty;
   bool get advisorConsented => p.consent['advisor'] ?? false;
-  bool get advisorUsable => online && advisorConsented;
+  bool get advisorUsable => (online || (llm != null && llm!.isLoaded)) && advisorConsented;
 
   // ---- actions (each one appends events) -------------------------------------
 
@@ -752,12 +812,14 @@ class AppStore extends ChangeNotifier {
     final due = currentDue;
     final outcome = engine.classify(due, now);
     _emit(EventType.doseTaken, payload: {'due': due.toIso8601String()});
+    unawaited(refreshWidget());
     return outcome == DoseOutcome.onTime ? R.taken : R.takenLate;
   }
 
   void skipDose([String reason = 'unspecified']) {
     _emit(EventType.doseSkipped,
         payload: {'due': currentDue.toIso8601String(), 'reason': reason});
+    unawaited(refreshWidget());
   }
 
   /// Voice input: the transcript goes into the text box. Nothing auto-sends.
@@ -1390,7 +1452,10 @@ class AppStore extends ChangeNotifier {
   AppLang get lang => p.settings['language'] == 'vi' ? AppLang.vi : AppLang.en;
 
   /// Saved as a setting, so it comes back on a new phone with the backup.
-  void setLanguage(AppLang l) => setSetting('language', l.name);
+  void setLanguage(AppLang l) {
+    setSetting('language', l.name);
+    unawaited(refreshWidget());
+  }
 
   /// First start only: follow the phone's language if nothing was chosen yet.
   void useDeviceLanguage(String languageCode) {
@@ -1648,10 +1713,56 @@ class AppStore extends ChangeNotifier {
       petChat.add(const ChatMessage('pet',
           'That sounds heavy. I\'m here, and you don\'t have to rush. If you want to talk to someone, tap Help any time.'));
     }
-    final a = pet.answer(t);
-    petChat.add(ChatMessage('pet', a.text));
-    notifyListeners();
+    if (llm != null && llm!.isLoaded) {
+      petPendingAnswer = _askPetEdge(t);
+    } else {
+      final a = pet.answer(t);
+      petChat.add(ChatMessage('pet', a.text));
+      notifyListeners();
+    }
     return kStay;
+  }
+
+  /// Pending async generation for on-device edge AI pet chat.
+  Future<void>? petPendingAnswer;
+
+  /// On-device Edge AI cascade for Gaâmtachi companion chat.
+  Future<void> _askPetEdge(String text) async {
+    petChat.add(const ChatMessage('pet', 'Thinking…'));
+    notifyListeners();
+    final slot = petChat.length - 1;
+    String reply;
+    try {
+      final q = const AdvisorRedactor().redact(text, known: _knownNames);
+      final summary = {
+        'streak': p.streak,
+        'regimen': p.regimen?.name,
+        'language': L10n.lang.name,
+      };
+      final gateway = EdgeAdvisorGateway(
+        llm: llm!,
+        rag: rag,
+        redactor: const AdvisorRedactor(),
+      );
+      final r = await gateway.askStaged(
+        question: q.text,
+        summary: summary,
+        onStage: (stage) {
+          final label = _advisorStages[stage];
+          if (label == null) return;
+          petChat[slot] = ChatMessage('pet', label);
+          notifyListeners();
+        },
+      );
+      reply = r.citation.isNotEmpty ? '${r.text} · ${r.citation}' : r.text;
+    } on AdvisorUnavailable catch (e) {
+      reply = _advisorMessage(e.reason);
+    } catch (_) {
+      final a = pet.answer(text);
+      reply = a.text;
+    }
+    petChat[slot] = ChatMessage('pet', reply);
+    notifyListeners();
   }
 
   /// The second net, run after Gaâmtachi has already answered. A hit adds one careful line and
@@ -1786,7 +1897,7 @@ class AppStore extends ChangeNotifier {
       return R.help;
     }
     if (!advisorUsable) {
-      aiChat.add(ChatMessage('ai', online ? 'Please agree first.' : 'Needs internet.'));
+      aiChat.add(ChatMessage('ai', !advisorConsented ? 'Please agree first.' : 'Needs internet.'));
       notifyListeners();
       return kStay;
     }
@@ -1822,7 +1933,7 @@ class AppStore extends ChangeNotifier {
                 aiChat[slot] = ChatMessage('ai', label);
                 notifyListeners();
               })
-          : await advisor.ask(question: q.text, summary: summary);
+          : await gateway.ask(question: q.text, summary: summary);
       sent = true;
       reply = tr('AI: {text} · Source: {source}', {'text': r.text, 'source': r.citation});
       answered = true;

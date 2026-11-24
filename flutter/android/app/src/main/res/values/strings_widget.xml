@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string-array name="widget_phrases">
+    <item>Your pet says hi</item>
+    <item>Feed your pet</item>
+    <item>Check in with your pet</item>
+  </string-array>
+</resources>

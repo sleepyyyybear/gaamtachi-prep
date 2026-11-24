@@ -29,13 +29,15 @@ import (
 
 type Doc struct {
 	ID, Title, Version, Language, Source, Checksum string
+	DocType                                        string
+	License                                        string
 	Body                                           string
 }
 
 // Chunk is one stored passage with its vector. ID must be a UUID.
 type Chunk struct {
-	ID, DocumentID, Title, Version, Language, Text string
-	Dense                                          []float32
+	ID, DocumentID, Title, Version, Language, DocType, Text string
+	Dense                                                   []float32
 }
 
 type Piece struct {
@@ -75,10 +77,22 @@ func Parse(content string) (Doc, error) {
 			d.Language = v
 		case "source":
 			d.Source = v
+		case "doc_type":
+			d.DocType = v
+		case "license":
+			d.License = v
 		}
 	}
 	if !closed {
 		return d, errors.New("header is not closed with ---")
+	}
+	if d.DocType == "" {
+		d.DocType = "guideline"
+	}
+	switch d.DocType {
+	case "guideline", "book", "education", "research":
+	default:
+		return d, fmt.Errorf("invalid doc_type %q: must be guideline, book, education, or research", d.DocType)
 	}
 	var body strings.Builder
 	for sc.Scan() {
@@ -270,7 +284,7 @@ func (l *Loader) RunDocs(ctx context.Context, docs []Named) (int, error) {
 			for j, p := range pieces[i:end] {
 				chunks = append(chunks, Chunk{
 					ID: p.ID, DocumentID: doc.ID, Title: doc.Title, Version: doc.Version,
-					Language: doc.Language, Text: p.Text, Dense: vecs[j],
+					Language: doc.Language, DocType: doc.DocType, Text: p.Text, Dense: vecs[j],
 				})
 			}
 		}

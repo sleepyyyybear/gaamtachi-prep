@@ -10,7 +10,6 @@ import 'package:gaamtachi/services/privacy_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:gaamtachi/store/app_store.dart';
-import 'package:gaamtachi/store/store_scope.dart';
 import 'package:gaamtachi/ui/kit.dart';
 
 import 'support/backup_support.dart';

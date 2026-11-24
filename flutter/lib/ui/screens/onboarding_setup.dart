@@ -1,7 +1,6 @@
 // Generated screens (layout + interactions). Interactions call the store, which appends events.
 import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
-import '../../l10n/l10n.dart';
 import '../kit.dart';
 
 /// Welcome

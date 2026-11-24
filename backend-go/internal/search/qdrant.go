@@ -55,27 +55,33 @@ func (i *Index) Ensure(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if ok {
-		return nil
+	if !ok {
+		err = i.c.CreateCollection(ctx, &qdrant.CreateCollection{
+			CollectionName: i.collection,
+			VectorsConfig: qdrant.NewVectorsConfigMap(map[string]*qdrant.VectorParams{
+				denseName: {Size: i.dim, Distance: qdrant.Distance_Cosine},
+			}),
+			SparseVectorsConfig: qdrant.NewSparseVectorsConfig(map[string]*qdrant.SparseVectorParams{
+				sparseName: {Modifier: qdrant.Modifier_Idf.Enum()},
+			}),
+		})
+		if err != nil {
+			return err
+		}
 	}
-	err = i.c.CreateCollection(ctx, &qdrant.CreateCollection{
-		CollectionName: i.collection,
-		VectorsConfig: qdrant.NewVectorsConfigMap(map[string]*qdrant.VectorParams{
-			denseName: {Size: i.dim, Distance: qdrant.Distance_Cosine},
-		}),
-		SparseVectorsConfig: qdrant.NewSparseVectorsConfig(map[string]*qdrant.SparseVectorParams{
-			sparseName: {Modifier: qdrant.Modifier_Idf.Enum()},
-		}),
-	})
+	info, err := i.c.GetCollectionInfo(ctx, i.collection)
 	if err != nil {
 		return err
 	}
-	for _, field := range []string{"language", "document_id"} {
-		ft := qdrant.FieldType_FieldTypeKeyword
-		if _, err := i.c.CreateFieldIndex(ctx, &qdrant.CreateFieldIndexCollection{
-			CollectionName: i.collection, FieldName: field, FieldType: &ft,
-		}); err != nil {
-			return err
+	schema := info.GetPayloadSchema()
+	for _, field := range []string{"language", "document_id", "doc_type"} {
+		if _, exists := schema[field]; !exists {
+			ft := qdrant.FieldType_FieldTypeKeyword
+			if _, err := i.c.CreateFieldIndex(ctx, &qdrant.CreateFieldIndexCollection{
+				CollectionName: i.collection, FieldName: field, FieldType: &ft,
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -100,7 +106,7 @@ func (i *Index) Upsert(ctx context.Context, chunks []corpus.Chunk) error {
 			}),
 			Payload: qdrant.NewValueMap(map[string]any{
 				"document_id": c.DocumentID, "title": c.Title, "version": c.Version,
-				"language": c.Language, "text": c.Text,
+				"language": c.Language, "text": c.Text, "doc_type": c.DocType,
 			}),
 		})
 	}
@@ -124,10 +130,33 @@ func u64(n int) *uint64    { v := uint64(n); return &v }
 func str(s string) *string { return &s }
 
 // Search implements advisor.Searcher: dense and sparse prefetches fused with RRF.
-func (i *Index) Search(ctx context.Context, dense []float32, sp sparse.Vector, language string, k int) ([]advisor.Passage, error) {
-	var filter *qdrant.Filter
+func (i *Index) Search(ctx context.Context, dense []float32, sp sparse.Vector, language string, docTypes []string, k int) ([]advisor.Passage, error) {
+	var must []*qdrant.Condition
 	if language != "" {
-		filter = &qdrant.Filter{Must: []*qdrant.Condition{qdrant.NewMatch("language", language)}}
+		must = append(must, qdrant.NewMatch("language", language))
+	}
+	if len(docTypes) > 0 {
+		hasGuideline := false
+		for _, dt := range docTypes {
+			if dt == "guideline" {
+				hasGuideline = true
+				break
+			}
+		}
+		if hasGuideline {
+			must = append(must, qdrant.NewFilterAsCondition(&qdrant.Filter{
+				Should: []*qdrant.Condition{
+					qdrant.NewMatchKeywords("doc_type", docTypes...),
+					qdrant.NewIsEmpty("doc_type"),
+				},
+			}))
+		} else {
+			must = append(must, qdrant.NewMatchKeywords("doc_type", docTypes...))
+		}
+	}
+	var filter *qdrant.Filter
+	if len(must) > 0 {
+		filter = &qdrant.Filter{Must: must}
 	}
 	prefetch := []*qdrant.PrefetchQuery{{
 		Query: qdrant.NewQueryDense(dense), Using: str(denseName), Limit: u64(k), Filter: filter,
@@ -150,11 +179,16 @@ func (i *Index) Search(ctx context.Context, dense []float32, sp sparse.Vector, l
 	}
 	out := make([]advisor.Passage, 0, len(res))
 	for _, p := range res {
+		dt := p.Payload["doc_type"].GetStringValue()
+		if dt == "" {
+			dt = "guideline"
+		}
 		out = append(out, advisor.Passage{
 			ID:       p.GetId().GetUuid(),
 			Title:    p.Payload["title"].GetStringValue(),
 			Version:  p.Payload["version"].GetStringValue(),
 			Language: p.Payload["language"].GetStringValue(),
+			DocType:  dt,
 			Text:     p.Payload["text"].GetStringValue(),
 			Score:    float64(p.GetScore()),
 		})

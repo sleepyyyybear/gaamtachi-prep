@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="100dp"
+  android:height="100dp"
+  android:viewportWidth="100"
+  android:viewportHeight="100">
+  <!-- Dog body -->
+  <path android:fillColor="#8D6E63"
+    android:pathData="M30,55 C30,35 40,25 50,25 C60,25 70,35 70,55 C70,75 60,85 50,85 C40,85 30,75 30,55Z" />
+  <!-- Dog ears -->
+  <path android:fillColor="#6D4C41"
+    android:pathData="M28,35 C22,25 18,35 25,45Z" />
+  <path android:fillColor="#6D4C41"
+    android:pathData="M72,35 C78,25 82,35 75,45Z" />
+  <!-- Worried eyebrows -->
+  <path android:strokeColor="#3E2723" android:strokeWidth="2" android:fillColor="#3E2723"
+    android:pathData="M39,44 L47,46" />
+  <path android:strokeColor="#3E2723" android:strokeWidth="2" android:fillColor="#3E2723"
+    android:pathData="M53,46 L61,44" />
+  <!-- Waiting eyes (open, worried) -->
+  <path android:fillColor="#3E2723"
+    android:pathData="M41,48 C41,46 45,46 45,48 C45,50 41,50 41,48Z" />
+  <path android:fillColor="#3E2723"
+    android:pathData="M55,48 C55,46 59,46 59,48 C59,50 55,50 55,48Z" />
+  <!-- Small mouth (neutral) -->
+  <path android:strokeColor="#3E2723" android:strokeWidth="1.5" android:fillColor="#3E2723"
+    android:pathData="M45,56 Q50,58 55,56" />
+  <!-- Nose -->
+  <path android:fillColor="#3E2723"
+    android:pathData="M47,52 C47,50 53,50 53,52 C53,54 47,54 47,52Z" />
+</vector>

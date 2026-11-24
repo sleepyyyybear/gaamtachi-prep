@@ -28,7 +28,11 @@ func UserPrompt(in GenInput) string {
 	}
 	b.WriteString("\n\nPassages:\n")
 	for i, p := range in.Passages {
-		fmt.Fprintf(&b, "<passage n=\"%d\" source=%q>\n%s\n</passage>\n", i+1, angle.Replace(p.Title), p.Text)
+		dt := p.DocType
+		if dt == "" {
+			dt = "guideline"
+		}
+		fmt.Fprintf(&b, "<passage n=\"%d\" type=%q source=%q>\n%s\n</passage>\n", i+1, dt, angle.Replace(p.Title), p.Text)
 	}
 	fmt.Fprintf(&b, "\n<question>\n%s\n</question>\n", angle.Replace(in.Question))
 	if in.Strict {

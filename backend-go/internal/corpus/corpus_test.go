@@ -25,12 +25,22 @@ func TestParse(t *testing.T) {
 	if err != nil || d.Title != "Hướng dẫn PrEP" || d.Version != "2024" || d.Language != "vi" || d.ID == "" || d.Checksum == "" {
 		t.Fatalf("%+v %v", d, err)
 	}
+	if d.DocType != "guideline" {
+		t.Errorf("default DocType: got %q want %q", d.DocType, "guideline")
+	}
+	for _, dt := range []string{"guideline", "book", "education", "research"} {
+		doc, err := Parse("---\ntitle: T\nlanguage: en\ndoc_type: " + dt + "\nlicense: MIT\n---\nBody text here.")
+		if err != nil || doc.DocType != dt || doc.License != "MIT" {
+			t.Errorf("doc_type %s failed: %+v %v", dt, doc, err)
+		}
+	}
 	for name, bad := range map[string]string{
-		"no header":  "chỉ có chữ",
-		"unclosed":   "---\ntitle: a\n",
-		"no lang":    "---\ntitle: a\n---\nbody",
-		"bad lang":   "---\ntitle: a\nlanguage: fr\n---\nbody",
-		"empty body": "---\ntitle: a\nlanguage: en\n---\n",
+		"no header":    "chỉ có chữ",
+		"unclosed":     "---\ntitle: a\n",
+		"no lang":      "---\ntitle: a\n---\nbody",
+		"bad lang":     "---\ntitle: a\nlanguage: fr\n---\nbody",
+		"empty body":   "---\ntitle: a\nlanguage: en\n---\n",
+		"bad doc_type": "---\ntitle: a\nlanguage: en\ndoc_type: blog\n---\nbody",
 	} {
 		if _, err := Parse(bad); err == nil {
 			t.Errorf("%s should fail", name)
@@ -128,7 +138,7 @@ func TestLoaderSkipsUnchangedAndReplacesChanged(t *testing.T) {
 	if len(idx.deleted) != 2 {
 		t.Fatalf("old passages must be deleted before each load, got %v", idx.deleted)
 	}
-	if idx.chunks[0].Language != "vi" || idx.chunks[0].Title != "Hướng dẫn PrEP" {
+	if idx.chunks[0].Language != "vi" || idx.chunks[0].Title != "Hướng dẫn PrEP" || idx.chunks[0].DocType != "guideline" {
 		t.Fatalf("chunk metadata %+v", idx.chunks[0])
 	}
 }

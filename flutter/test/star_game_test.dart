@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
-import 'package:gaamtachi/l10n/tr.dart';
 import 'package:gaamtachi/ui/star_game.dart';
 
 void main() {

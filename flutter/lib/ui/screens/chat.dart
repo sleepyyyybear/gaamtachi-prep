@@ -136,19 +136,22 @@ class AdvisorOfflineScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = StoreScope.of(context);
+    final hasEdgeLlm = s.llm != null && s.llm!.isLoaded;
     return WScaffold(
       title: 'Chat: AI Advisor (offline)',
       nav: 1,
       help: true,
       bottom: [
-        WInputBar('Needs internet', mic: true, enabled: false, channel: 'ai'),
+        WInputBar(hasEdgeLlm ? 'Ask the on-device Advisor…' : 'Needs internet', mic: true, enabled: hasEdgeLlm, channel: 'ai'),
       ],
       children: [
         WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 1, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
         WTabs(['Gaâmtachi', 'AI Advisor'], index: 1, routes: [R.ask, R.advisorChat]),
-        WNote('Needs internet', tone: 'warn'),
+        WNote(hasEdgeLlm ? 'On-device AI Active · Offline' : 'Needs internet', tone: hasEdgeLlm ? 'info' : 'warn'),
         WChatLive('ai'),
-        WCard(children: [WP('While you\'re offline:'), WBtn('Ask Gaâmtachi', to: R.ask), WBtn('Find my clinic', to: R.clinicList)]),
+        if (!hasEdgeLlm)
+          WCard(children: [WP('While you\'re offline:'), WBtn('Ask Gaâmtachi', to: R.ask), WBtn('Find my clinic', to: R.clinicList)]),
         WProto('Prototype: back online', to: R.advisorChat, act: (c) { StoreScope.of(c).toggleOnline(true); return null; }),
       ],
     );

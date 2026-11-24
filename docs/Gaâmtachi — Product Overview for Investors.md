@@ -1,0 +1,189 @@
+# Gaâmtachi — Product Overview for Investors
+
+Oct 18, 2026 · @Kien Le
+
+## Executive summary
+
+Gaâmtachi is a free, non-profit mobile app that helps people in Vietnam take their HIV prevention medication (PrEP) on time, by turning adherence into the care of a virtual pet. It launches on iOS and Android, in Vietnamese and English.
+
+The pet is happy when doses are taken and waits patiently when they are not. It never punishes, never leaves, and never takes away anything the user has earned. Behind the pet sits a separate clinical engine, set by clinician-approved rules, that decides what counts as "on time". The game can never change a medical ruling.
+
+Three things set the product apart:
+
+- **Shame-free adherence.** Honest logging is never worse than silently missing a dose, and growth is never undone by a bad week.
+- **Discretion by design.** To a partner, relative or coworker glancing at the phone, it looks like an ordinary pet game.
+- **Safe, warm AI.** AI makes the pet kinder and easier to talk to, but every AI feature has a non-AI fallback, and safety-critical moments always use fixed, clinician-reviewed text.
+
+Everything described here ships in the first release, with each AI feature behind its own quality gate. A feature that misses its gate ships switched off, and the app stays safe without it.
+
+## The problem
+
+PrEP only protects people who take it consistently, and in Vietnam the pills are often outside any system that supports the user day to day. Three forces make adherence hard.
+
+- **Funding is fragile.** PrEP is not covered by national health insurance, and about 90% of its funding has come from donors ([PrEPWatch rollout report, June 2025](https://www.prepwatch.org/wp-content/uploads/2025/06/GettingRolloutRight_Vietnam_June2025.pdf)). Generic TDF/FTC has been approved since 2019 ([PrEPWatch](https://www.prepwatch.org/countries/vietnam/)), but the app cannot assume a clinic supplies the pills.
+- **Stigma shapes behavior.** Our design assumes users need to keep their medication private from partners, relatives, roommates and coworkers. An app or reminder that says "PrEP" or "HIV" on the screen is a disclosure risk.
+- **Shame backfires.** Punishing a missed dose pushes people toward quitting or logging inaccurately, the opposite of what prevention needs. We design against that.
+
+Our opportunity is a private, kind, locally relevant tool that fits real life, including event-driven dosing and injectables as they enter the Vietnamese market.
+
+## The product
+
+Users care for a virtual pet that reflects how they are doing with their medication. Logging a dose is one tap, and the pet's mood responds. The pet is the only face of the app, so the product reads as a gentle pet game rather than a medical tool.
+
+**Three regimens, one app.** Each follows a clinician-signed configuration, never hard-coded rules.
+
+| Regimen | Who it serves | How the app helps |
+| --- | --- | --- |
+| Daily oral | Anyone prescribed daily PrEP | One dose per 24-hour slot, with reminders and on-time tracking |
+| Event-driven 2-1-1 | Men who have sex with men only | Guided "missions" for each planned exposure. Any gap routes to advice, never to improvisation |
+| Injectable | Clinic-administered | Calendar of due dates, reminders and an overdue advisory |
+
+Lenacapavir stays behind a feature flag until it is approved in Vietnam.
+
+**Beyond the dose.** The app forecasts pill supply and reminds users about a week before they run out. It prompts HIV tests roughly every three months, and lets users log clinic visits. Each of these earns a small reward, which encourages the full care routine and not only the pill.
+
+**Flexible for real life.** Users can switch regimens at any time without a clinician gate, because blocking would push people to quit or log inaccurately. The streak pauses rather than resets, and any overdue dose is still judged under the old regimen, so a switch can never erase a miss.
+
+**Accounts and continuity.** Signing in is optional and uses Google or Apple, with no password, real name or phone number to create. We never see the person's name or email. Progress is backed up automatically into the person's own Google Drive or iCloud, so signing in on a new phone and typing the backup key restores everything.
+
+## Why it works: rewarding care, never punishing mistakes
+
+The game layer is built so a hard week cannot become a guilt spiral. It reads the dose record and rewards taking doses, but it can never alter a clinical result.
+
+- **Honesty is never the worst choice.** Logging a skipped dose, with a reason, costs no more than silently missing it, and earns a small reward.
+- **A sad pet costs nothing already earned.** Coins never go negative. At four or more hours late, the pet simply waits with a small bag, and one log cheers it up. It never leaves.
+- **Growth never resets.** A second track counts total days cared for. The pet grows through stages on this count, with milestones such as "100 days together". A broken streak affects only the streak.
+- **Forgiving streaks.** Users get about two freezes a month, plus more at milestones. Mildly late doses keep the streak with fewer coins.
+- **Messages match clinical reality.** A daily dose a few hours late still counts, and the pet says so.
+- **Nothing health-related can be bought.** There are no purchases, no limited-time offers and no real-world prizes. Coins buy outfits, rooms, toys and voices only. This keeps logs honest, because there is nothing to gain by faking them.
+
+Users also choose how firm the pet is: gentle, standard or strict. 2-1-1 users earn rewards for completing missions correctly, capped monthly, so the app never pays for more exposure events.
+
+The design is deliberate: separate pet mood thresholds from clinical windows, so the pet's feelings never overstate the medical stakes.
+
+## Privacy and discretion by design
+
+The central promise is that nobody who glances at the phone or picks it up can learn the user is on PrEP. The threat we design against is casual disclosure to a partner, relative, roommate or coworker, not forensic analysis.
+
+| Surface | What we do |
+| --- | --- |
+| App name, icon, store listing | Neutral pet-game name from day one, with no PrEP or HIV wording anywhere |
+| Notifications | Neutral, user-editable wording such as "Time to feed your pet". Local only, so no server push carries text |
+| Widget and app switcher | Widget off by default and never shows adherence mood. Screens blur when the app is backgrounded |
+| Reopening the app | Auto-camouflage on backgrounding or brief idle, leaving a normal pet-care game |
+| Access | A separate app PIN, plus an optional duress PIN that opens pet-only mode |
+| System traces | Nothing written to Apple Health or the calendar, and the app stays out of system search |
+| Network | Neutral domain names. Server IP addresses are not logged |
+
+**Camouflage is the product, not an add-on.** Because the app is genuinely a pet game, hiding the health layer leaves something that looks and behaves normally.
+
+**Backup without exposure.** Backups are encrypted on the phone with a random backup key that never leaves it, and are stored in the person's own Google Drive or iCloud, so we cannot read them and do not host them. The trade-off is plain and disclosed up front: if both the key and the phone are lost, nobody can restore the backup.
+
+**Privacy trade-offs are the user's choice.** Hidden reminders are easier to miss, so users choose their own visibility level, with the trade-off explained, and the pet nudges them toward a reminder style that works.
+
+**Consent is explicit.** Nothing is pre-ticked. A consent ledger records what each user agreed to, revoking consent deletes everything derived from it, and users can read an audit log. Account deletion removes backups, Advisor memory and consent records, except what the law requires us to keep.
+
+## Trust and safety
+
+Gaâmtachi comforts people and points them to real help. It is not a symptom checker and does not play doctor.
+
+**Clinical oversight.** Every timing rule lives in a versioned configuration that a clinician signs off on, with its source, date and reviewer recorded. Before launch, a clinician reviews the configuration, the FAQ, the red-flag cards, the 2-1-1 eligibility gating and the wording of sympathy prompts. We record what was reviewed, which version and when, and we do not use a reviewer's name as an endorsement without their agreement.
+
+**A safety net that works offline.** The app watches for moments that need real help: possible exposure (PEP works best within 72 hours), warning symptoms, crisis or self-harm, allergic reaction, and coercion or abuse.
+
+- Detection leans toward catching too much rather than too little. We target 95% or higher recall, with about one false prompt per 20 normal messages (both proposed targets, to be confirmed on our test set).
+- A permanent "Something happened / I need help" button needs no language understanding at all.
+- When a flag is raised, the pet asks gently, then shows a fixed, clinician-reviewed card with one clear next step and a button to call a hotline or open a clinic list.
+- A model never writes a response about self-harm. That always gets the fixed card.
+
+**Mood check-ins without a questionnaire feel.** Users tap one of five faces, with optional free text. After five low-mood days out of seven (a starting value we will tune), the pet gently suggests talking to someone and shows support resources, without labeling the user. Only the mood label and themes are saved, and the words typed or spoken are discarded.
+
+**Honest about its limits.** The app never says "I checked and you're fine". The pet describes itself as a little pet who may not understand everything, and the help button stays visible.
+
+## AI strategy: private by default, cloud only by consent
+
+AI makes the pet warmer and the app easier to use, but it never carries the safety of the product. Models propose, and rules and the user decide. Every record the app creates from natural language goes through a confirmation card first.
+
+**On-device first.** A cascade handles each message with the first layer able to answer it, from deterministic rules through small on-device models, and only then, with explicit consent, the cloud. Small open-source models run on the phone for intent and mood detection, pet voice and question matching. This keeps private messages off our servers and keeps running costs low.
+
+**The pet answers from vetted facts.** Every health fact the pet states comes from clinician-reviewed text. The model supplies only the comfort and framing, and a verifier checks that numbers, drug names, time spans and negations match the source. If anything fails, the pet shows the written passage instead. When it does not know, the pet says so and points to real help.
+
+**A pet that remembers, carefully.** The pet recalls small labels, never raw words: nicknames, favorites, upcoming clinic visits and how the user wants to be addressed. It brings up only positive, neutral or resolved things unprompted, and never names sensitive topics unless the user raises them. Users see everything the pet remembers, behind the app PIN, and can delete any of it.
+
+**Works on any phone.** Full mode runs all models. Saver mode uses written phrases and retrieval. Minimal mode keeps reminders and logging only. The app steps down automatically when a phone runs hot or low on power, so older and low-cost handsets are not left out.
+
+**Optional cloud Advisor.** For questions the local layers cannot answer, users can opt in to an AI Advisor. It is always labeled as AI, grounded in cited guideline content, and never diagnoses, prescribes or suggests changing a regimen.
+
+- All traffic goes through a gateway we control, which checks consent, strips identifiers, keeps vendor keys off the phone and logs events but never message text. Asking needs a sign-in, used only to count a monthly cap. While the person waits the pet shows progress stages, and the answer appears only after it passes a safety check.
+- The Advisor sees structured summaries (for example, "took 6 of 7 doses, 9 days of supply left"), not the dose log or journal.
+- Users can read, edit and delete what the Advisor remembers. Memory is encrypted and deleted when consent is withdrawn.
+- We are choosing between Claude and GPT by running the same Vietnamese PrEP question set through each.
+
+## Model, costs and sustainability
+
+Gaâmtachi is a non-profit and free to use. It has no purchases and no marketing email, and its rewards carry no real-world value. Funding therefore comes from donors and mission-aligned investors, which fits a field where about 90% of PrEP funding has come from donors.
+
+**Our cost structure is deliberately light.**
+
+- **On-device AI keeps cloud spend low.** Most interactions run on the phone, so we do not pay per message for the typical user.
+- **Backup is tiny.** Only the event log is backed up, and it lives in the person's own cloud, so it costs us no server storage.
+- **The cloud Advisor is the main running cost.** We control it with a monthly cap per user, rate limits, a cache for common questions and a fallback to a cheaper model. The default cap is 30 questions per person per month; the other limits are still to be tuned.
+- **No clinicians on payroll in v1.** Until funds or volunteers allow human clinicians, the Advisor is the only advice channel, and it is never called a clinic. A "flag for human review" button, shared only with consent, lets volunteers or clinicians plug in later.
+
+**Why this is a credible foundation for funders.** Because every AI feature has a non-AI fallback and a kill switch, the product's safety and cost do not depend on any single vendor or model. We can switch or combine AI vendors through our gateway without shipping an app update.
+
+**Impact measurement.** Because backups are end-to-end encrypted, we cannot read user adherence data, and that is a feature. Impact measurement will therefore need an explicit opt-in, aggregate-only approach, which is not yet designed. The metrics, targets and consent model are open items to agree with funders.
+
+## Roadmap and launch gates
+
+Everything described here ships in the first release, built in four layers and released only through five gates. A feature that is not ready ships switched off, and its non-AI fallback runs.
+
+&#91;embedded content: roadmap · 4 build layers, 5 release gates\]
+
+Layers are built left to right so each works before the next depends on it. Nothing reaches users until every gate passes.
+
+**What each gate protects**
+
+1. **Clinical review.** Configuration, FAQ, red-flag cards, 2-1-1 eligibility gating and prompt wording are reviewed, with scope, version and date recorded.
+2. **Legal review.** The Vietnamese privacy-law checklist is cleared and the data controller entity is named.
+3. **Reminder reliability.** Tested on real phones from the Android makers common in Vietnam, where background limits can kill reminders, and on iOS, which limits pending notifications.
+4. **Vietnamese evaluation.** Each AI feature meets its own pass bar on a test set of about 200 messages, including red-flag recall.
+5. **Backup and restore.** A full round trip onto a new phone, signing in and entering the key, including re-created reminders.
+
+**The heaviest early work** is packaging the AI models on two platforms, because the entity-detection model has no mobile build yet. We start it first.
+
+## Risks and how we manage them
+
+The largest risks are clinical accuracy, legal readiness and AI quality in Vietnamese. Each has a named control, and each launch gate exists to retire one of them.
+
+| Risk | Why it matters | How we manage it |
+| --- | --- | --- |
+| Clinical rules are wrong | Injectable schedules and 2-1-1 wording are drafted but not yet verified against current national guidelines | Rules live in versioned, clinician-signed configuration, with a launch gate for clinical review. Lenacapavir stays flagged off until approved |
+| Legal readiness | Vietnam's Personal Data Protection Law applies from 1 January 2026. Health data is sensitive, and the small-business grace period does not apply to us. The data controller entity for a non-profit is not yet set | A Vietnamese privacy lawyer reviews a prepared checklist before launch, as a gate. Consent, deletion and audit logs are already designed in |
+| Advisor counted as medical advice | Individual guidance may fall under telemedicine rules | Advisor limited to education and adherence support, labeled as AI, and the line confirmed by counsel |
+| AI weaker in Vietnamese than expected | The small models' Vietnamese quality is unproven, and the entity-detection model has no mobile build yet | Written phrases and retrieval as baseline. A Vietnamese evaluation set of about 200 messages gates each AI feature. A feature that fails ships off |
+| Missed red flag | A user in need does not get help | Recall-first thresholds, language-free help button, fixed clinician-reviewed cards, and detection that works offline |
+| Reminders fail on some phones | Aggressive background limits on common Android makers can kill reminders | A dedicated reliability gate on real phones in the Vietnamese market and on iOS |
+| Lost backup | Losing both the backup key and the phone cannot be recovered by anyone | Stated plainly when the key is created, with a prompt to write it down. An optional recovery phrase can be added later without redesign |
+| Discretion trades off against adherence | Hidden reminders are easier to miss | Users choose their own visibility level, and the pet nudges toward a style that works |
+| Advisor running cost | The main variable cost for a non-profit | Per-user cap, rate limits, caching and a cheaper-model fallback |
+
+## Open decisions and what we need
+
+Four items gate the launch, and they are where partners and funders can help most.
+
+| Gating item | Owner | Why it matters |
+| --- | --- | --- |
+| Hotline and clinic list for help cards | Product owner | Local, verified referral paths for every safety card |
+| Clinical review of rules, FAQ, cards and wording | Clinician partner | Required before any user sees the app |
+| Legal review and data controller entity | Product owner with Vietnamese counsel | Required under the 2026 personal data law |
+| Vietnamese evaluation set (about 200 messages) | Team and native speakers | Decides which AI features ship on or off |
+
+**Further decisions in progress:** whether pet answers use pinned facts (recommended) or full paraphrase, default pet intensity, a timezone rule for travelers, Advisor cost caps, the Advisor vendor (Claude or GPT), whether the duress PIN ships in v1, and the pet-memory settings.
+
+**Where we would value support:**
+
+- Introductions to Vietnamese clinicians and community organizations who can review content and supply local referral lists.
+- Funding for the Advisor's running costs and for human clinician access, which is a planned later addition.
+- Legal and regulatory guidance on data protection and on how AI-based advice is classified.
+- Native-speaker annotators for the Vietnamese evaluation set.

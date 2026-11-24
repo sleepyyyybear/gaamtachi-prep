@@ -9,7 +9,6 @@ import '../data/backup/backup_provider.dart';
 import '../l10n/l10n.dart';
 import '../services/auth/identity.dart';
 import '../store/app_store.dart';
-import '../store/store_scope.dart';
 import 'kit.dart';
 
 String _providerLabel(BuildContext c, BackupProviderKind k) =>

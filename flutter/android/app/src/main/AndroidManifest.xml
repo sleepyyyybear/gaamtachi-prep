@@ -36,6 +36,16 @@
             android:name="flutterEmbedding"
             android:value="2" />
     
+        <!-- Home-screen widget -->
+        <receiver android:name=".GaamtachiWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/gaamtachi_widget_info" />
+        </receiver>
+
         <!-- Reminders (flutter_local_notifications) -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">

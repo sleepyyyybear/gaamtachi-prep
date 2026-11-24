@@ -38,6 +38,7 @@ type Passage struct {
 	Title    string
 	Version  string
 	Language string
+	DocType  string
 	Text     string
 	Score    float64
 }
@@ -74,7 +75,8 @@ type Embedder interface {
 
 type Searcher interface {
 	// Search runs dense + sparse retrieval fused with RRF. language "" means every language.
-	Search(ctx context.Context, dense []float32, sp sparse.Vector, language string, k int) ([]Passage, error)
+	// docTypes filters by doc_type.
+	Search(ctx context.Context, dense []float32, sp sparse.Vector, language string, docTypes []string, k int) ([]Passage, error)
 }
 
 type Reranker interface {
@@ -161,14 +163,39 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 		return AskOutput{}, ErrUnavailable
 	}
 	sp := sparse.Query(rw.Keywords + " " + rw.Standalone)
-	cands, err := p.Search.Search(ctx, dense, sp, in.Language, p.RetrieveK)
-	if err == nil && len(cands) < minCand {
-		cands, err = p.Search.Search(ctx, dense, sp, "", p.RetrieveK)
+
+	guidelineTypes := []string{"guideline"}
+	backgroundTypes := []string{"book", "education", "research"}
+
+	guidelines, gerr := p.Search.Search(ctx, dense, sp, in.Language, guidelineTypes, p.RetrieveK)
+	if gerr == nil && len(guidelines) < minCand {
+		allLangG, fbErr := p.Search.Search(ctx, dense, sp, "", guidelineTypes, p.RetrieveK)
+		if fbErr == nil {
+			guidelines = mergePassages(guidelines, allLangG)
+		} else {
+			gerr = fbErr
+		}
 	}
-	if err != nil {
-		log.Error("search failed", "err_kind", kindOf(err))
+	if gerr != nil {
+		log.Error("guideline search failed", "err_kind", kindOf(gerr))
 		return AskOutput{}, ErrUnavailable
 	}
+
+	var background []Passage
+	bg, bgErr := p.Search.Search(ctx, dense, sp, in.Language, backgroundTypes, p.RetrieveK)
+	if bgErr == nil {
+		if len(bg) < minCand {
+			allLangBg, fbErr := p.Search.Search(ctx, dense, sp, "", backgroundTypes, p.RetrieveK)
+			if fbErr == nil {
+				bg = mergePassages(bg, allLangBg)
+			}
+		}
+		background = bg
+	} else {
+		log.Warn("background search failed, continuing with guidelines", "err_kind", kindOf(bgErr))
+	}
+
+	cands := mergePassages(guidelines, background)
 	stage("retrieve", t)
 	if len(cands) == 0 {
 		log.Info("ask", "outcome", "no_evidence", "candidates", 0, "ms", time.Since(started).Milliseconds())
@@ -264,6 +291,24 @@ func usedPassages(top []Passage, used []int) []Passage {
 		if n >= 1 && n <= len(top) && !seen[n] {
 			seen[n] = true
 			out = append(out, top[n-1])
+		}
+	}
+	return out
+}
+
+func mergePassages(a, b []Passage) []Passage {
+	seen := make(map[string]bool, len(a)+len(b))
+	out := make([]Passage, 0, len(a)+len(b))
+	for _, p := range a {
+		if !seen[p.ID] {
+			seen[p.ID] = true
+			out = append(out, p)
+		}
+	}
+	for _, p := range b {
+		if !seen[p.ID] {
+			seen[p.ID] = true
+			out = append(out, p)
 		}
 	}
 	return out

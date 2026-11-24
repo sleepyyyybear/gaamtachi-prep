@@ -11,7 +11,7 @@
 //     answers 403 or 429 twice. It never tries to get around a block: no disguised browser
 //     identity, no proxies, no CAPTCHA solving. If a site refuses, ask its owner for permission
 //     or for the content, as the README explains.
-//   - it writes ".md" files with clean markdown converted from the source HTML.
+//   - it writes ".raw" files with clean markdown converted from the source HTML.
 //
 // The pages belong to their publishers. The markdown is raw material for the team's own short
 // notes (internal/seed/content), not something to load into the Advisor as-is.
@@ -514,10 +514,10 @@ func fileName(u string) string {
 	if len(s) > 90 {
 		s = s[:90]
 	}
-	return s + ".md"
+	return s + ".raw"
 }
 
-// Export fetches every URL and writes <dir>/<host>-<path>.md as clean markdown. It returns how many files were
+// Export fetches every URL and writes <dir>/<host>-<path>.raw as clean markdown. It returns how many files were
 // written and a sorted list of "url: reason" for the pages it could not use.
 func (c *Crawler) Export(ctx context.Context, urls []string, dir string) (int, []string, error) {
 	if err := c.init(); err != nil {
@@ -542,8 +542,8 @@ func (c *Crawler) Export(ctx context.Context, urls []string, dir string) (int, [
 			}
 			continue
 		}
-		out := fmt.Sprintf("---\nsource: %s\ntitle: %s\nretrieved: %s\nnotice: Crawled markdown — raw material for review. The page belongs to its publisher.\n---\n\n%s\n",
-			pg.URL, pg.Title, pg.Retrieved.Format("2006-01-02"), pg.Text)
+		out := fmt.Sprintf("---\nsource: %s\ntitle: %s\nretrieved_at: %s\nnotice: Crawled raw text. Do not ingest directly. Review and move to corpus-crawl-approved/\n---\n\n%s\n",
+			pg.URL, pg.Title, pg.Retrieved.UTC().Format(time.RFC3339), pg.Text)
 		if err := os.WriteFile(filepath.Join(dir, fileName(u)), []byte(out), 0o644); err != nil {
 			return n, failed, err
 		}

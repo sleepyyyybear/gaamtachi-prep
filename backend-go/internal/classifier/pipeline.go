@@ -6,14 +6,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 // Pipeline manages the cascade: Structural Gating -> Classical NLP -> Dual-BERT (Gray Zone).
 type Pipeline struct {
-	Runner  *Runner
-	Scorer  *LexiconScorer
-	Logf    func(format string, args ...any)
+	Runner *Runner
+	Scorer *LexiconScorer
+	Logf   func(format string, args ...any)
 }
 
 func NewPipeline() (*Pipeline, error) {
@@ -49,10 +50,9 @@ func (p *Pipeline) RunCascade(ctx context.Context, inputDir, outputDir string, o
 		return nil, err
 	}
 
-	files, err := filepath.Glob(filepath.Join(inputDir, "*.md"))
-	if err != nil {
-		return nil, err
-	}
+	rawFiles, _ := filepath.Glob(filepath.Join(inputDir, "*.raw"))
+	mdFiles, _ := filepath.Glob(filepath.Join(inputDir, "*.md"))
+	files := append(rawFiles, mdFiles...)
 	summary.TotalEvaluated = len(files)
 
 	fmt.Fprintf(out, "=== STAGE 1 & 2: Structural Gating & Classical NLP Triage ===\n")
@@ -102,7 +102,8 @@ func (p *Pipeline) RunCascade(ctx context.Context, inputDir, outputDir string, o
 			summary.FastPassClassical++
 			cleanedBody := CleanBoilerplate(body)
 			cleanedDoc := fm + cleanedBody + "\n"
-			_ = os.WriteFile(filepath.Join(outputDir, base), []byte(cleanedDoc), 0o644)
+			outName := strings.TrimSuffix(base, filepath.Ext(base)) + ".md"
+			_ = os.WriteFile(filepath.Join(outputDir, outName), []byte(cleanedDoc), 0o644)
 			continue
 		}
 

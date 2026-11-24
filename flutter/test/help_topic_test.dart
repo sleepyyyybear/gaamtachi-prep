@@ -4,7 +4,6 @@ import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/content/help_topics.dart';
 import 'package:gaamtachi/services/phone_dialer.dart';
 import 'package:gaamtachi/store/app_store.dart';
-import 'package:gaamtachi/store/store_scope.dart';
 import 'package:gaamtachi/ui/kit.dart';
 
 import 'safety_test.dart' show helpCases;

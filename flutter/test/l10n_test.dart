@@ -6,7 +6,6 @@ import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/l10n/vi.dart';
 import 'package:gaamtachi/services/reminder_planner.dart';
 import 'package:gaamtachi/store/app_store.dart';
-import 'package:gaamtachi/store/store_scope.dart';
 import 'package:gaamtachi/ui/kit.dart';
 
 void main() {

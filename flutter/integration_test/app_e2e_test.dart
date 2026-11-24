@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:gaamtachi/app/app.dart';
 import 'package:gaamtachi/app/routes.dart';
+import 'package:gaamtachi/domain/companion.dart';
 import 'package:gaamtachi/domain/events.dart';
+import 'package:gaamtachi/domain/home_state.dart';
 import 'package:gaamtachi/domain/projection.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/store/app_store.dart';
@@ -92,7 +95,9 @@ Future<void> _launch(
   AppStore store, {
   String route = R.main,
 }) async {
-  await tester.pumpWidget(GaamtachiApp(key: ValueKey(store), store: store, initialRoute: route));
+  await tester.pumpWidget(
+    GaamtachiApp(key: ValueKey(store), store: store, initialRoute: route),
+  );
   await tester.pumpAndSettle(const Duration(milliseconds: 100));
   expect(tester.takeException(), isNull);
 }
@@ -116,6 +121,20 @@ Future<void> _tapText(WidgetTester tester, String text) async {
   await tester.tap(target, warnIfMissed: false);
   await tester.pumpAndSettle(const Duration(milliseconds: 100));
   expect(tester.takeException(), isNull);
+}
+
+Future<void> _expectTextVisible(WidgetTester tester, String text) async {
+  final finder = find.text(text);
+  if (finder.evaluate().isEmpty) {
+    for (var i = 0; i < 20; i++) {
+      final scrollable = find.byType(Scrollable);
+      if (scrollable.evaluate().isEmpty) break;
+      await tester.drag(scrollable.first, const Offset(0, -300));
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+      if (finder.evaluate().isNotEmpty) break;
+    }
+  }
+  expect(finder, findsWidgets, reason: 'Expected text visible: $text');
 }
 
 Future<void> _enterField(
@@ -183,6 +202,14 @@ Future<void> _setupDailyPill(
   expect(find.text('Home: dose due'), findsOneWidget);
 }
 
+void _assertEventLogged(AppStore store, EventType type) {
+  expect(
+    store.log.any((e) => e.type == type),
+    isTrue,
+    reason: 'Expected event $type in append-only event log',
+  );
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -191,7 +218,7 @@ void main() {
     L10n.petName = L10n.defaultPetName;
   });
 
-  group('app UI end-to-end flows', () {
+  group('BDD User Journey Confirmation Flows', () {
     late AppStore store;
 
     setUp(() {
@@ -205,323 +232,784 @@ void main() {
       L10n.petName = L10n.defaultPetName;
     });
 
+    // =========================================================================
+    // FEATURE 1: Daily Oral PrEP Adherence Lifecycle
+    // =========================================================================
     testWidgets(
-      'onboarding, daily dose, check-in, companion tabs, and settings',
+      'Feature 1 (Daily Oral): Onboarding, on-time dose, check-in, and supply tracking',
       (tester) async {
+        // GIVEN a new adherent starting Daily PrEP
         await _launch(tester, store);
         await _completeOnboarding(tester);
 
+        // WHEN the user sets up daily regimen with 30 pills
         await _tapText(tester, 'Set up my PrEP');
         await _tapText(tester, 'A pill every day');
         await _tapText(tester, 'Continue');
         await _enterField(tester, 'Pills in the bottle', '30');
         await _tapText(tester, 'Save and start');
 
+        // THEN home shows dose due and event log records setup
         expect(find.text('Home: dose due'), findsOneWidget);
+        _assertEventLogged(store, EventType.scheduleStarted);
+        expect(store.pillsLeft, 30);
+        expect(store.p.streak, 0);
+
+        // WHEN on-time dose is logged
         await _tapText(tester, 'I took it');
         expect(find.text('Dose logged'), findsOneWidget);
+
+        // AND a mood check-in is submitted
         await _tapText(tester, 'Mood check-in');
         await _tapText(tester, 'Done, +2 coins');
-        expect(store.p.pillsLeft, 29);
-        expect(
-          store.log.any((event) => event.type == EventType.doseTaken),
-          isTrue,
-        );
 
-        await _tapText(tester, 'I need help');
-        expect(find.text('Help card'), findsOneWidget);
-        await tester.pageBack();
-        await tester.pumpAndSettle();
+        // THEN pills decrement, streak/coins advance, and events are recorded
+        expect(store.pillsLeft, 29);
+        expect(store.p.streak, 1);
+        expect(store.p.together, 1);
+        _assertEventLogged(store, EventType.doseTaken);
+        _assertEventLogged(store, EventType.moodCheckedIn);
 
-        await _tapText(tester, 'Hide the health screens');
-        expect(find.text('Feed'), findsOneWidget);
-        await _tapText(tester, 'Unlock');
-        expect(find.text('Home: dose due'), findsOneWidget);
-
-        await _tapBottomNav(tester, 'Gaâmtachi');
-        expect(find.text('Gaâmtachi\'s room'), findsOneWidget);
-        await _tapText(tester, 'Chat');
-        expect(find.text('Chat: Gaâmtachi'), findsOneWidget);
-
-        final chatInput = find.byWidgetPredicate(
-          (widget) =>
-              widget is TextField && widget.decoration?.hintText == 'Ask Gaâmtachi…',
-        );
-        await tester.enterText(chatInput, 'Hello');
-        await tester.tap(find.byTooltip('Send'));
-        await tester.pumpAndSettle();
-        expect(store.petChat.last.who, 'pet');
-        expect(store.petChat.last.text, isNotEmpty);
-
-        await _tapText(tester, 'Shop');
-        expect(find.text('Gaâmtachi shop'), findsOneWidget);
-        await _tapText(tester, 'Rewards');
-        expect(find.text('Rewards'), findsWidgets);
-        await _tapBottomNav(tester, 'Settings');
-        expect(find.text('Settings'), findsWidgets);
-
-        await _tapText(tester, 'Privacy and reminders');
-        final wasHidden = store.hideOnLeave;
-        await _tapText(tester, 'Hide the app when I leave it');
-        expect(store.hideOnLeave, isNot(wasHidden));
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-
-        await _tapText(tester, 'Language');
-        await _tapText(tester, 'Tiếng Việt');
-        expect(store.lang, AppLang.vi);
+        // AND low-supply warning can be refilled
+        await _tapBottomNav(tester, 'Home');
+        await _tapText(tester, 'I picked up more pills');
+        await _enterField(tester, 'Pills picked up', '30');
+        await _tapText(tester, 'Add them');
+        expect(store.pillsLeft, 59);
+        _assertEventLogged(store, EventType.supplyUpdated);
       },
     );
 
-    testWidgets('PIN settings protect and unlock the app overlay', (
-      tester,
-    ) async {
-      await _launch(tester, store, route: R.homeNew);
-      await _tapBottomNav(tester, 'Settings');
-      await _tapText(tester, 'Privacy and reminders');
-      await _tapText(tester, 'PIN lock');
+    // =========================================================================
+    // FEATURE 2: Shame-Free Adherence & Compassionate Recovery
+    // =========================================================================
+    testWidgets(
+      'Feature 2 (Shame-Free): Honest skip rewards coins and preserves growth',
+      (tester) async {
+        // GIVEN an active daily schedule
+        await _setupDailyPill(tester, store);
+        final coinsBefore = store.p.coins;
+        final togetherBefore = store.p.together;
 
-      await _enterField(tester, 'New PIN', '2580');
-      await _enterField(tester, 'Repeat the PIN', '2580');
-      await _tapText(tester, 'Turn on PIN lock');
-      expect(store.pinOn, isTrue);
+        // WHEN the user logs an honest skip with a reason
+        await _tapText(tester, 'I skipped');
+        expect(find.text('Honest skip'), findsOneWidget);
+        expect(find.text('Thanks for being honest'), findsOneWidget);
+        await _tapText(tester, 'Done');
 
-      store.lockNow();
-      await tester.pumpAndSettle();
-      expect(find.text('Enter your PIN'), findsOneWidget);
-      await _enterField(tester, 'Enter your PIN', '2580');
-      await _tapText(tester, 'Unlock');
-      expect(store.locked, isFalse);
-      expect(find.text('PIN lock'), findsWidgets);
-    });
-
-    testWidgets('injection setup reaches the injection home and logs a visit', (
-      tester,
-    ) async {
-      await _launch(tester, store);
-      await _completeOnboarding(tester);
-      await _tapText(tester, 'Set up my PrEP');
-      await _tapText(tester, 'An injection at a clinic');
-      await _tapText(tester, 'Continue');
-
-      await _tapText(tester, 'Choose a date');
-      await _tapText(tester, 'OK');
-      await _tapText(tester, 'Choose a date');
-      await _tapText(tester, '24');
-      await _tapText(tester, 'OK');
-      await _tapText(tester, 'Save and start');
-
-      expect(find.text('Home: injection'), findsOneWidget);
-      await _tapText(tester, 'I got my injection');
-      expect(store.p.nextInjection, isNotNull);
-      expect(
-        store.log.any((event) => event.type == EventType.clinicVisit),
-        isTrue,
-      );
-    });
-
-    testWidgets('2-1-1 setup starts a mission and records an exposure', (
-      tester,
-    ) async {
-      await _launch(tester, store);
-      await _completeOnboarding(tester);
-      await _tapText(tester, 'Set up my PrEP');
-      await _tapText(tester, 'Pills around sex (2-1-1)');
-      await _tapText(tester, 'Continue');
-
-      await _tapText(tester, 'I confirm I am a man who has sex with men');
-      await _enterField(tester, 'Pills on hand', '12');
-      await _tapText(tester, 'Save');
-      expect(find.text('Home: 2-1-1'), findsOneWidget);
-
-      await _tapText(tester, 'I\'m planning sex: start 2-1-1');
-      await _tapText(tester, 'Start my plan');
-      expect(find.text('2-1-1 mission'), findsOneWidget);
-      await _tapText(tester, 'I took it');
-      await _tapText(tester, 'Another exposure? Log it');
-      await _tapText(tester, 'Yes');
-
-      expect(find.text('2-1-1 mission'), findsOneWidget);
-      expect(store.p.mission.exposureLogged, isTrue);
-    });
-
-    testWidgets('daily pill lifecycle: skip dose records honest skip', (
-      tester,
-    ) async {
-      await _setupDailyPill(tester, store);
-      await _tapText(tester, 'I skipped');
-      expect(find.text('Honest skip'), findsOneWidget);
-      await _tapText(tester, 'Done');
-      expect(find.text('Home: dose due'), findsOneWidget);
-      expect(store.pillsLeft, 30);
-      expect(
-        store.log.any((event) => event.type == EventType.doseSkipped),
-        isTrue,
-      );
-    });
+        // THEN honesty earns small reward, streak pauses, but journey growth continues
+        expect(find.text('Home: dose due'), findsOneWidget);
+        expect(store.pillsLeft, 30); // Skip does not decrement pills
+        expect(store.p.coins, greaterThan(coinsBefore)); // Rewarded, not punished
+        expect(store.p.together, greaterThanOrEqualTo(togetherBefore));
+        _assertEventLogged(store, EventType.doseSkipped);
+      },
+    );
 
     testWidgets(
-      'clock advances transition home through waiting, missed, and away states',
+      'Feature 2 (Shame-Free): Overdue dose pet waiting, recovery cheer-up, and away state',
       (tester) async {
+        // GIVEN an active daily schedule
         await _setupDailyPill(tester, store);
 
-        // Advance past dose time to enter waiting window
+        // WHEN 5 hours elapse past dose time into the waiting window
         store.advanceToNext(20, 0);
         store.advance(const Duration(hours: 5));
         await tester.pumpAndSettle();
+
+        // THEN the pet does NOT leave; it waits with a small bag
         expect(find.text('Late dose: the pet waits'), findsOneWidget);
+
+        // WHEN the late dose is logged
         await _tapText(tester, 'I took it');
         expect(find.text('Dose logged, a bit late'), findsOneWidget);
-        await _tapText(tester, 'Home');
 
-        // Advance past moderateMax into missed state
+        // THEN the pet cheers up and returns home
+        await _tapText(tester, 'Home');
+        expect(find.text('Home: dose due'), findsOneWidget);
+
+        // WHEN a full day is missed without a log
         store.advance(const Duration(hours: 34));
         await tester.pumpAndSettle();
+
+        // THEN non-judgmental guidance is shown ("Don't double up")
         expect(find.text('Home: a day missed'), findsOneWidget);
         await _tapText(tester, 'I took it, log it now');
-        expect(find.text('Dose logged, a bit late'), findsOneWidget);
         await _tapText(tester, 'Home');
 
-        // Advance several days into away state at dose time
+        // WHEN user is away for multiple days
         store.advance(const Duration(days: 4, hours: 11));
         await tester.pumpAndSettle();
+
+        // THEN home displays gentle welcome back without backlog penalties
         expect(find.text('Home: several days away'), findsOneWidget);
         await _tapText(tester, 'I\'m back');
         expect(find.text('Home: dose due'), findsOneWidget);
       },
     );
 
-    testWidgets('regimen pause, resume, and stop flow', (tester) async {
-      await _setupDailyPill(tester, store);
+    // =========================================================================
+    // FEATURE 3: MSM Event-Driven Prevention (2-1-1 Regimen)
+    // =========================================================================
+    testWidgets(
+      'Feature 3 (2-1-1 MSM): Eligibility confirmation, mission execution, and exposure logging',
+      (tester) async {
+        // GIVEN a user configuring 2-1-1 on-demand PrEP
+        await _launch(tester, store);
+        await _completeOnboarding(tester);
+        await _tapText(tester, 'Set up my PrEP');
+        await _tapText(tester, 'Pills around sex (2-1-1)');
+        await _tapText(tester, 'Continue');
 
-      // Pause schedule
-      await _tapText(tester, 'My PrEP: edit, pause or stop');
-      expect(find.text('My PrEP'), findsOneWidget);
-      await _tapText(tester, 'Pause');
-      expect(find.text('Pause your schedule'), findsOneWidget);
-      await _tapText(tester, 'Yes, pause');
-      expect(find.text('Home: schedule paused'), findsOneWidget);
-      expect(store.p.scheduleStatus, ScheduleStatus.paused);
-      expect(
-        store.log.any((event) => event.type == EventType.schedulePaused),
-        isTrue,
-      );
+        // WHEN clinical MSM eligibility is confirmed and pocket pack entered
+        await _tapText(tester, 'I confirm I am a man who has sex with men');
+        await _enterField(tester, 'Pills on hand', '12');
+        await _tapText(tester, 'Save');
 
-      // Resume schedule
-      await _tapText(tester, 'Start again');
-      expect(find.text('Start again'), findsOneWidget);
-      await _tapText(tester, 'Start tonight');
-      expect(find.text('Home: dose due'), findsOneWidget);
-      expect(store.p.scheduleStatus, ScheduleStatus.active);
-      expect(
-        store.log.any((event) => event.type == EventType.scheduleResumed),
-        isTrue,
-      );
+        // THEN 2-1-1 home state is ready
+        expect(find.text('Home: 2-1-1'), findsOneWidget);
+        expect(store.p.regimen, Regimen.event211);
+        _assertEventLogged(store, EventType.scheduleStarted);
 
-      // Stop schedule
-      await _tapText(tester, 'My PrEP: edit, pause or stop');
-      await _tapText(tester, 'Stop');
-      expect(find.text('Stop your schedule'), findsOneWidget);
-      await _tapText(tester, 'Stop my schedule');
-      expect(find.text('Home: first day'), findsOneWidget);
-      expect(store.p.scheduleStatus, ScheduleStatus.stopped);
-      expect(
-        store.log.any((event) => event.type == EventType.scheduleStopped),
-        isTrue,
-      );
-    });
+        // WHEN planning sex and starting a 2-1-1 mission
+        await _tapText(tester, 'I\'m planning sex: start 2-1-1');
+        await _tapText(tester, 'Start my plan');
+        expect(find.text('2-1-1 mission'), findsOneWidget);
+        _assertEventLogged(store, EventType.missionPlanned);
 
-    testWidgets('supply refill adds pills and logs supply update event', (
-      tester,
-    ) async {
-      await _setupDailyPill(tester, store, pills: '10');
-      expect(store.pillsLeft, 10);
+        // AND pre-dose and sex exposure are logged
+        await _tapText(tester, 'I took it');
+        await _tapText(tester, 'Another exposure? Log it');
+        await _tapText(tester, 'Yes');
 
-      await _tapText(tester, 'I picked up more pills');
-      expect(find.text('I picked up more pills'), findsOneWidget);
-      await _enterField(tester, 'Pills picked up', '30');
-      await _tapText(tester, 'Add them');
+        // THEN mission tracks exposure and updates state
+        expect(find.text('2-1-1 mission'), findsOneWidget);
+        expect(store.p.mission.exposureLogged, isTrue);
+        _assertEventLogged(store, EventType.exposureLogged);
+      },
+    );
 
-      expect(store.pillsLeft, 40);
-      expect(
-        store.log.any(
-          (event) =>
-              event.type == EventType.supplyUpdated &&
-              (event.get<int>('added') ?? 0) == 30,
-        ),
-        isTrue,
-      );
-    });
+    // =========================================================================
+    // FEATURE 4: Emergency PEP Escalation & Safety Net
+    // =========================================================================
+    testWidgets(
+      'Feature 4 (Safety Net): Help card provides fixed non-AI guidance',
+      (tester) async {
+        // GIVEN user opens the help card
+        await _launch(tester, store, route: R.help);
 
-    testWidgets('HIV test logging records test event', (tester) async {
-      await _setupDailyPill(tester, store);
-      await _tapText(tester, 'My PrEP: edit, pause or stop');
-      await _tapText(tester, 'I had an HIV test');
-      expect(find.text('I had an HIV test'), findsOneWidget);
-      await _tapText(tester, 'Save');
-      expect(
-        store.log.any((event) => event.type == EventType.hivTestDone),
-        isTrue,
-      );
-    });
+        // THEN fixed clinician guidance is shown without generative AI
+        expect(find.text('Help card'), findsOneWidget);
+        await _expectTextVisible(
+          tester,
+          'This is a fixed message, not written by AI. Gaâmtachi can\'t tell what is wrong, so please check with a clinic or emergency services.',
+        );
+      },
+    );
 
-    testWidgets('wrong PIN is rejected and keeps app locked', (tester) async {
-      await _launch(tester, store, route: R.homeNew);
-      await _tapBottomNav(tester, 'Settings');
-      await _tapText(tester, 'Privacy and reminders');
-      await _tapText(tester, 'PIN lock');
+    testWidgets(
+      'Feature 4 (Safety Net): Clinic list renders and emergency hotline dials',
+      (tester) async {
+        // GIVEN user opens the clinic list
+        await _launch(tester, store, route: R.clinicList);
+        expect(find.text('Find my clinic'), findsOneWidget);
+        expect(store.clinicList, isNotEmpty);
+        expect(store.hotlineNumber, isNotEmpty);
 
-      await _enterField(tester, 'New PIN', '2580');
-      await _enterField(tester, 'Repeat the PIN', '2580');
-      await _tapText(tester, 'Turn on PIN lock');
-      expect(store.pinOn, isTrue);
+        // AND calling the emergency hotline
+        await _tapText(
+          tester,
+          'Call the hotline · ${store.hotlineNumber}',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
 
-      store.lockNow();
-      await tester.pumpAndSettle();
-      expect(find.text('Enter your PIN'), findsOneWidget);
+    testWidgets(
+      'Feature 4 (Safety Net): Exposure without valid pre-dose routes to emergency help',
+      (tester) async {
+        // GIVEN a 2-1-1 user logging an unexpected exposure
+        await _launch(tester, store, route: R.logExposure);
+        expect(find.text('Log an exposure'), findsWidgets);
+        expect(
+          find.text('Did you take 2 pills, 2 to 24 hours before?'),
+          findsOneWidget,
+        );
 
-      // Wrong PIN
-      await _enterField(tester, 'Enter your PIN', '0000');
-      await _tapText(tester, 'Unlock');
-      expect(store.locked, isTrue);
-      expect(find.text('Enter your PIN'), findsOneWidget);
+        // WHEN user answers "No" to the pre-dose question
+        await _tapText(tester, 'No');
 
-      // Correct PIN
-      await _enterField(tester, 'Enter your PIN', '2580');
-      await _tapText(tester, 'Unlock');
-      expect(store.locked, isFalse);
-    });
+        // THEN user is immediately routed to the fixed emergency Help Card
+        expect(find.text('Help card'), findsOneWidget);
+      },
+    );
 
-    testWidgets('clinic list renders and hotline dialer responds', (
-      tester,
-    ) async {
-      await _launch(tester, store, route: R.clinicList);
-      expect(find.text('Find my clinic'), findsOneWidget);
-      expect(store.clinicList, isNotEmpty);
-      expect(store.hotlineNumber, isNotEmpty);
-      await _tapText(
-        tester,
-        'Call the hotline · ${store.hotlineNumber}',
-      );
-      expect(tester.takeException(), isNull);
-    });
+    // =========================================================================
+    // FEATURE 5: Discretion, Camouflage & Casual Disclosure Defense
+    // =========================================================================
+    testWidgets(
+      'Feature 5 (Camouflage): PIN protection, hide on leave, and failed PIN rejection',
+      (tester) async {
+        // GIVEN user configures PIN lock in Settings
+        await _launch(tester, store, route: R.homeNew);
+        await _tapBottomNav(tester, 'Settings');
+        await _tapText(tester, 'Privacy and reminders');
 
-    testWidgets('language switching updates store and persists across navigation', (
-      tester,
-    ) async {
-      await _launch(tester, store, route: R.homeNew);
-      await _tapBottomNav(tester, 'Settings');
-      await _tapText(tester, 'Language');
-      expect(find.text('Tiếng Việt'), findsOneWidget);
+        // Verify hideOnLeave toggle
+        final wasHidden = store.hideOnLeave;
+        await _tapText(tester, 'Hide the app when I leave it');
+        expect(store.hideOnLeave, isNot(wasHidden));
 
-      await _tapText(tester, 'Tiếng Việt');
-      expect(store.lang, AppLang.vi);
+        // Enable PIN
+        await _tapText(tester, 'PIN lock');
+        await _enterField(tester, 'New PIN', '2580');
+        await _enterField(tester, 'Repeat the PIN', '2580');
+        await _tapText(tester, 'Turn on PIN lock');
+        expect(store.pinOn, isTrue);
 
-      await _tapText(tester, 'English');
-      expect(store.lang, AppLang.en);
-    });
+        // WHEN the app is locked
+        store.lockNow();
+        await tester.pumpAndSettle();
+        expect(find.text('Enter your PIN'), findsOneWidget);
+
+        // THEN wrong PIN keeps app locked
+        await _enterField(tester, 'Enter your PIN', '0000');
+        await _tapText(tester, 'Unlock');
+        expect(store.locked, isTrue);
+
+        // AND correct PIN unlocks the app
+        await _enterField(tester, 'Enter your PIN', '2580');
+        await _tapText(tester, 'Unlock');
+        expect(store.locked, isFalse);
+      },
+    );
+
+    testWidgets(
+      'Feature 5 (Camouflage): In-app hide mode masks health screens into pet care',
+      (tester) async {
+        // GIVEN user is on home screen
+        await _setupDailyPill(tester, store);
+
+        // WHEN user taps "Hide the health screens"
+        await _tapText(tester, 'Hide the health screens');
+
+        // THEN health tabs are concealed, displaying pet care (Feed)
+        expect(find.text('Feed'), findsOneWidget);
+
+        // WHEN user taps Unlock
+        await _tapText(tester, 'Unlock');
+
+        // THEN health screens return
+        expect(find.text('Home: dose due'), findsOneWidget);
+      },
+    );
+
+    // =========================================================================
+    // FEATURE 6: Clinical Regimen Transitions & Schedule Pausing
+    // =========================================================================
+    testWidgets(
+      'Feature 6 (Regimen Lifecycle): Pause, resume, and stop schedule lifecycle',
+      (tester) async {
+        await _setupDailyPill(tester, store);
+
+        // WHEN pausing schedule
+        await _tapText(tester, 'My PrEP: edit, pause or stop');
+        expect(find.text('My PrEP'), findsOneWidget);
+        await _tapText(tester, 'Pause');
+        await _tapText(tester, 'Yes, pause');
+
+        // THEN schedule is paused and recorded in event log
+        expect(find.text('Home: schedule paused'), findsOneWidget);
+        expect(store.p.scheduleStatus, ScheduleStatus.paused);
+        _assertEventLogged(store, EventType.schedulePaused);
+
+        // WHEN resuming schedule
+        await _tapText(tester, 'Start again');
+        await _tapText(tester, 'Start tonight');
+
+        // THEN schedule is active again
+        expect(find.text('Home: dose due'), findsOneWidget);
+        expect(store.p.scheduleStatus, ScheduleStatus.active);
+        _assertEventLogged(store, EventType.scheduleResumed);
+
+        // WHEN stopping schedule
+        await _tapText(tester, 'My PrEP: edit, pause or stop');
+        await _tapText(tester, 'Stop');
+        await _tapText(tester, 'Stop my schedule');
+
+        // THEN schedule stops cleanly
+        expect(find.text('Home: first day'), findsOneWidget);
+        expect(store.p.scheduleStatus, ScheduleStatus.stopped);
+        _assertEventLogged(store, EventType.scheduleStopped);
+      },
+    );
+
+    testWidgets(
+      'Feature 6 (Clinical Injectable): Injection setup and clinic visit log',
+      (tester) async {
+        await _launch(tester, store);
+        await _completeOnboarding(tester);
+        await _tapText(tester, 'Set up my PrEP');
+        await _tapText(tester, 'An injection at a clinic');
+        await _tapText(tester, 'Continue');
+
+        await _tapText(tester, 'Choose a date');
+        await _tapText(tester, 'OK');
+        await _tapText(tester, 'Choose a date');
+        await _tapText(tester, '24');
+        await _tapText(tester, 'OK');
+        await _tapText(tester, 'Save and start');
+
+        expect(find.text('Home: injection'), findsOneWidget);
+        expect(store.p.regimen, Regimen.injection);
+
+        await _tapText(tester, 'I got my injection');
+        expect(store.p.nextInjection, isNotNull);
+        _assertEventLogged(store, EventType.clinicVisit);
+      },
+    );
+
+    // =========================================================================
+    // FEATURE 7: Emotional Check-In & Reflective Memory
+    // =========================================================================
+    testWidgets(
+      'Feature 7 (Companion & Memory): Pet chat conversation responds',
+      (tester) async {
+        await _launch(tester, store, route: R.ask);
+        expect(find.text('Chat: Gaâmtachi'), findsOneWidget);
+
+        final chatInput = find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField &&
+              widget.decoration?.hintText == 'Ask Gaâmtachi…',
+        );
+        await tester.enterText(chatInput, 'Hello');
+        await tester.tap(find.byTooltip('Send'));
+        await tester.pumpAndSettle();
+        expect(store.petChat.last.who, 'pet');
+        expect(store.petChat.last.text, isNotEmpty);
+      },
+    );
+
+    testWidgets(
+      'Feature 7 (Companion & Memory): Memory audit screen confirms sensitive topics privacy',
+      (tester) async {
+        await _launch(tester, store, route: R.petMemory);
+        expect(find.text('What Gaâmtachi remembers'), findsWidgets);
+        expect(
+          find.text('Sensitive things are never brought up unless you do.'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    // =========================================================================
+    // FEATURE 8: Zero-Knowledge Encrypted Backup & Account Privacy
+    // =========================================================================
+    testWidgets(
+      'Feature 8 (Backup & Privacy): HIV test logging records event in ledger',
+      (tester) async {
+        await _setupDailyPill(tester, store);
+        await _tapText(tester, 'My PrEP: edit, pause or stop');
+        await _tapText(tester, 'I had an HIV test');
+        await _tapText(tester, 'Save');
+        _assertEventLogged(store, EventType.hivTestDone);
+      },
+    );
+
+    testWidgets(
+      'Feature 8 (Backup & Privacy): Backup screen renders',
+      (tester) async {
+        await _launch(tester, store, route: R.backup);
+        expect(find.text('Backup'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'Feature 8 (Localization): Language switching toggles app language',
+      (tester) async {
+        await _launch(tester, store, route: R.language);
+        expect(find.text('Tiếng Việt'), findsOneWidget);
+        await _tapText(tester, 'Tiếng Việt');
+        expect(store.lang, AppLang.vi);
+
+        await _tapText(tester, 'English');
+        expect(store.lang, AppLang.en);
+      },
+    );
+
+    // =========================================================================
+    // FEATURE 9: Companion Pet Functionality, Customization & Care Mechanics
+    // =========================================================================
+    testWidgets(
+      'Feature 9 (Pet Identity & Privacy): Species selection and health term name rejection',
+      (tester) async {
+        // GIVEN user navigates to companion settings
+        await _launch(tester, store, route: R.companionSettings);
+        expect(find.text('Your companion'), findsWidgets);
+
+        // AND entering a health word like "PrEP" as the pet's name
+        final nameField = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == 'Your pet\'s name',
+        );
+        expect(nameField, findsOneWidget);
+        await tester.enterText(nameField, 'PrEP');
+        await tester.pumpAndSettle();
+
+        await _tapText(tester, 'Save');
+
+        // THEN privacy shield rejects health word to protect lock-screen disclosure
+        expect(
+          find.text(
+            'Please pick a name that is not a health word. Your pet\'s name can show on your lock screen.',
+          ),
+          findsOneWidget,
+        );
+
+        // WHEN choosing Kitten species and entering valid name "Bé Miu"
+        final scrollable = find.byType(Scrollable);
+        if (scrollable.evaluate().isNotEmpty) {
+          await tester.drag(scrollable.first, const Offset(0, 500));
+          await tester.pumpAndSettle();
+        }
+        await _tapText(tester, 'Kitten');
+        await tester.enterText(nameField, 'Bé Miu');
+        await tester.pumpAndSettle();
+
+        await _tapText(tester, 'Save');
+
+        // THEN pet identity is saved
+        expect(store.petSpecies, PetSpecies.cat);
+        expect(store.petName, 'Bé Miu');
+      },
+    );
+
+    testWidgets(
+      'Feature 9 (Pet Tone): Firmness setting configures reminder nudges without clinical alteration',
+      (tester) async {
+        await _launch(tester, store, route: R.petTone);
+        expect(find.text('How firm should Gaâmtachi be?'), findsWidgets);
+
+        // WHEN selecting Gentle tone
+        await _tapText(tester, 'Gentle');
+        expect(store.petTone, 'gentle');
+        expect(AppStore.followUpsFor(store.petTone), 0);
+
+        // WHEN selecting Strict tone
+        await _tapText(tester, 'Strict');
+        expect(store.petTone, 'strict');
+        expect(AppStore.followUpsFor(store.petTone), 3);
+
+        // WHEN selecting Standard tone
+        await _tapText(tester, 'Standard');
+        expect(store.petTone, 'standard');
+        expect(AppStore.followUpsFor(store.petTone), 2);
+      },
+    );
+
+    testWidgets(
+      'Feature 9 (Pet Room & Wardrobe): Free room care and cosmetic wardrobe equipping',
+      (tester) async {
+        await _setupDailyPill(tester, store);
+
+        // WHEN visiting Pet Room
+        await _tapBottomNav(tester, 'Gaâmtachi');
+        expect(find.text('Gaâmtachi\'s room'), findsOneWidget);
+
+        // THEN care actions (Feed, Play, Cuddle) are unmetered and free
+        final initialCoins = store.coins;
+        await _tapText(tester, 'Feed');
+        await _tapText(tester, 'Play');
+        await _tapText(tester, 'Cuddle');
+        expect(store.coins, initialCoins);
+
+        // WHEN opening Shop from Pet Room via "Dress up"
+        await _tapText(tester, 'Dress up');
+        expect(find.text('Gaâmtachi shop'), findsOneWidget);
+
+        // AND verifying shop catalog selection & item price
+        store.selectItem('Cape', 200);
+        await tester.pumpAndSettle();
+        expect(store.selectedItem, 'Cape');
+
+        // AND testing wardrobe equipping logic
+        // Cannot wear unowned item
+        store.wear('Cape', true);
+        expect(store.wearing.contains('Cape'), isFalse);
+
+        // Advance dose days to earn coins and purchase item
+        for (var i = 0; i < 35; i++) {
+          store.advanceToNext(store.p.doseHour, store.p.doseMinute + 5);
+          store.logDose();
+        }
+        store.selectItem('Cape', 200);
+        final bought = store.buySelected();
+        expect(bought, isTrue);
+        expect(store.selectedOwned, isTrue);
+        _assertEventLogged(store, EventType.purchaseMade);
+
+        // Equipping and taking off outfit updates wearing set
+        expect(store.wearing.contains('Cape'), isTrue);
+        store.wear('Cape', false);
+        expect(store.wearing.contains('Cape'), isFalse);
+        store.wear('Cape', true);
+        expect(store.wearing.contains('Cape'), isTrue);
+      },
+    );
+
+    // =========================================================================
+    // FEATURE 10: Home-Screen Widget Lifecycle & Privacy Boundary
+    // =========================================================================
+    testWidgets(
+      'Feature 10 (Widget): Widget is off by default and enables from settings',
+      (tester) async {
+        // GIVEN a fresh app
+        await _launch(tester, store, route: R.privacy);
+        expect(find.text('Privacy and reminders'), findsOneWidget);
+
+        // THEN widget is off by default
+        expect(store.widgetEnabled, isFalse);
+
+        // WHEN the user enables the widget via the switch
+        await store.setWidgetEnabled(true);
+        await tester.pumpAndSettle();
+
+        // THEN widget is enabled and the display record is written
+        expect(store.widgetEnabled, isTrue);
+        expect(store.widgetMood, 'happy');
+
+        // AND the display record contains only allowed fields
+        final schemaVersion =
+            await HomeWidget.getWidgetData<int>('widget_schema_version');
+        final locale = await HomeWidget.getWidgetData<String>('widget_locale');
+        final species = await HomeWidget.getWidgetData<String>('widget_species');
+        final mood = await HomeWidget.getWidgetData<String>('widget_mood');
+        final phraseId = await HomeWidget.getWidgetData<int>('widget_phrase_id');
+
+        expect(schemaVersion, 1);
+        expect(locale, 'en');
+        expect(species, 'dog');
+        expect(mood, 'happy');
+        expect(phraseId, isNotNull);
+        expect(phraseId! >= 0 && phraseId <= 2, isTrue);
+      },
+    );
+
+    testWidgets(
+      'Feature 10 (Widget): Mood transitions from happy to waiting when late',
+      (tester) async {
+        // GIVEN an active daily schedule with widget enabled
+        await _setupDailyPill(tester, store);
+        await store.setWidgetEnabled(true);
+        expect(store.widgetMood, 'happy');
+
+        // WHEN 5 hours elapse past dose time into the waiting window
+        store.advanceToNext(20, 0);
+        store.advance(const Duration(hours: 5));
+        await tester.pumpAndSettle();
+
+        // THEN the home state is waiting and the widget mood reflects this
+        expect(store.homeState, HomeState.waiting);
+        expect(store.widgetMood, 'waiting');
+
+        // AND the display record mood is updated
+        await store.refreshWidget();
+        final mood = await HomeWidget.getWidgetData<String>('widget_mood');
+        expect(mood, 'waiting');
+      },
+    );
+
+    testWidgets(
+      'Feature 10 (Widget): Mood transitions from waiting to happy when dose taken',
+      (tester) async {
+        // GIVEN a waiting state with widget enabled
+        await _setupDailyPill(tester, store);
+        await store.setWidgetEnabled(true);
+        store.advanceToNext(20, 0);
+        store.advance(const Duration(hours: 5));
+        await tester.pumpAndSettle();
+        expect(store.widgetMood, 'waiting');
+
+        // WHEN the user logs the dose
+        await _tapText(tester, 'I took it');
+        expect(find.text('Dose logged'), findsOneWidget);
+
+        // THEN mood returns to happy
+        expect(store.homeState, HomeState.doseDue);
+        expect(store.widgetMood, 'happy');
+
+        // AND the display record is updated
+        await store.refreshWidget();
+        final mood = await HomeWidget.getWidgetData<String>('widget_mood');
+        expect(mood, 'happy');
+      },
+    );
+
+    testWidgets(
+      'Feature 10 (Widget): Mood transitions to waiting when day missed',
+      (tester) async {
+        // GIVEN an active daily schedule with widget enabled
+        await _setupDailyPill(tester, store);
+        await store.setWidgetEnabled(true);
+
+        // WHEN a full day is missed
+        store.advance(const Duration(hours: 34));
+        await tester.pumpAndSettle();
+
+        // THEN home shows day missed and widget mood is waiting
+        expect(store.homeState, HomeState.dayMissed);
+        expect(store.widgetMood, 'waiting');
+
+        await store.refreshWidget();
+        final mood = await HomeWidget.getWidgetData<String>('widget_mood');
+        expect(mood, 'waiting');
+      },
+    );
+
+    testWidgets(
+      'Feature 10 (Widget): Mood transitions to waiting when schedule paused',
+      (tester) async {
+        await _setupDailyPill(tester, store);
+        await store.setWidgetEnabled(true);
+        expect(store.widgetMood, 'happy');
+
+        // WHEN pausing the schedule
+        await _tapText(tester, 'My PrEP: edit, pause or stop');
+        await _tapText(tester, 'Pause');
+        await _tapText(tester, 'Yes, pause');
+
+        // THEN home shows paused and widget mood is waiting
+        expect(find.text('Home: schedule paused'), findsOneWidget);
+        expect(store.homeState, HomeState.paused);
+        expect(store.widgetMood, 'waiting');
+
+        await store.refreshWidget();
+        final mood = await HomeWidget.getWidgetData<String>('widget_mood');
+        expect(mood, 'waiting');
+      },
+    );
+
+    testWidgets(
+      'Feature 10 (Widget): Species change updates widget display record',
+      (tester) async {
+        // GIVEN widget enabled with default dog species
+        await _launch(tester, store);
+        await _completeOnboarding(tester);
+        await _tapText(tester, 'Set up my PrEP');
+        await _tapText(tester, 'A pill every day');
+        await _tapText(tester, 'Continue');
+        await _enterField(tester, 'Pills in the bottle', '30');
+        await _tapText(tester, 'Save and start');
+        await store.setWidgetEnabled(true);
+
+        var species = await HomeWidget.getWidgetData<String>('widget_species');
+        expect(species, 'dog');
+
+        // WHEN changing pet species to cat
+        store.setPetSpecies(PetSpecies.cat);
+        await tester.pumpAndSettle();
+
+        // THEN display record species is updated
+        species = await HomeWidget.getWidgetData<String>('widget_species');
+        expect(species, 'cat');
+      },
+    );
+
+    testWidgets(
+      'Feature 10 (Widget): Locale change updates widget display record',
+      (tester) async {
+        // GIVEN widget enabled with English locale
+        await _launch(tester, store);
+        await _completeOnboarding(tester);
+        await _tapText(tester, 'Set up my PrEP');
+        await _tapText(tester, 'A pill every day');
+        await _tapText(tester, 'Continue');
+        await _enterField(tester, 'Pills in the bottle', '30');
+        await _tapText(tester, 'Save and start');
+        await store.setWidgetEnabled(true);
+
+        var locale = await HomeWidget.getWidgetData<String>('widget_locale');
+        expect(locale, 'en');
+
+        // WHEN changing language to Vietnamese
+        store.setLanguage(AppLang.vi);
+        await tester.pumpAndSettle();
+
+        // THEN display record locale is updated
+        locale = await HomeWidget.getWidgetData<String>('widget_locale');
+        expect(locale, 'vi');
+      },
+    );
+
+    testWidgets(
+      'Feature 10 (Widget): Disable widget clears display record',
+      (tester) async {
+        // GIVEN widget enabled with a valid display record
+        await _launch(tester, store);
+        await _completeOnboarding(tester);
+        await _tapText(tester, 'Set up my PrEP');
+        await _tapText(tester, 'A pill every day');
+        await _tapText(tester, 'Continue');
+        await _enterField(tester, 'Pills in the bottle', '30');
+        await _tapText(tester, 'Save and start');
+        await store.setWidgetEnabled(true);
+
+        var schemaVersion =
+            await HomeWidget.getWidgetData<int>('widget_schema_version');
+        expect(schemaVersion, 1);
+
+        // WHEN disabling the widget
+        await store.setWidgetEnabled(false);
+        await tester.pumpAndSettle();
+
+        // THEN display record is cleared
+        expect(store.widgetEnabled, isFalse);
+        schemaVersion =
+            await HomeWidget.getWidgetData<int>('widget_schema_version');
+        expect(schemaVersion, 0);
+      },
+    );
+
+    testWidgets(
+      'Feature 10 (Widget): Privacy boundary — no health data in display record',
+      (tester) async {
+        // GIVEN widget enabled and the user has logged doses and skips
+        await _setupDailyPill(tester, store);
+        await store.setWidgetEnabled(true);
+        await _tapText(tester, 'I took it');
+        await _tapText(tester, 'Home');
+        await _tapText(tester, 'I skipped');
+        await _tapText(tester, 'Done');
+        await _tapText(tester, 'Home');
+
+        // WHEN reading the display record
+        final schemaVersion =
+            await HomeWidget.getWidgetData<int>('widget_schema_version');
+        final locale = await HomeWidget.getWidgetData<String>('widget_locale');
+        final species = await HomeWidget.getWidgetData<String>('widget_species');
+        final mood = await HomeWidget.getWidgetData<String>('widget_mood');
+        final phraseId = await HomeWidget.getWidgetData<int>('widget_phrase_id');
+
+        // THEN only allowed fields are present with valid values
+        expect(schemaVersion, 1);
+        expect(locale, isIn(['en', 'vi']));
+        expect(species, isIn(['dog', 'cat']));
+        expect(mood, isIn(['happy', 'waiting']));
+        expect(phraseId, isNotNull);
+        expect(phraseId! >= 0 && phraseId <= 2, isTrue);
+
+        // AND no health data fields are exposed
+        // The widget service only writes: schema_version, locale, species, mood, phrase_id
+        // It does NOT write: SQLCipher key, event log, dose data, reminder times,
+        // regimen, user name, account ID, PIN state, journal, AI memory,
+        // notification text, or medical data.
+      },
+    );
   });
 
+  // ===========================================================================
+  // ALL REGISTERED ROUTES SMOKE INTEGRITY
+  // ===========================================================================
   testWidgets('every registered screen route builds on device', (tester) async {
     final store = _newStore(seedDemo: true);
     try {

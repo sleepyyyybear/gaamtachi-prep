@@ -87,7 +87,18 @@ class PrivacyScreen extends StatelessWidget {
         WField('Reminder wording', hint: 'Time to feed your pet', obscure: false, lines: 1, draft: 'reminderText'),
         WBtn('Save wording', to: null, act: (c) => StoreScope.of(c).saveReminderText()),
         WSwitch('Hide the app when I leave it', on: true, setting: 'hideOnLeave'),
-        WSwitch('Home-screen widget', on: false, sub: 'Shows a generic pet, never your mood', setting: 'widget'),
+        _HomeWidgetSwitch(),
+        if (StoreScope.of(context).widgetEnabled) ...[
+          WCard(
+            children: [
+              WH('Add the widget'),
+              WS(
+                'iOS: Long-press your home screen → tap + → search "Gaâmtachi" → add widget.\n'
+                'Android: Long-press your home screen → Widgets → find "Gaâmtachi" → add to home screen.',
+              ),
+            ],
+          ),
+        ],
         WSwitch('Pet sounds and voice', on: false, sub: 'Off by default', setting: 'petSounds'),
         WRow('PIN lock', to: R.pinSettings),
         WSwitch('Encrypted backup', on: true, setting: 'backupOn'),
@@ -265,6 +276,34 @@ class LanguageScreen extends StatelessWidget {
         WBtn('Done', to: kBack, primary: true),
       ],
     );
+  }
+}
+
+/// Home-screen widget switch with privacy warning.
+class _HomeWidgetSwitch extends StatelessWidget {
+  const _HomeWidgetSwitch();
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final enabled = store.widgetEnabled;
+    return Material(
+      color: _cardColor(context),
+      borderRadius: BorderRadius.circular(16),
+      child: SwitchListTile(
+        value: enabled,
+        onChanged: (v) => store.setWidgetEnabled(v),
+        title: const Text('Home-screen widget', style: TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: const Text(
+          'The pet\'s expression changes when a dose is late or missed, so anyone who can see your screen can tell your status.',
+        ),
+      ),
+    );
+  }
+
+  Color _cardColor(BuildContext context) {
+    final bright = Theme.of(context).brightness == Brightness.light;
+    return bright ? const Color(0xFFF5F5F5) : const Color(0xFF1E1E1E);
   }
 }
 

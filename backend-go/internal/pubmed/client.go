@@ -40,8 +40,18 @@ type Client struct {
 	HTTP    *http.Client
 	// MinGap is the pause between requests. Default 350 ms, or 110 ms with an API key.
 	MinGap time.Duration
+	// Cache is optional; when nil PubMed requests are made on every run.
+	Cache *Cache
 
 	last time.Time
+
+	searchHits    int
+	searchMisses  int
+	staleSearches int
+	articleHits   int
+	articleMisses int
+	staleArticles int
+	notFetched    int
 }
 
 type Article struct {
@@ -166,8 +176,58 @@ func (c *Client) do(ctx context.Context, method, path string, v url.Values) ([]b
 }
 
 // Search returns up to max PMIDs for a PubMed query, newest-relevant first, published in or
-// after minYear (0 = any year).
+// after minYear (0 = any year). Fresh search cache entries are returned without calling NCBI;
+// stale entries are refreshed and fall back to the cached value when NCBI is unavailable.
 func (c *Client) Search(ctx context.Context, term string, max, minYear int) ([]string, error) {
+	key := ""
+	if c.Cache != nil && c.Cache.enabled {
+		key = searchCacheKey(term, max, minYear)
+		pmids, ok, stale := c.Cache.GetSearch(key)
+		if ok {
+			if !stale {
+				c.searchHits++
+				return pmids, nil
+			}
+			// Stale: attempt a refresh, fall back to the cached value on failure.
+			c.staleSearches++
+		} else {
+			c.searchMisses++
+		}
+	}
+
+	pmids, err := c.doSearch(ctx, term, max, minYear)
+	if err != nil {
+		if c.Cache != nil && c.Cache.enabled {
+			if pmids, ok, _ := c.Cache.GetSearch(key); ok {
+				c.Cache.logf("pubmed: using stale search cache for %q", term)
+				c.staleSearches++
+				return pmids, nil
+			}
+			if c.Cache.only {
+				return nil, errors.New("pubmed: no cached search result")
+			}
+		}
+		return nil, err
+	}
+
+	if c.Cache != nil && c.Cache.enabled {
+		entry := cacheSearchEntry{
+			Schema:    cacheSchemaVersion,
+			FetchedAt: time.Now().UTC().Format(time.RFC3339),
+		}
+		entry.Search.Term = term
+		entry.Search.Max = max
+		entry.Search.MinYear = minYear
+		entry.PMIDs = pmids
+		if err := c.Cache.PutSearch(key, term, max, minYear, pmids); err != nil {
+			c.Cache.logf("pubmed: failed to write search cache: %v", err)
+		}
+	}
+	return pmids, nil
+}
+
+// doSearch performs the network esearch request.
+func (c *Client) doSearch(ctx context.Context, term string, max, minYear int) ([]string, error) {
 	v := url.Values{}
 	c.common(v)
 	v.Set("db", "pubmed")
@@ -199,16 +259,69 @@ func (c *Client) Search(ctx context.Context, term string, max, minYear int) ([]s
 	return r.E.IDs, nil
 }
 
-// Fetch returns the articles for PMIDs. Ask for at most 200 at a time.
-func (c *Client) Fetch(ctx context.Context, pmids []string) ([]Article, error) {
+// Fetch returns the articles for PMIDs, the PMIDs that could not be obtained, and an error.
+// Ask for at most 200 PMIDs at a time. Cached articles are returned without calling NCBI; only
+// missing or stale PMIDs are fetched. On a partial network failure the cached subset is returned
+// with the missing PMIDs, so Export can record them in _review.csv rather than aborting the run.
+func (c *Client) Fetch(ctx context.Context, pmids []string) ([]Article, []string, error) {
 	if len(pmids) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	for _, id := range pmids {
 		if _, err := strconv.ParseUint(id, 10, 64); err != nil {
-			return nil, errors.New("pubmed: a PMID is not a number")
+			return nil, nil, errors.New("pubmed: a PMID is not a number")
 		}
 	}
+
+	var result []Article
+	var missing []string
+
+	if c.Cache != nil && c.Cache.enabled {
+		for _, id := range pmids {
+			art, ok, stale := c.Cache.GetArticle(id)
+			if ok {
+				if stale {
+					c.staleArticles++
+					c.Cache.logf("pubmed: stale article cache for PMID %s", id)
+				}
+				result = append(result, art)
+				c.articleHits++
+				continue
+			}
+			c.articleMisses++
+			missing = append(missing, id)
+		}
+	} else {
+		missing = append(missing, pmids...)
+	}
+
+	cacheOnly := c.Cache != nil && c.Cache.only
+	if len(missing) > 0 && !cacheOnly {
+		fetched, err := c.doFetch(ctx, missing)
+		if err != nil {
+			if len(result) == 0 {
+				return nil, missing, err
+			}
+			c.notFetched += len(missing)
+			return result, missing, nil
+		}
+		for _, a := range fetched {
+			result = append(result, a)
+			if c.Cache != nil && c.Cache.enabled {
+				if err := c.Cache.PutArticle(a); err != nil {
+					c.Cache.logf("pubmed: failed to write article cache for PMID %s: %v", a.PMID, err)
+				}
+			}
+		}
+	} else if len(missing) > 0 {
+		c.notFetched += len(missing)
+	}
+
+	return result, missing, nil
+}
+
+// doFetch performs the network efetch request for at most 200 PMIDs.
+func (c *Client) doFetch(ctx context.Context, pmids []string) ([]Article, error) {
 	v := url.Values{}
 	c.common(v)
 	v.Set("db", "pubmed")

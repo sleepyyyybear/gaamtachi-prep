@@ -119,7 +119,7 @@ def run(input_dir, output_dir):
     os.makedirs(output_dir, exist_ok=True)
     engine = BertTriageEngine()
 
-    files = sorted(glob.glob(os.path.join(input_dir, "*.md")))
+    files = sorted(glob.glob(os.path.join(input_dir, "*.raw")) + glob.glob(os.path.join(input_dir, "*.md")))
     print(f"Starting batched Dual-BERT Triage on {len(files)} documents in {input_dir}...")
 
     candidates = []
@@ -195,7 +195,8 @@ def run(input_dir, output_dir):
                 if score >= 0.48:
                     approved_count += 1
                     cleaned = engine.clean_document_body(c["fm"], c["body"])
-                    with open(os.path.join(output_dir, c["filename"]), 'w', encoding='utf-8') as fp:
+                    out_name = os.path.splitext(c["filename"])[0] + ".md"
+                    with open(os.path.join(output_dir, out_name), 'w', encoding='utf-8') as fp:
                         fp.write(cleaned)
                 else:
                     rejected_count += 1
@@ -221,7 +222,8 @@ def run(input_dir, output_dir):
                 if score >= 0.48:
                     approved_count += 1
                     cleaned = engine.clean_document_body(c["fm"], c["body"])
-                    with open(os.path.join(output_dir, c["filename"]), 'w', encoding='utf-8') as fp:
+                    out_name = os.path.splitext(c["filename"])[0] + ".md"
+                    with open(os.path.join(output_dir, out_name), 'w', encoding='utf-8') as fp:
                         fp.write(cleaned)
                 else:
                     rejected_count += 1

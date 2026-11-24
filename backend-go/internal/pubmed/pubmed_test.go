@@ -130,6 +130,8 @@ func TestExportWritesOnlyKeptArticlesAndAReviewList(t *testing.T) {
 	defer srv.Close()
 	c := &Client{BaseURL: srv.URL, Email: "ops@example.org", MinGap: time.Millisecond}
 	dir := t.TempDir()
+	_ = os.Setenv("PUBMED_CACHE_DIR", dir)
+	defer os.Unsetenv("PUBMED_CACHE_DIR")
 	rep, err := Export(context.Background(), c, Options{Queries: []string{"q1", "q2"}}, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -147,6 +149,165 @@ func TestExportWritesOnlyKeptArticlesAndAReviewList(t *testing.T) {
 	}
 }
 
+func TestExportUsesCacheOnSecondRun(t *testing.T) {
+	var hits int32
+	srv := newServer(t, &hits)
+	defer srv.Close()
+	dir := t.TempDir()
+	_ = os.Setenv("PUBMED_CACHE_DIR", dir)
+	defer os.Unsetenv("PUBMED_CACHE_DIR")
+
+	opts := Options{Queries: []string{"q1", "q2"}}
+	if _, err := Export(context.Background(), &Client{BaseURL: srv.URL, Email: "ops@example.org", MinGap: time.Millisecond}, opts, dir); err != nil {
+		t.Fatal(err)
+	}
+	firstHits := hits
+
+	if _, err := Export(context.Background(), &Client{BaseURL: srv.URL, Email: "ops@example.org", MinGap: time.Millisecond}, opts, dir); err != nil {
+		t.Fatal(err)
+	}
+	if hits != firstHits {
+		t.Fatalf("second export made %d new NCBI requests, want 0", hits-firstHits)
+	}
+}
+
+func TestSearchCacheStaleFallsBackOnFailure(t *testing.T) {
+	var hits int32
+	warm := newServer(t, &hits)
+	defer warm.Close()
+	dir := t.TempDir()
+	_ = os.Setenv("PUBMED_CACHE_DIR", dir)
+	defer os.Unsetenv("PUBMED_CACHE_DIR")
+	_ = os.Setenv("PUBMED_SEARCH_CACHE_TTL", "-1s")
+	defer os.Unsetenv("PUBMED_SEARCH_CACHE_TTL")
+
+	cache, err := NewCache(dir, -1*time.Second, DefaultArticleCacheTTL, true, false, func(string, ...any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{BaseURL: warm.URL, Email: "ops@example.org", MinGap: time.Millisecond, Cache: cache}
+	if _, err := Export(context.Background(), c, Options{Queries: []string{"q"}}, dir); err != nil {
+		t.Fatal(err)
+	}
+
+	fail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer fail.Close()
+	c.BaseURL = fail.URL
+	if _, err := Export(context.Background(), c, Options{Queries: []string{"q"}}, dir); err != nil {
+		t.Fatalf("should use stale cache: %v", err)
+	}
+	if c.staleSearches < 2 {
+		t.Errorf("expected stale cache reuse, got %d stale searches", c.staleSearches)
+	}
+}
+
+func TestCorruptCacheIsIgnoredAndRefetched(t *testing.T) {
+	var hits int32
+	srv := newServer(t, &hits)
+	defer srv.Close()
+	dir := t.TempDir()
+	_ = os.Setenv("PUBMED_CACHE_DIR", dir)
+	defer os.Unsetenv("PUBMED_CACHE_DIR")
+
+	if err := os.MkdirAll(filepath.Join(dir, "articles"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cachePath := filepath.Join(dir, "articles", "pmid-111.json")
+	if err := os.WriteFile(cachePath, []byte("not-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Export(context.Background(), &Client{BaseURL: srv.URL, Email: "ops@example.org", MinGap: time.Millisecond}, Options{Queries: []string{"q"}}, dir); err != nil {
+		t.Fatal(err)
+	}
+	if hits != 2 {
+		t.Fatalf("expected esearch+efetch, got %d hits", hits)
+	}
+}
+
+func TestCacheOnlyModeMissesAreRecorded(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.Setenv("PUBMED_CACHE_DIR", dir)
+	_ = os.Setenv("PUBMED_CACHE_ONLY", "true")
+	defer os.Unsetenv("PUBMED_CACHE_DIR")
+	defer os.Unsetenv("PUBMED_CACHE_ONLY")
+
+	cache, err := NewCache(dir, DefaultSearchCacheTTL, DefaultArticleCacheTTL, true, true, func(string, ...any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := searchCacheKey("q", 20, 2015)
+	if err := cache.PutSearch(key, "q", 20, 2015, []string{"111", "999"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.PutArticle(Article{PMID: "111", Title: "T", Year: 2023, Sections: []Section{{Text: strings.Repeat("x ", 200)}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		t.Errorf("NCBI must not be called in cache-only mode")
+	}))
+	defer srv.Close()
+	rep, err := Export(context.Background(), &Client{BaseURL: srv.URL, Email: "a@b.org", Cache: cache}, Options{Queries: []string{"q"}}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits != 0 {
+		t.Fatalf("cache-only made %d requests", hits)
+	}
+	if rep.NotFetched != 1 {
+		t.Errorf("expected 1 not fetched, got %d", rep.NotFetched)
+	}
+	csv, _ := os.ReadFile(filepath.Join(dir, "_review.csv"))
+	if !strings.Contains(string(csv), "999") || !strings.Contains(string(csv), "not fetched") {
+		t.Errorf("missing row not recorded: %s", csv)
+	}
+}
+
+func TestSearchCacheKeyChangesWithParameters(t *testing.T) {
+	a := searchCacheKey("q", 20, 2015)
+	b := searchCacheKey("q", 50, 2015)
+	c := searchCacheKey("q", 20, 2020)
+	if a == b || a == c || b == c {
+		t.Error("cache key should differ with parameters")
+	}
+}
+
+func TestCacheFilesDoNotContainSecrets(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.Setenv("PUBMED_CACHE_DIR", dir)
+	defer os.Unsetenv("PUBMED_CACHE_DIR")
+	cache, err := NewCache(dir, DefaultSearchCacheTTL, DefaultArticleCacheTTL, true, false, func(string, ...any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := searchCacheKey("q", 20, 2015)
+	if err := cache.PutSearch(key, "q", 20, 2015, []string{"111"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.PutArticle(Article{PMID: "111", Title: "T"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{
+		filepath.Join(dir, "searches", key+".json"),
+		filepath.Join(dir, "articles", "pmid-111.json"),
+	} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		for _, secret := range []string{"SECRETKEY", "ops@example.org"} {
+			if strings.Contains(string(b), secret) {
+				t.Errorf("cache file %s contains %q", p, secret)
+			}
+		}
+	}
+}
+
 // The files must be exactly what `advisor ingest` expects, and a run must not leave anything
 // the loader would choke on (the review list is a .csv for that reason).
 func TestExportedFilesLoadThroughTheCorpusParser(t *testing.T) {
@@ -154,6 +315,8 @@ func TestExportedFilesLoadThroughTheCorpusParser(t *testing.T) {
 	srv := newServer(t, &hits)
 	defer srv.Close()
 	dir := t.TempDir()
+	_ = os.Setenv("PUBMED_CACHE_DIR", dir)
+	defer os.Unsetenv("PUBMED_CACHE_DIR")
 	c := &Client{BaseURL: srv.URL, Email: "ops@example.org", MinGap: time.Millisecond}
 	if _, err := Export(context.Background(), c, Options{Queries: []string{"q"}}, dir); err != nil {
 		t.Fatal(err)
@@ -206,7 +369,7 @@ func TestRetriesOn429ThenGivesUpWithoutLeakingTheKey(t *testing.T) {
 
 func TestRefusesNonNumericPMIDs(t *testing.T) {
 	c := &Client{BaseURL: "http://127.0.0.1:1"}
-	if _, err := c.Fetch(context.Background(), []string{"123", "1;drop"}); err == nil {
+	if _, _, err := c.Fetch(context.Background(), []string{"123", "1;drop"}); err == nil {
 		t.Error("accepted")
 	}
 }

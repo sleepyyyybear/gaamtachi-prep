@@ -53,7 +53,7 @@ class DriveBackupProvider implements BackupProvider {
         'fields': 'nextPageToken,files(id,name,createdTime)',
         'pageSize': '1000',
         if (name != null) 'q': "name = '${name.replaceAll("'", "\\'")}'",
-        if (page != null) 'pageToken': page,
+        'pageToken': ?page,
       };
       final r = await _http.get(Uri.parse('$_api/files').replace(queryParameters: q), headers: await _headers());
       if (r.statusCode != 200) _fail(r);

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
 import '../store/app_store.dart';
-import '../store/store_scope.dart';
 import '../ui/home_router.dart';
 import '../ui/my_prep_router.dart';
 import '../ui/kit.dart';
@@ -68,6 +67,7 @@ class _GaamtachiAppState extends State<GaamtachiApp> with WidgetsBindingObserver
     if (state == AppLifecycleState.resumed) {
       _store.onBackInApp();
       _store.onClockTick();
+      _store.refreshWidget();
     } else {
       _store.onLeftApp();
     }
