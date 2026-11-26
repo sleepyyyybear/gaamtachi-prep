@@ -725,13 +725,34 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     Then the item is removed from the wearing set
     And the pet returns to its default appearance
 
-  Scenario: Conversational pet persona answers vetted FAQ and admits knowledge boundaries
-    Given user opens Pet Chat
-    When user asks: "What happens if I miss a dose?"
+  Scenario: Eligible device enters Pet Chat after deferred model setup
+    Given the device's resolved inference backend is available
+    And app startup and onboarding have not initialized or loaded Chat models
+    When the user opens "Gaâmtachi's room"
+    Then the feature tab is labeled "Chat"
+    When the user opens Chat
+    Then normal setup verifies the knowledge bundle and loads provisioned models or provisions missing models
+    And Chat history and input remain gated until model and knowledge readiness checks pass
+    And the pet conversation becomes available only after setup succeeds
+    When the user asks: "What happens if I miss a dose?"
     Then the pet responds with vetted, reassuring clinical guidance from the FAQ
-    When user asks an unvetted medical question: "Can I take PrEP with blood pressure medication?"
+    When the user asks an unvetted medical question: "Can I take PrEP with blood pressure medication?"
     Then the pet persona humbly responds: "I don't know that one yet. Let's check with a doctor or clinic."
     And the pet provides a direct shortcut to the clinic directory
+
+  Scenario: Disabled inference opens a separate searchable FAQ screen
+    Given the device's resolved inference backend is disabled
+    When the user opens "Gaâmtachi's room"
+    Then the feature tab is labeled "FAQs" instead of "Chat"
+    When the user opens FAQs
+    Then a separate FAQ screen lists reviewed questions and answers in the app language
+    And FAQ questions begin collapsed
+    And a search textbox is available
+    When the user searches for "missed days"
+    Then a matching reviewed question is shown
+    When the user expands that question
+    Then its answer is displayed
+    And no model verification, download, or loading is started
 ```
 
 ---
@@ -746,9 +767,11 @@ Feature: Companion Pet Identity, Customization & Emotional Care
 Feature: On-Device Edge AI, Clinical RAG & Safety Harness Verification
 
   Background:
-    Given the app has loaded local model weights from "build/models/manifest.json"
-    And the Qwen 3.5 0.8B LLM engine is loaded in memory
-    And the Zvec hybrid vector/BM25 database is initialized from "knowledge_corpus.zvec"
+    Given app startup and onboarding have not checked or loaded Chat model assets
+    And the device's resolved inference backend is available
+    And the required model files and knowledge bundle are present on-device for this offline run
+    And Chat setup is deferred until an eligible user opens Chat from the Room feature tab
+    And opening Chat verifies the knowledge bundle and loads provisioned models or provisions missing models before enabling conversation
     And the device is operating completely offline with airplane mode enabled
 
   Scenario: Grounded clinical query with verified guideline evidence generates cited answer
@@ -913,7 +936,7 @@ class EventAuditor {
 | **Feature 6: Regimen Switch** | Spec §3, §4 | Gate 1 (Preserved Rulings) | `journeys/regimen_switch_journey_test.dart` |
 | **Feature 7: Emotional Memory** | Spec §9 (Reflective Memory)| Gate 4 (Unprompted Topic Exclusion)| `journeys/emotional_memory_journey_test.dart`|
 | **Feature 8: Encrypted Backup** | Spec §7, §12 (PDPL 2026) | Gate 5 (Deterministic Replay) | `journeys/backup_recovery_journey_test.dart` |
-| **Feature 9: Pet Care & Mechanics** | Spec §5, §6 (Privacy & Game) | Gate 1, Gate 2 (Visuals, Tone, Filter) | `journeys/pet_mechanics_journey_test.dart` |
+| **Feature 9: Pet Care & Mechanics** | Spec §5, §6 (Privacy & Game) | Gate 1, Gate 2 (Visuals, Tone, Filter) | `flutter/integration_test/app_e2e_test.dart` (Chat/FAQ entry), `journeys/pet_mechanics_journey_test.dart` |
 | **Feature 10: On-Device Edge AI** | Spec §11 (Edge AI RAG) | Gate 6 (Zero-Hallucination & SLAs) | `integration_test/edge_advisor_e2e_test.dart` |
 | **Feature 11: Home-Screen Widget** | Spec §6 (Privacy), §13 (Widget) | Gate 2 (Privacy Boundary & Mood Mapping) | `integration_test/journeys/widget_journey_test.dart` |
 

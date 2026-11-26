@@ -29,8 +29,8 @@ func TestParse(t *testing.T) {
 		t.Errorf("default DocType: got %q want %q", d.DocType, "guideline")
 	}
 	for _, dt := range []string{"guideline", "book", "education", "research"} {
-		doc, err := Parse("---\ntitle: T\nlanguage: en\ndoc_type: " + dt + "\nlicense: MIT\n---\nBody text here.")
-		if err != nil || doc.DocType != dt || doc.License != "MIT" {
+		doc, err := Parse("---\ntitle: T\nlanguage: en\ndoc_type: " + dt + "\nlicense: MIT\npermission_status: cleared\n---\nBody text here.")
+		if err != nil || doc.DocType != dt || doc.License != "MIT" || doc.PermissionStatus != "cleared" {
 			t.Errorf("doc_type %s failed: %+v %v", dt, doc, err)
 		}
 	}
@@ -44,6 +44,27 @@ func TestParse(t *testing.T) {
 	} {
 		if _, err := Parse(bad); err == nil {
 			t.Errorf("%s should fail", name)
+		}
+	}
+}
+
+func TestParseRejectsReviewDraftsUntilPermissionIsApproved(t *testing.T) {
+	for name, content := range map[string]string{
+		"review required license": `---
+title: Draft
+version: crawl-2026-11-25
+language: vi
+source: https://example.org/hiv-guide
+doc_type: education
+license: REVIEW REQUIRED
+permission_status: pending
+---
+Draft body.`,
+		"pending permission":    "---\ntitle: Draft\nlanguage: en\nlicense: MIT\npermission_status: pending\n---\nDraft body.",
+		"restricted permission": "---\ntitle: Draft\nlanguage: en\nlicense: MIT\npermission_status: restricted\n---\nDraft body.",
+	} {
+		if _, err := Parse(content); err == nil {
+			t.Errorf("%s should be rejected", name)
 		}
 	}
 }
@@ -122,6 +143,7 @@ func TestLoaderSkipsUnchangedAndReplacesChanged(t *testing.T) {
 	path := filepath.Join(dir, "prep.md")
 	_ = os.WriteFile(path, []byte(sample), 0o600)
 	_ = os.WriteFile(filepath.Join(dir, "ignore.pdf"), []byte("x"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "review.raw"), []byte("not a corpus file"), 0o600)
 	cat, emb, idx := &memCatalog{sums: map[string]string{}}, &memEmbed{}, &memIndex{}
 	l := &Loader{Catalog: cat, Embed: emb, Index: idx}
 

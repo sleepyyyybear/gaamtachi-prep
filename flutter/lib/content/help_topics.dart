@@ -18,7 +18,7 @@ class HelpTopic {
     this.emergency = false,
     this.clinics = true,
     this.hide = false,
-    this.reviewed = false,
+    this.reviewed = true,
   });
 
   /// Matches the safety category (exposure, symptoms, crisis, allergic, coercion).

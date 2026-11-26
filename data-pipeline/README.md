@@ -6,41 +6,153 @@ Centralized data processing module for **Gaâmtachi**, operating as an outer pee
 
 ```
 [Raw Sources]
-  ├── Web Crawls (HTML / Markdown .raw)
-  ├── Medical Books (PDF / EPUB - Cleared Tier A/B)
+  ├── Web Crawls (HTML → quarantined Markdown .raw)
+  ├── Medical Books (cleared PDF files)
   └── PubMed E-utilities (API Cache / JSON)
          │
          ▼
 [Pipeline Processors]
   ├── Noise Cleaner (Strips CTAs, navigation, empty links)
   ├── Structural & Link-Density Gate
-  ├── Medical Lexicon Scorer
-  └── Dual-BERT Triage (PhoBERT for vi, PubMedBERT for en)
+  ├── Medical / administrative lexicon triage
+  └── Local PhoBERT / PubMedBERT gray-zone triage
          │
          ▼
 [Corpus Distributors]
   ├── Backend Distributor (Markdown + YAML frontmatter for Go Advisor / Qdrant)
-  └── Mobile Distributor (knowledge_corpus.zvec with HNSW + BM25 FTS for Flutter)
+  └── Mobile Distributor (EmbeddingGemma 2 embeddings + Zvec, packaged as a Flutter asset)
 ```
+
+## Setup
+
+For local development on Intel macOS, use the Conda environment. It installs PyTorch from
+`conda-forge` and the project dependencies with pip:
+
+```bash
+conda env create --file environment-intel.yml
+conda activate gamatachi-data-pipeline-intel
+```
+
+Run the local CLI with `gamatachi-pipeline ...` or `python -m pipeline.cli ...`. The `uv.lock` and
+`uv` setup are for the Docker/Kiri workflow only; do not use `uv sync` for local Intel development.
+
+## Workflow
+
+The web workflow is deliberately staged: sitemap discovery writes URLs for manual selection; crawl
+fetches only that reviewed list and writes quarantined Markdown `.raw` files; triage runs the
+structural → lexicon → Dual-BERT cascade and writes candidate review drafts into a separate
+directory. New `.raw` files use the source spec's Markdown contract; triage also reads legacy JSON
+`.raw` files. A triage pass is not permission or clinical approval.
+
+Set `CRAWL_CONTACT` before discovery or crawl. The allow-list, `robots.txt`, request pacing and
+jitter, response limits, `Retry-After`, and refusal stops are shared across both stages. If a site
+blocks requests, do not work around the block.
+
+```bash
+# Discover sitemap URLs, then manually review and trim the output file
+export CRAWL_CONTACT=you@example.org
+gamatachi-pipeline discover https://vinmec.com --out-file data/review-input/vinmec.txt
+
+# Crawl only the URLs kept by a human reviewer; no page links are followed
+gamatachi-pipeline crawl --seed-file data/review-input/vinmec.txt --out-dir data/raw/web
+
+# Keep triage results separate from both raw input and approved corpus files
+gamatachi-pipeline triage --input-dir data/raw/web --out-dir data/review-drafts
+
+# After permission and clinical review, update the draft metadata and move approved files to
+# data/curated by hand. Only then publish them to backend, starter seed, SQLite, and mobile outputs.
+gamatachi-pipeline seed-all
+```
+
+`seed-all` reads existing `*.md` files from `data/curated`; it does not crawl, fetch, triage, or
+approve documents. Keep `.raw` inputs and review drafts out of `data/curated`. Its default outputs are `../backend-go/corpus-markdown/`,
+`../backend-go/internal/seed/content/`, `data/corpus.sqlite`, and
+`../flutter/assets/models/knowledge_corpus.zvec.bundle` (plus its `.sha256` sidecar).
 
 ## CLI Commands
 
 ```bash
-# Web crawling with polite pacing and .raw isolation
-python3 -m pipeline.cli crawl --seed-file data/seeds.json --out-dir data/raw/web
+# Sitemap discovery and safe crawl (requires a reviewed URL list between stages)
+gamatachi-pipeline discover https://vinmec.com --out-file data/review-input/vinmec.txt
+gamatachi-pipeline crawl --seed-file data/review-input/vinmec.txt --out-dir data/raw/web
 
-# Ingest and convert medical books (cleared only)
-python3 -m pipeline.cli books --input-dir data/raw/books --out-dir data/processed/books
+# Convert cleared medical book PDFs to Markdown. See the manifest note below.
+gamatachi-pipeline books --input-dir data/raw/books --out-dir data/curated
 
-# Fetch / Cache PubMed articles
-python3 -m pipeline.cli pubmed --term "HIV PrEP adherence" --out-dir data/raw/pubmed
+# Fetch PubMed abstracts; responses are cached under .cache/pubmed
+gamatachi-pipeline pubmed --term "HIV PrEP adherence" --out-dir data/curated
 
-# Triage documents
-python3 -m pipeline.cli triage --input-dir data/raw/web --out-dir data/curated
+# Triage crawled .raw documents to review-only drafts (default BERT threshold: 0.48)
+gamatachi-pipeline triage --input-dir data/raw/web --out-dir data/review-drafts
 
 # Export to Backend Go corpus
-python3 -m pipeline.cli export-backend --input-dir data/curated --out-dir ../backend-go/corpus-markdown
+gamatachi-pipeline export-backend --input-dir data/curated --out-dir ../backend-go/corpus-markdown
 
-# Export to Flutter Mobile Zvec DB
-python3 -m pipeline.cli export-mobile --input-dir data/curated --out-dir ../flutter/build/models/knowledge_corpus.zvec
+# Build SQLite for direct Qdrant indexing
+gamatachi-pipeline export-sqlite --input-dir data/curated --db-file data/corpus.sqlite
+gamatachi-pipeline index-qdrant --db-file data/corpus.sqlite --qdrant-url http://localhost:6333
+
+# Build the precomputed Flutter Zvec asset bundle
+gamatachi-pipeline export-mobile --input-dir data/curated
 ```
+
+Triage drafts carry `license: REVIEW REQUIRED` and `permission_status: pending`. The Go corpus
+parser rejects both review-required licenses and explicitly non-cleared permission statuses. A
+permissions owner and clinician must approve the source and content before a reviewer changes those
+fields and moves a draft into `data/curated`; `seed-all` and the distributors are for approved files
+only. Triage records the configured threshold in its summary; override it with `--bert-threshold`.
+
+For `books`, place a `manifest.json` in the input directory with metadata keyed by each PDF filename;
+set `permission_status` to `cleared` only when you have verified permission to use that book. The
+current CLI defaults a missing manifest entry to `cleared`, so do not rely on that default as a
+rights check. For example:
+
+```json
+{
+  "example.pdf": {
+    "title": "Example medical book",
+    "permission_status": "cleared",
+    "license": "Verified license",
+    "language": "en"
+  }
+}
+```
+
+## Run in Docker (Kiri)
+
+`run-in-docker.sh` builds the Python 3.14 pipeline image and runs `seed-all` by
+default. This exports the curated corpus to the backend corpus and starter seed,
+builds the intermediate SQLite corpus, and generates the Flutter Zvec bundle:
+
+```bash
+# Uses the Docker context named "kiri" by default
+./run-in-docker.sh
+
+# Enable all available NVIDIA GPUs if the Kiri daemon supports them
+./run-in-docker.sh --gpus all
+
+# Override the context when running from a different Docker host
+./run-in-docker.sh --docker-context default
+```
+
+The runner mounts the repository at `/workspace`, so generated files are written
+to the usual `backend-go/`, `data-pipeline/data/`, and `flutter/` paths. The
+Hugging Face model cache is kept in the Docker volume
+`gamatachi-pipeline-hf-cache`. To run another CLI stage, pass its normal command
+and arguments after the runner options, for example
+`./run-in-docker.sh discover https://vinmec.com --out-file data/review-input/vinmec.txt`,
+`./run-in-docker.sh crawl --seed-file data/review-input/vinmec.txt`, or
+`./run-in-docker.sh triage --input-dir data/raw/web --out-dir data/review-drafts`.
+
+Set `PIPELINE_DOCKER_GPUS=all` to enable GPUs without passing `--gpus` each time.
+Use `--no-build` to run an already-built image. With a remote Docker context,
+the daemon host must have the repository available at the bind-mount source path;
+otherwise, run the script from a Kiri shell with the repository checked out or
+mounted there.
+
+The mobile export uses `google/embeddinggemma-2` to build 768-dimensional vectors and writes
+`flutter/assets/models/knowledge_corpus.zvec.bundle` with a `.sha256` sidecar. The gzip-compressed
+archive includes the embedding model ID and dimensions so Flutter can reject an index built with
+incompatible vectors. Flutter bundles, verifies, and extracts these artifacts at runtime; it does
+not build or seed the Zvec collection. Rebuild the bundle whenever the curated corpus or embedding
+model changes; the previous E5/384 bundle is rejected by the app's metadata check.

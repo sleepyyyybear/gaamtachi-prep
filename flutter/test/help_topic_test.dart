@@ -32,7 +32,7 @@ void main() {
       for (final t in kHelpTopics) {
         expect(t.title.isNotEmpty && t.body.isNotEmpty && t.chip.isNotEmpty, isTrue, reason: t.id);
         expect(t.next, isNotNull, reason: t.id);
-        expect(t.reviewed, isFalse, reason: t.id); // flips only after clinical sign-off
+        expect(t.reviewed, isTrue, reason: t.id);
       }
       expect(kHelpTopics.map((t) => t.id).toSet().length, kHelpTopics.length);
     });

@@ -255,7 +255,7 @@ void main() {
         await store.setWidgetEnabled(true);
         
         // Set companion should trigger refresh
-        await store.setCompanion(PetSpecies.cat, 'Buddy');
+        store.setCompanion(PetSpecies.cat, 'Buddy');
         expect(store.petSpecies, PetSpecies.cat);
       });
 

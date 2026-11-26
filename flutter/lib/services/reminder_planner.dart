@@ -22,8 +22,8 @@ class ReminderPlan {
   final String body;
 
   @override
-  bool operator ==(Object o) =>
-      o is ReminderPlan && o.id == id && o.at == at && o.title == title && o.body == body;
+  bool operator ==(Object other) =>
+      other is ReminderPlan && other.id == id && other.at == at && other.title == title && other.body == body;
 
   @override
   int get hashCode => Object.hash(id, at, title, body);

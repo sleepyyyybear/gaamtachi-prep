@@ -1,20 +1,34 @@
+import hashlib
+import json
 import sqlite3
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pipeline.distributors.backend_corpus import BackendCorpusDistributor
-from pipeline.distributors.mobile_zvec import MobileZvecDistributor
+from pipeline.distributors.mobile_zvec import (
+    MobileZvecDistributor,
+    format_embedding_document,
+    package_zvec_bundle,
+)
 from pipeline.distributors.sqlite_corpus import (
     SqliteCorpusDistributor,
     compute_sparse_vector,
     fold_vietnamese,
     tokenize_sparse,
 )
-from pipeline.models import DocType, Document, PermissionStatus
+from pipeline.models import Chunk, DocType, Document, PermissionStatus
 
 
 class TestDistributors(unittest.TestCase):
+    def test_mobile_embedding_document_uses_title_and_heading(self):
+        self.assertEqual(
+            format_embedding_document("CDC Guidance", "Indications", "PrEP is recommended."),
+            "title: CDC Guidance | text: Indications\nPrEP is recommended.",
+        )
+
     def test_backend_corpus_distributor(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             dist = BackendCorpusDistributor(Path(tmp_dir))
@@ -50,6 +64,62 @@ class TestDistributors(unittest.TestCase):
         self.assertGreaterEqual(len(chunks), 2)
         self.assertEqual(chunks[0].heading, "Khái niệm")
         self.assertEqual(chunks[1].heading, "Đối tượng sử dụng")
+
+    def test_mobile_zvec_collection_builds_with_installed_api(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            collection = Path(tmp_dir) / "knowledge_corpus.zvec"
+            chunk = Chunk(
+                id="mobile_test_c0",
+                doc_id="mobile_test",
+                chunk_index=0,
+                title="PrEP Guideline",
+                source="CDC",
+                heading="Indications",
+                content="PrEP is recommended for people at increased risk of HIV.",
+            )
+
+            MobileZvecDistributor().build_zvec_collection(
+                [chunk], collection, embeddings=[[0.1] * 768]
+            )
+
+            self.assertTrue((collection / "manifest.3").is_file())
+
+    def test_mobile_zvec_bundle_is_reproducible_and_excludes_macos_sidecars(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            collection = root / "collection"
+            collection.mkdir()
+            (collection / "0").mkdir()
+            (collection / "manifest.3").write_text("zvec manifest", encoding="utf-8")
+            (collection / "0" / "scalar.0.ipc").write_bytes(b"scalar data")
+            (collection / "._metadata").write_bytes(b"macOS sidecar")
+
+            bundle = root / "knowledge_corpus.zvec.bundle"
+            first = package_zvec_bundle(collection, bundle).read_bytes()
+            second = package_zvec_bundle(collection, bundle).read_bytes()
+
+            self.assertEqual(first, second)
+            expected_hash = hashlib.sha256(first).hexdigest()
+            self.assertEqual(
+                (root / "knowledge_corpus.zvec.bundle.sha256").read_text(encoding="ascii").strip(),
+                expected_hash,
+            )
+            with tarfile.open(bundle, "r:gz") as archive:
+                names = archive.getnames()
+                self.assertIn("knowledge_corpus.zvec/manifest.3", names)
+                self.assertIn("knowledge_corpus.zvec/0/scalar.0.ipc", names)
+                self.assertIn("knowledge_corpus.bundle.json", names)
+                self.assertFalse(any("._" in name for name in names))
+                metadata = json.load(archive.extractfile("knowledge_corpus.bundle.json"))
+                self.assertEqual(metadata["embedding_model_id"], "google/embeddinggemma-2")
+                self.assertEqual(metadata["embedding_dims"], 768)
+
+    def test_mobile_zvec_bundle_rejects_incomplete_collection(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            collection = Path(tmp_dir) / "collection"
+            collection.mkdir()
+            with self.assertRaises(ValueError):
+                package_zvec_bundle(collection, Path(tmp_dir) / "bundle.tar.gz")
 
 
     def test_sync_to_seed_content(self):
@@ -112,6 +182,32 @@ class TestDistributors(unittest.TestCase):
             self.assertEqual(chunk_rows[0][0], "Chỉ định")
             self.assertEqual(chunk_rows[1][0], "Chống chỉ định")
             conn.close()
+
+    def test_qdrant_index_uses_embeddinggemma_document_format(self):
+        with tempfile.TemporaryDirectory() as tmp_in, tempfile.TemporaryDirectory() as tmp_out:
+            in_dir = Path(tmp_in)
+            db_file = Path(tmp_out) / "test_corpus.sqlite"
+            (in_dir / "prep-qdrant.md").write_text(
+                "---\ntitle: PrEP Testing\nlanguage: vi\ndoc_type: guideline\n---\n\n"
+                "# Indications\n\nPrEP is recommended for people at increased risk of HIV.",
+                encoding="utf-8",
+            )
+            distributor = SqliteCorpusDistributor()
+            distributor.export_database(in_dir, db_file)
+
+            with patch("pipeline.distributors.mobile_zvec.MobileZvecDistributor") as mobile_dist:
+                mobile_dist.return_value.embed_texts.return_value = [[0.1] * 768]
+                with patch("urllib.request.urlopen") as urlopen:
+                    urlopen.return_value.__enter__.return_value.status = 200
+                    self.assertEqual(distributor.index_to_qdrant(db_file), 1)
+
+            mobile_dist.return_value.embed_texts.assert_called_once_with(
+                [
+                    "title: PrEP Testing | text: Indications\n"
+                    "PrEP is recommended for people at increased risk of HIV."
+                ],
+                batch_size=32,
+            )
 
     def test_sparse_vector_computation(self):
         text = "Hướng dẫn điều trị PrEP"

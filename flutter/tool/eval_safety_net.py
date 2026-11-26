@@ -3,7 +3,7 @@
 before one is shipped. Same data as the Dart `evaluateNet` (test/laya_test.dart).
 
   python3 tool/eval_safety_net.py --engine laya   --model convaiinnovations/laya-multilingual
-  python3 tool/eval_safety_net.py --engine cosine --model intfloat/multilingual-e5-small
+  python3 tool/eval_safety_net.py --engine cosine --model google/embeddinggemma-2
   python3 tool/eval_safety_net.py --engine laya --model <other> --config examples/laya_safety.json \
       --write-thresholds          # writes suggested thresholds into the config
 
@@ -24,7 +24,7 @@ import numpy as np
 ap = argparse.ArgumentParser()
 ap.add_argument('--engine', choices=['laya', 'cosine'], required=True)
 ap.add_argument('--model', required=True)
-ap.add_argument('--revision', default='a3f60a85a2570e7976ea7f2d6505ad3e5152a96f')
+ap.add_argument('--revision', default=None)
 ap.add_argument('--examples', default='examples/safety_examples.json')
 ap.add_argument('--negatives', default='examples/safety_negatives.json')
 ap.add_argument('--config', default='examples/laya_safety.json')
@@ -60,10 +60,13 @@ def laya_scorer():
 def cosine_scorer():
     from sentence_transformers import SentenceTransformer
     m = SentenceTransformer(a.model, revision=a.revision)
-    ref = {c: m.encode(ex[c], normalize_embeddings=True) for c in cats if c in ex}
+    ref = {
+        c: m.encode(ex[c], prompt_name='SearchQuery', normalize_embeddings=True)
+        for c in cats if c in ex
+    }
 
     def score(text):
-        v = m.encode([text], normalize_embeddings=True)[0]
+        v = m.encode([text], prompt_name='SearchQuery', normalize_embeddings=True)[0]
         return {c: float((r @ v).max()) for c, r in ref.items()}
     return score
 

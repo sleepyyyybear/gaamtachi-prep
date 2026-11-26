@@ -211,13 +211,16 @@ class SqliteCorpusDistributor:
         logger.info("Indexing %d chunks from %s into Qdrant (%s)...", total_chunks, db_path, collection_name)
 
         # Embedding generator
-        from .mobile_zvec import MobileZvecDistributor
+        from .mobile_zvec import MobileZvecDistributor, format_embedding_document
         mobile_dist = MobileZvecDistributor()
 
         points_indexed = 0
         for i in range(0, total_chunks, batch_size):
             batch = rows[i : i + batch_size]
-            passages = [f"{r['title']}\n{r['content']}" for r in batch]
+            passages = [
+                format_embedding_document(r["title"], r["heading"], r["content"])
+                for r in batch
+            ]
             dense_vectors = mobile_dist.embed_texts(passages, batch_size=batch_size)
 
             qdrant_points = []

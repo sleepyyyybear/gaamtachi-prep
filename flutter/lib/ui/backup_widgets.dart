@@ -14,11 +14,13 @@ import 'kit.dart';
 String _providerLabel(BuildContext c, BackupProviderKind k) =>
     k == BackupProviderKind.drive ? c.tr('Google Drive') : c.tr('iCloud');
 
-String _backUpWith(BackupProviderKind k) =>
-    k == BackupProviderKind.drive ? 'Back up with Google Drive' : 'Back up with iCloud (Apple)';
+String _backUpWith(BackupProviderKind k) => k == BackupProviderKind.drive
+    ? 'Back up with Google Drive'
+    : 'Back up with iCloud (Apple)';
 
-String _restoreFrom(BackupProviderKind k) =>
-    k == BackupProviderKind.drive ? 'Restore from Google Drive' : 'Restore from iCloud (Apple)';
+String _restoreFrom(BackupProviderKind k) => k == BackupProviderKind.drive
+    ? 'Restore from Google Drive'
+    : 'Restore from iCloud (Apple)';
 
 Future<bool> _confirm(BuildContext context, String text, String yes) async {
   final r = await showDialog<bool>(
@@ -26,8 +28,14 @@ Future<bool> _confirm(BuildContext context, String text, String yes) async {
     builder: (c) => AlertDialog(
       content: Text(c.tr(text)),
       actions: [
-        TextButton(onPressed: () => Navigator.of(c).pop(false), child: Text(c.tr('Cancel'))),
-        TextButton(onPressed: () => Navigator.of(c).pop(true), child: Text(c.tr(yes))),
+        TextButton(
+          onPressed: () => Navigator.of(c).pop(false),
+          child: Text(c.tr('Cancel')),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(c).pop(true),
+          child: Text(c.tr(yes)),
+        ),
       ],
     ),
   );
@@ -50,7 +58,6 @@ class _WLoginState extends State<WLogin> {
 
   Future<void> _go(IdentityKind kind) async {
     final s = StoreScope.of(context);
-    final nav = Navigator.of(context);
     setState(() {
       _busy = true;
       _msg = null;
@@ -64,15 +71,15 @@ class _WLoginState extends State<WLogin> {
           _msg = r.message;
         });
       case StartChoice.restore:
-        nav.pushNamed(R.restore, arguments: r.kind);
+        _openAfterLogin(context, R.restore, arguments: r.kind);
         setState(() => _busy = false);
       case StartChoice.done:
         if (r.message != null) wSnack(context, r.message!);
         // A new backup has a key to save first; with no backup, straight to the walkthrough.
         if (await s.backupProvider() != null && mounted) {
-          nav.pushNamed(R.backupKey, arguments: 'onboarding');
+          _openAfterLogin(context, R.backupKey, arguments: 'onboarding');
         } else if (mounted) {
-          nav.pushNamed(R.companion);
+          _openAfterLogin(context, R.companion);
         }
         if (mounted) setState(() => _busy = false);
     }
@@ -81,28 +88,58 @@ class _WLoginState extends State<WLogin> {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    if (_busy) return Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(context.tr('Signing in…'))));
+    if (_busy)
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center(child: Text(context.tr('Signing in…'))),
+      );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_msg != null) ...[WNote(_msg!, tone: 'warn'), const WGap(8)],
         for (final k in s.advisorSignInChoices)
-          WBtn(k == IdentityKind.google ? 'Continue with Google' : 'Continue with Apple',
-              primary: k == s.advisorSignInChoices.first, act: (_) {
-            _go(k);
-            return kStay;
-          }),
+          WBtn(
+            k == IdentityKind.google
+                ? 'Continue with Google'
+                : 'Continue with Apple',
+            primary: k == s.advisorSignInChoices.first,
+            act: (_) {
+              _go(k);
+              return kStay;
+            },
+          ),
         if (s.advisorSignInChoices.isNotEmpty)
-          WS(context.tr('Signing in turns on an encrypted backup in your own Google Drive or iCloud, and finds your old one if you have it. Google or Apple will know that you use this app. Gaâmtachi never sees your name or email.')),
-        WLink('Continue without signing in', act: (c) {
-          s.startWithoutAccount();
-          Navigator.of(c).pushNamed(R.companion);
-          return kStay;
-        }),
-        WS(context.tr('You can sign in later in Settings. The app works the same without it.')),
+          WS(
+            context.tr(
+              'Signing in turns on an encrypted backup in your own Google Drive or iCloud, and finds your old one if you have it. Google or Apple will know that you use this app. Gaâmtachi never sees your name or email.',
+            ),
+          ),
+        WLink(
+          'Continue without signing in',
+          act: (c) {
+            s.startWithoutAccount();
+            _openAfterLogin(c, R.companion);
+            return kStay;
+          },
+        ),
+        WS(
+          context.tr(
+            'You can sign in later in Settings. The app works the same without it.',
+          ),
+        ),
       ],
     );
   }
+}
+
+void _openAfterLogin(
+  BuildContext context,
+  String nextRoute, {
+  Object? arguments,
+}) {
+  Navigator.of(
+    context,
+  ).pushNamedAndRemoveUntil(nextRoute, (_) => false, arguments: arguments);
 }
 
 /// Settings > Backup: turn it on with Google Drive or iCloud, see its state, back up now, show
@@ -154,26 +191,47 @@ class _WBackupState extends State<WBackup> {
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
     if (_busy) {
-      return Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(context.tr('Working…'))));
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center(child: Text(context.tr('Working…'))),
+      );
     }
     if (!s.backupIsOn) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          WP(context.tr('Your progress is saved on this phone. You can also keep an encrypted copy in your own cloud storage, so a new phone can bring it back.')),
-          WNote(context.tr('The copy is locked with a key made on this phone. Gaâmtachi cannot read it and cannot recover it. Google or Apple will know that you use this app.'), tone: 'warn'),
+          WP(
+            context.tr(
+              'Your progress is saved on this phone. You can also keep an encrypted copy in your own cloud storage, so a new phone can bring it back.',
+            ),
+          ),
+          WNote(
+            context.tr(
+              'The copy is locked with a key made on this phone. Gaâmtachi cannot read it and cannot recover it. Google or Apple will know that you use this app.',
+            ),
+            tone: 'warn',
+          ),
           const WGap(8),
           if (_msg != null) ...[WNote(_msg!, tone: 'warn'), const WGap(8)],
           for (final k in s.backupChoices)
-            WBtn(_backUpWith(k), primary: true, act: (c) {
-              _run(() async {
-                final m = await s.enableBackup(k);
-                if (m == null && c.mounted) Navigator.of(c).pushNamed(R.backupKey);
-                return m;
-              });
-              return kStay;
-            }),
-          WS(context.tr('Backup is optional. The app works the same without it.')),
+            WBtn(
+              _backUpWith(k),
+              primary: true,
+              act: (c) {
+                _run(() async {
+                  final m = await s.enableBackup(k);
+                  if (m == null && c.mounted)
+                    Navigator.of(c).pushNamed(R.backupKey);
+                  return m;
+                });
+                return kStay;
+              },
+            ),
+          WS(
+            context.tr(
+              'Backup is optional. The app works the same without it.',
+            ),
+          ),
         ],
       );
     }
@@ -181,16 +239,28 @@ class _WBackupState extends State<WBackup> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        WRow(context.tr('Kept in'), sub: kind == null ? '' : _providerLabel(context, kind)),
+        WRow(
+          context.tr('Kept in'),
+          sub: kind == null ? '' : _providerLabel(context, kind),
+        ),
         const WGap(8),
         WRow(context.tr('Status'), sub: s.backupStatus),
         const WGap(8),
         if (s.backupDisplaced) ...[
-          WNote(context.tr('Another phone is now the active one for this backup, so this phone has stopped backing up. Nothing was erased.'), tone: 'warn'),
-          WBtn('Use this phone', primary: true, act: (_) {
-            _run(() => s.useThisPhone());
-            return kStay;
-          }),
+          WNote(
+            context.tr(
+              'Another phone is now the active one for this backup, so this phone has stopped backing up. Nothing was erased.',
+            ),
+            tone: 'warn',
+          ),
+          WBtn(
+            'Use this phone',
+            primary: true,
+            act: (_) {
+              _run(() => s.useThisPhone());
+              return kStay;
+            },
+          ),
           const WGap(8),
         ] else if (s.backupNotice != null) ...[
           WNote(s.backupNotice!, tone: 'warn'),
@@ -200,25 +270,44 @@ class _WBackupState extends State<WBackup> {
         FutureBuilder<bool>(
           future: s.backupKeySaved(),
           builder: (c, snap) => snap.data == false
-              ? WNote(c.tr('You have not saved your backup key yet. Without it, a lost phone means a lost backup.'), tone: 'warn')
+              ? WNote(
+                  c.tr(
+                    'You have not saved your backup key yet. Without it, a lost phone means a lost backup.',
+                  ),
+                  tone: 'warn',
+                )
               : const SizedBox.shrink(),
         ),
-        WBtn('Back up now', act: (_) {
-          _run(() async {
-            final r = await s.syncBackup();
-            return r == null || r.ok ? null : s.backupNotice;
-          }, done: tr('Backed up'));
-          return kStay;
-        }),
+        WBtn(
+          'Back up now',
+          act: (_) {
+            _run(() async {
+              final r = await s.syncBackup();
+              return r == null || r.ok ? null : s.backupNotice;
+            }, done: tr('Backed up'));
+            return kStay;
+          },
+        ),
         WRow(context.tr('Your backup key'), to: R.backupKey),
         const WGap(8),
-        WBtn('Delete my backup', act: (c) {
-          () async {
-            if (!await _confirm(c, 'This deletes the backup from your cloud storage and the key from this phone. Your data stays on this phone.', 'Delete')) return;
-            _run(() => s.deleteBackup(), done: tr('Backup deleted. Your data stays on this phone.'));
-          }();
-          return kStay;
-        }),
+        WBtn(
+          'Delete my backup',
+          act: (c) {
+            () async {
+              if (!await _confirm(
+                c,
+                'This deletes the backup from your cloud storage and the key from this phone. Your data stays on this phone.',
+                'Delete',
+              ))
+                return;
+              _run(
+                () => s.deleteBackup(),
+                done: tr('Backup deleted. Your data stays on this phone.'),
+              );
+            }();
+            return kStay;
+          },
+        ),
       ],
     );
   }
@@ -233,7 +322,8 @@ class _ClipboardClearer {
     _t = Timer(d, () async {
       try {
         final now = await Clipboard.getData(Clipboard.kTextPlain);
-        if (now?.text == copied) await Clipboard.setData(const ClipboardData(text: ''));
+        if (now?.text == copied)
+          await Clipboard.setData(const ClipboardData(text: ''));
       } catch (_) {}
     });
   }
@@ -261,9 +351,9 @@ class _WBackupKeyState extends State<WBackupKey> {
       _store!.backupKeyText().then((k) {
         if (mounted) {
           setState(() {
-              _key = k;
-              _loaded = true;
-            });
+            _key = k;
+            _loaded = true;
+          });
         }
       });
     }
@@ -280,42 +370,79 @@ class _WBackupKeyState extends State<WBackupKey> {
     final s = StoreScope.of(context);
     if (!_loaded) return const SizedBox.shrink();
     final key = _key;
-    if (key == null) return WNote(context.tr('Backup is off, so there is no key.'), tone: 'warn');
+    if (key == null)
+      return WNote(
+        context.tr('Backup is off, so there is no key.'),
+        tone: 'warn',
+      );
     final groups = key.split('-');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        WP(context.tr('This key opens your backup on a new phone. Write it down or save it in a password manager.')),
+        WP(
+          context.tr(
+            'This key opens your backup on a new phone. Write it down or save it in a password manager.',
+          ),
+        ),
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(border: Border.all(color: WColors.line), borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(
+            border: Border.all(color: WColors.line),
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: Wrap(
             spacing: 12,
             runSpacing: 6,
             children: [
-              for (final g in groups) Text(g, style: const TextStyle(fontFamily: 'monospace', fontSize: 18, fontWeight: FontWeight.w700)),
+              for (final g in groups)
+                Text(
+                  g,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
             ],
           ),
         ),
         const WGap(8),
-        WNote(context.tr('Anyone with this key and access to your Google or Apple account can read your backup. Gaâmtachi cannot recover it for you.'), tone: 'warn'),
-        WS(context.tr('Other apps on your phone may be able to read what you copy. The copied key is cleared after about a minute.')),
-        WBtn('Copy the key', act: (c) {
-          Clipboard.setData(ClipboardData(text: key));
-          _ClipboardClearer.after(const Duration(seconds: 60), key);
-          wSnack(c, tr('Copied. It will be cleared in a minute.'));
-          return kStay;
-        }),
-        WBtn('I have saved my key', primary: true, act: (c) {
-          s.markBackupKeySaved();
-          // Reached from the first sign-in: on to the walkthrough instead of back.
-          if (ModalRoute.of(c)?.settings.arguments == 'onboarding') {
-            Navigator.of(c).pushNamedAndRemoveUntil(R.companion, (_) => false);
-          } else {
-            Navigator.of(c).maybePop();
-          }
-          return kStay;
-        }),
+        WNote(
+          context.tr(
+            'Anyone with this key and access to your Google or Apple account can read your backup. Gaâmtachi cannot recover it for you.',
+          ),
+          tone: 'warn',
+        ),
+        WS(
+          context.tr(
+            'Other apps on your phone may be able to read what you copy. The copied key is cleared after about a minute.',
+          ),
+        ),
+        WBtn(
+          'Copy the key',
+          act: (c) {
+            Clipboard.setData(ClipboardData(text: key));
+            _ClipboardClearer.after(const Duration(seconds: 60), key);
+            wSnack(c, tr('Copied. It will be cleared in a minute.'));
+            return kStay;
+          },
+        ),
+        WBtn(
+          'I have saved my key',
+          primary: true,
+          act: (c) {
+            s.markBackupKeySaved();
+            // Reached from the first sign-in: on to the walkthrough instead of back.
+            if (ModalRoute.of(c)?.settings.arguments == 'onboarding') {
+              Navigator.of(
+                c,
+              ).pushNamedAndRemoveUntil(R.companion, (_) => false);
+            } else {
+              Navigator.of(c).maybePop();
+            }
+            return kStay;
+          },
+        ),
       ],
     );
   }
@@ -333,7 +460,8 @@ class _WRestoreState extends State<WRestore> {
   bool _busy = false;
   String? _msg;
   bool _filled = false;
-  BackupProviderKind? _only; // set when sign-in already found the backup in one place
+  BackupProviderKind?
+  _only; // set when sign-in already found the backup in one place
 
   @override
   void didChangeDependencies() {
@@ -344,7 +472,8 @@ class _WRestoreState extends State<WRestore> {
       _filled = true;
       // A new Android phone may already have the key from Block Store.
       StoreScope.of(context).suggestedBackupKey().then((k) {
-        if (k != null && mounted && _c.text.isEmpty) setState(() => _c.text = k);
+        if (k != null && mounted && _c.text.isEmpty)
+          setState(() => _c.text = k);
       });
     }
   }
@@ -382,9 +511,13 @@ class _WRestoreState extends State<WRestore> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        WP(context.tr(_only == null
-            ? 'Paste your backup key, then choose where your backup is kept. You will be asked to sign in.'
-            : 'A backup was found in your account. Paste your backup key to bring it here.')),
+        WP(
+          context.tr(
+            _only == null
+                ? 'Paste your backup key, then choose where your backup is kept. You will be asked to sign in.'
+                : 'A backup was found in your account. Paste your backup key to bring it here.',
+          ),
+        ),
         TextField(
           controller: _c,
           enabled: !_busy,
@@ -393,23 +526,38 @@ class _WRestoreState extends State<WRestore> {
           minLines: 2,
           maxLines: 4,
           textCapitalization: TextCapitalization.characters,
-          decoration: InputDecoration(labelText: context.tr('Backup key'), border: const OutlineInputBorder()),
+          decoration: InputDecoration(
+            labelText: context.tr('Backup key'),
+            border: const OutlineInputBorder(),
+          ),
         ),
         const WGap(8),
         if (_msg != null) ...[WNote(_msg!, tone: 'warn'), const WGap(8)],
         if (_busy)
-          Padding(padding: const EdgeInsets.all(12), child: Center(child: Text(context.tr('Restoring…'))))
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Center(child: Text(context.tr('Restoring…'))),
+          )
         else
           for (final k in (_only == null ? s.backupChoices : [_only!]))
-            WBtn(_restoreFrom(k), primary: true, act: (_) {
-              _go(k);
-              return kStay;
-            }),
+            WBtn(
+              _restoreFrom(k),
+              primary: true,
+              act: (_) {
+                _go(k);
+                return kStay;
+              },
+            ),
         if (_only != null && !_busy)
-          WLink('Continue without restoring', act: (c) {
-            Navigator.of(c).pushNamedAndRemoveUntil(R.companion, (_) => false);
-            return kStay;
-          }),
+          WLink(
+            'Continue without restoring',
+            act: (c) {
+              Navigator.of(
+                c,
+              ).pushNamedAndRemoveUntil(R.companion, (_) => false);
+              return kStay;
+            },
+          ),
         WS(context.tr('A wrong key changes nothing on this phone.')),
       ],
     );
@@ -450,7 +598,11 @@ class _WAdvisorAgreeState extends State<WAdvisorAgree> {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    if (_busy) return Padding(padding: const EdgeInsets.all(12), child: Center(child: Text(context.tr('Working…'))));
+    if (_busy)
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: Center(child: Text(context.tr('Working…'))),
+      );
     return FutureBuilder<bool>(
       future: s.advisorSignedIn(),
       builder: (c, snap) {
@@ -460,22 +612,35 @@ class _WAdvisorAgreeState extends State<WAdvisorAgree> {
           children: [
             if (_msg != null) ...[WNote(_msg!, tone: 'warn'), const WGap(8)],
             if (signedIn)
-              WBtn('Agree and continue', primary: true, act: (_) {
-                _go(null);
-                return kStay;
-              })
-            else ...[
-              for (final k in s.advisorSignInChoices)
-                WBtn(k == IdentityKind.google ? 'Agree and sign in with Google' : 'Agree and sign in with Apple',
-                    primary: k == s.advisorSignInChoices.first, act: (_) {
-                  _go(k);
-                  return kStay;
-                }),
-              if (s.advisorSignInChoices.isEmpty)
-                WBtn('Agree and continue', primary: true, act: (_) {
+              WBtn(
+                'Agree and continue',
+                primary: true,
+                act: (_) {
                   _go(null);
                   return kStay;
-                }),
+                },
+              )
+            else ...[
+              for (final k in s.advisorSignInChoices)
+                WBtn(
+                  k == IdentityKind.google
+                      ? 'Agree and sign in with Google'
+                      : 'Agree and sign in with Apple',
+                  primary: k == s.advisorSignInChoices.first,
+                  act: (_) {
+                    _go(k);
+                    return kStay;
+                  },
+                ),
+              if (s.advisorSignInChoices.isEmpty)
+                WBtn(
+                  'Agree and continue',
+                  primary: true,
+                  act: (_) {
+                    _go(null);
+                    return kStay;
+                  },
+                ),
             ],
           ],
         );
@@ -500,16 +665,25 @@ class _WAdvisorDeleteState extends State<WAdvisorDelete> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_msg != null) ...[WNote(_msg!, tone: 'warn'), const WGap(8)],
-        WBtn('Delete my Advisor data', act: (c) {
-          () async {
-            if (!await _confirm(c, 'This asks the Advisor server to erase your consent record and your monthly count, and turns the Advisor off. It also resets your monthly limit.', 'Delete')) return;
-            final m = await s.deleteAdvisorData();
-            if (!mounted) return;
-            setState(() => _msg = m);
-            if (m == null && c.mounted) wSnack(c, tr('Advisor data deleted.'));
-          }();
-          return kStay;
-        }),
+        WBtn(
+          'Delete my Advisor data',
+          act: (c) {
+            () async {
+              if (!await _confirm(
+                c,
+                'This asks the Advisor server to erase your consent record and your monthly count, and turns the Advisor off. It also resets your monthly limit.',
+                'Delete',
+              ))
+                return;
+              final m = await s.deleteAdvisorData();
+              if (!mounted) return;
+              setState(() => _msg = m);
+              if (m == null && c.mounted)
+                wSnack(c, tr('Advisor data deleted.'));
+            }();
+            return kStay;
+          },
+        ),
       ],
     );
   }

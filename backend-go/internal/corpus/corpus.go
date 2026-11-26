@@ -31,6 +31,7 @@ type Doc struct {
 	ID, Title, Version, Language, Source, Checksum string
 	DocType                                        string
 	License                                        string
+	PermissionStatus                               string
 	Body                                           string
 }
 
@@ -81,10 +82,18 @@ func Parse(content string) (Doc, error) {
 			d.DocType = v
 		case "license":
 			d.License = v
+		case "permission_status":
+			d.PermissionStatus = v
 		}
 	}
 	if !closed {
 		return d, errors.New("header is not closed with ---")
+	}
+	if strings.EqualFold(strings.Trim(d.License, `"'`), "REVIEW REQUIRED") {
+		return d, errors.New("review-required draft cannot be loaded before license and permission approval")
+	}
+	if d.PermissionStatus != "" && !strings.EqualFold(strings.Trim(d.PermissionStatus, `"'`), "cleared") {
+		return d, fmt.Errorf("permission_status %q is not cleared", d.PermissionStatus)
 	}
 	if d.DocType == "" {
 		d.DocType = "guideline"

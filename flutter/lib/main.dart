@@ -7,6 +7,12 @@ import 'app/bootstrap.dart';
 import 'app/routes.dart';
 import 'domain/events.dart';
 import 'services/home_widget_service.dart';
+import 'store/app_store.dart';
+
+String initialRouteForStore(AppStore store) =>
+    store.log.any((event) => event.type == EventType.accountCreated)
+    ? R.home
+    : R.main;
 
 /// Real app: encrypted event log, device clock, no demo seed. Android, iOS and the browser.
 /// For the clickable prototype with seeded history, use `main_demo.dart`.
@@ -19,12 +25,11 @@ Future<void> main() async {
   }
 
   final store = await openProductionStore();
-  final hasAccount = store.log.any((e) => e.type == EventType.accountCreated);
 
   // Refresh widget on app launch
   if (store.widgetEnabled) {
     await store.refreshWidget();
   }
 
-  runApp(GaamtachiApp(store: store, initialRoute: hasAccount ? R.home : R.main));
+  runApp(GaamtachiApp(store: store, initialRoute: initialRouteForStore(store)));
 }

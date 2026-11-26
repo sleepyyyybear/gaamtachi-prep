@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 
 /// High-level device platform kind.
 enum DevicePlatformKind {
@@ -36,6 +36,7 @@ class DeviceProfile {
     this.socModel,
     this.hasNeuralEngine = false,
     this.hasNpu = false,
+    this.hasArmDotProd = true,
   });
 
   /// The operating platform of the device.
@@ -53,15 +54,58 @@ class DeviceProfile {
   /// Whether the hardware features a modern NPU with vendor driver acceleration.
   final bool hasNpu;
 
-  /// Minimum RAM required to host a ~0.8B-1B 4-bit quant (IQ4_NL) safely
-  /// without triggering aggressive OS memory pressure kills.
+  /// Whether the CPU supports ARMv8.2+ dot-product instructions (`asimddp` / `dotprod`),
+  /// required on Android (2021+ midrange) for acceptable quantized LLM throughput.
+  final bool hasArmDotProd;
+
+  /// Minimum RAM required on iOS (and desktop) to host a ~0.8B-1B 4-bit quant
+  /// (IQ4_NL) safely without triggering aggressive OS memory pressure kills.
   static const int minMemoryForLlmMb = 3800;
+
+  /// Minimum RAM required on Android (6 GB) to run local LLM inference safely.
+  static const int minMemoryForAndroidLlmMb = 6144;
 
   /// Minimum RAM required for flagship high-throughput native runtimes.
   static const int minMemoryForNativeMb = 6144;
 
+  /// Minimum Apple A-series SoC generation for iOS local LLM (A14 = iPhone 12).
+  static const int minAppleASeriesForLlm = 14;
+
+  /// Minimum iPhone hardware major identifier for local LLM (`iPhone13,*` = iPhone 12).
+  static const int minIphoneMajorForLlm = 13;
+
+  /// Minimum RAM required for local inference on this [platform].
+  int get minMemoryRequiredMb => platform == DevicePlatformKind.android
+      ? minMemoryForAndroidLlmMb
+      : minMemoryForLlmMb;
+
   /// Whether this profile has sufficient memory to attempt local inference.
-  bool get hasSufficientMemory => totalMemoryMb >= minMemoryForLlmMb;
+  bool get hasSufficientMemory => totalMemoryMb >= minMemoryRequiredMb;
+
+  /// Whether this device meets the minimum hardware requirements for local LLM.
+  ///
+  /// * On Android: requires >= 6144 MB (6 GB) RAM and ARMv8.2+ `dotprod` (`hasArmDotProd`).
+  /// * On iOS: requires >= 3800 MB RAM and iPhone 12 (`Apple A14 Bionic` / `iPhone13,*`)
+  ///   or newer when [socModel] is known.
+  bool get isSupportedForLlm {
+    if (!hasSufficientMemory) return false;
+    if (platform == DevicePlatformKind.android && !hasArmDotProd) {
+      return false;
+    }
+    if (platform == DevicePlatformKind.ios && socModel != null) {
+      final aMatch = RegExp(r'\bA(\d+)\b', caseSensitive: false).firstMatch(socModel!);
+      if (aMatch != null) {
+        final gen = int.tryParse(aMatch.group(1)!);
+        if (gen != null && gen < minAppleASeriesForLlm) return false;
+      }
+      final iphoneMatch = RegExp(r'\biPhone(\d+),', caseSensitive: false).firstMatch(socModel!);
+      if (iphoneMatch != null) {
+        final major = int.tryParse(iphoneMatch.group(1)!);
+        if (major != null && major < minIphoneMajorForLlm) return false;
+      }
+    }
+    return true;
+  }
 }
 
 /// Evaluates device profiles and selects the optimal LLM backend.
@@ -79,7 +123,7 @@ class DeviceProfiler {
     bool preferEfficiency = true,
     bool forceLlamaCpp = false,
   }) {
-    if (!profile.hasSufficientMemory) {
+    if (!profile.isSupportedForLlm) {
       return LlmBackendType.disabled;
     }
 
@@ -133,6 +177,7 @@ class DeviceProfiler {
     int totalMemoryMb = 8192,
     bool? hasNeuralEngine,
     bool? hasNpu,
+    bool? hasArmDotProd,
   }) {
     final platform = detectHostPlatform();
     return DeviceProfile(
@@ -141,6 +186,25 @@ class DeviceProfiler {
       hasNeuralEngine: hasNeuralEngine ??
           (platform == DevicePlatformKind.ios || platform == DevicePlatformKind.macos),
       hasNpu: hasNpu ?? (platform == DevicePlatformKind.android),
+      hasArmDotProd: hasArmDotProd ??
+          (platform == DevicePlatformKind.android ? _detectAndroidDotProd() : true),
     );
+  }
+
+  /// Checks `/proc/cpuinfo` on Android for the `asimddp` (ARMv8.2+ dotprod) flag.
+  /// Returns `true` if `/proc/cpuinfo` is unavailable or has no `Features` line.
+  static bool _detectAndroidDotProd() {
+    try {
+      final cpuInfo = File('/proc/cpuinfo').readAsStringSync();
+      final featuresLines = cpuInfo
+          .split('\n')
+          .where((l) => l.toLowerCase().startsWith('features'));
+      if (featuresLines.isEmpty) return true;
+      return featuresLines.any(
+        (l) => RegExp(r'\basimddp\b', caseSensitive: false).hasMatch(l),
+      );
+    } catch (_) {
+      return true;
+    }
   }
 }

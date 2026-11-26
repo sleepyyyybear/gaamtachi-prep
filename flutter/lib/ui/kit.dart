@@ -1147,7 +1147,6 @@ class _WHelpCardState extends State<WHelpCard> {
               StoreScope.of(c).enterPetOnly();
               return kStay;
             }),
-          if (!t.reviewed && s.prototype) WNote('Wording for clinician and counsellor review.', tone: 'review'),
         ]),
       ],
     );
@@ -2083,7 +2082,6 @@ class WLearningCard extends StatelessWidget {
           WH(c.title),
           WP(c.body),
           if (c.source != null) WS(context.tr('Source: {x}', {'x': c.source!})),
-          if (!c.reviewed && s.prototype) WNote('Wording for clinician review.', tone: 'review'),
         ]),
         WBtn(label, primary: true, to: R.petRoom, act: (_) {
           s.readCard();
@@ -2095,7 +2093,7 @@ class WLearningCard extends StatelessWidget {
         }),
         WLink('Not now', to: R.petRoom),
         if (s.cardPaysToday)
-          WS(context.tr(s.prototype ? 'Once a day for coins. These cards are drafts until a clinician has reviewed them.' : 'Once a day for coins.')),
+          WS(context.tr('Once a day for coins.')),
       ],
     );
   }

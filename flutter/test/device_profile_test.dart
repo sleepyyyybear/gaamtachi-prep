@@ -4,14 +4,20 @@ import 'package:gaamtachi/models/llm_engine_factory.dart';
 import 'package:gaamtachi/models/local_llm_engine.dart';
 
 class FakeLlmEngine implements LocalLlmEngine {
-  FakeLlmEngine({required this.backendType, this.shouldFailInit = false});
+  FakeLlmEngine({
+    required this.backendType,
+    this.shouldFailInit = false,
+    this.shouldFailDispose = false,
+  });
 
   @override
   final LlmBackendType backendType;
   final bool shouldFailInit;
+  final bool shouldFailDispose;
 
   bool _isLoaded = false;
   bool _disposed = false;
+  int initializeCalls = 0;
 
   @override
   bool get isLoaded => _isLoaded && !_disposed;
@@ -21,6 +27,7 @@ class FakeLlmEngine implements LocalLlmEngine {
     required String modelPath,
     Map<String, dynamic> config = const {},
   }) async {
+    initializeCalls++;
     if (shouldFailInit) {
       throw StateError('Simulated native init failure');
     }
@@ -49,6 +56,9 @@ class FakeLlmEngine implements LocalLlmEngine {
 
   @override
   Future<void> dispose() async {
+    if (shouldFailDispose) {
+      throw StateError('Simulated dispose failure');
+    }
     _disposed = true;
     _isLoaded = false;
   }
@@ -80,16 +90,28 @@ void main() {
       expect(backend, LlmBackendType.mlxSwift);
     });
 
-    test('Older iPhone (4GB RAM, lacks flagship NE profile) falls back to llama.cpp', () {
+    test('iPhone 12 (4GB RAM, Apple A14 Bionic) falls back to llama.cpp', () {
       const profile = DeviceProfile(
         platform: DevicePlatformKind.ios,
         totalMemoryMb: 4096,
-        socModel: 'Apple A13 Bionic',
-        hasNeuralEngine: false,
+        socModel: 'Apple A14 Bionic',
+        hasNeuralEngine: true,
       );
 
       final backend = DeviceProfiler.resolveBackend(profile);
       expect(backend, LlmBackendType.llamaCpp);
+    });
+
+    test('Pre-iPhone 12 (Apple A13 Bionic / iPhone 11, 4GB RAM) is disabled', () {
+      const profile = DeviceProfile(
+        platform: DevicePlatformKind.ios,
+        totalMemoryMb: 4096,
+        socModel: 'Apple A13 Bionic',
+        hasNeuralEngine: true,
+      );
+
+      expect(profile.isSupportedForLlm, isFalse);
+      expect(DeviceProfiler.resolveBackend(profile), LlmBackendType.disabled);
     });
 
     test('Low-end iPhone / iPad (<3.8GB RAM) is disabled to prevent OOM', () {
@@ -114,16 +136,40 @@ void main() {
       expect(backend, LlmBackendType.liteRtLm);
     });
 
-    test('Mid-range Android (6GB RAM, no dedicated NPU) falls back to llama.cpp', () {
+    test('Mid-range Android (6GB RAM, ARMv8.2+ dotprod, no NPU) falls back to llama.cpp', () {
       const profile = DeviceProfile(
         platform: DevicePlatformKind.android,
         totalMemoryMb: 6144,
         socModel: 'Snapdragon 7s Gen 2',
         hasNpu: false,
+        hasArmDotProd: true,
       );
 
       final backend = DeviceProfiler.resolveBackend(profile);
       expect(backend, LlmBackendType.llamaCpp);
+    });
+
+    test('Android without ARMv8.2+ dotprod (even with 8GB RAM) is disabled', () {
+      const profile = DeviceProfile(
+        platform: DevicePlatformKind.android,
+        totalMemoryMb: 8192,
+        hasNpu: true,
+        hasArmDotProd: false,
+      );
+
+      expect(profile.isSupportedForLlm, isFalse);
+      expect(DeviceProfiler.resolveBackend(profile), LlmBackendType.disabled);
+    });
+
+    test('Android with <6GB RAM (e.g. 4GB) is disabled to prevent OOM', () {
+      const profile = DeviceProfile(
+        platform: DevicePlatformKind.android,
+        totalMemoryMb: 4096,
+        hasNpu: true,
+      );
+
+      expect(profile.hasSufficientMemory, isFalse);
+      expect(DeviceProfiler.resolveBackend(profile), LlmBackendType.disabled);
     });
 
     test('forceLlamaCpp overrides native on flagship hardware', () {
@@ -164,6 +210,58 @@ void main() {
 
       expect(engine, isNotNull);
       expect(engine!.backendType, LlmBackendType.coreMl);
+    });
+
+    test('falls back when disposing a failed native engine also throws', () async {
+      const profile = DeviceProfile(
+        platform: DevicePlatformKind.ios,
+        totalMemoryMb: 8192,
+        hasNeuralEngine: true,
+      );
+      final native = FakeLlmEngine(
+        backendType: LlmBackendType.coreMl,
+        shouldFailInit: true,
+        shouldFailDispose: true,
+      );
+      final fallback = FakeLlmEngine(backendType: LlmBackendType.llamaCpp);
+
+      final loaded = await LlmEngineFactory.loadWithFallback(
+        profile: profile,
+        modelPath: '/models/qwen.gguf',
+        ggufFallbackModelPath: '/models/qwen.gguf',
+        customNativeEngine: native,
+        customLlamaEngine: fallback,
+      );
+
+      expect(loaded, same(fallback));
+      expect(loaded!.isLoaded, isTrue);
+    });
+
+    test('forces GGUF loads through llama.cpp instead of native plugins', () async {
+      const profile = DeviceProfile(
+        platform: DevicePlatformKind.android,
+        totalMemoryMb: 12288,
+        hasNpu: true,
+      );
+      final native = FakeLlmEngine(
+        backendType: LlmBackendType.liteRtLm,
+        shouldFailInit: true,
+      );
+      final llama = FakeLlmEngine(backendType: LlmBackendType.llamaCpp);
+
+      final loaded = await LlmEngineFactory.loadWithFallback(
+        profile: profile,
+        modelPath: '/models/qwen35.gguf',
+        ggufFallbackModelPath: '/models/qwen35.gguf',
+        forceLlamaCpp: true,
+        customNativeEngine: native,
+        customLlamaEngine: llama,
+      );
+
+      expect(loaded, same(llama));
+      expect(native.initializeCalls, 0);
+      expect(llama.initializeCalls, 1);
+      expect(loaded!.isLoaded, isTrue);
     });
 
     test('LlmChatMessage and LlmGenerationParams serialize properly', () {

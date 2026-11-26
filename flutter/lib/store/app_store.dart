@@ -1,6 +1,5 @@
 import 'dart:async';
 
-
 import 'package:flutter/foundation.dart';
 
 import '../app/routes.dart';
@@ -23,10 +22,14 @@ import '../domain/history.dart';
 import '../domain/home_state.dart';
 import '../domain/projection.dart';
 import '../domain/setup_validation.dart';
+import '../models/device_profile.dart';
 import '../models/local_llm_engine.dart';
+import '../models/model_loader.dart';
+import '../models/model_catalog.dart';
 import '../services/advisor_gateway.dart';
 import '../services/advisor_redactor.dart';
 import '../services/edge_advisor_gateway.dart';
+import '../services/model_download_service.dart';
 import '../services/pet_answerer.dart';
 import '../services/rag_knowledge_service.dart';
 import '../services/phone_dialer.dart';
@@ -103,16 +106,25 @@ class AppStore extends ChangeNotifier {
     PinGuard? petPin,
     this.background = const NoopBackgroundBackup(),
     this.backupJitter = _noJitter,
+    ModelDownloadService? modelDownloader,
+    DeviceProfile? deviceProfile,
+    this.modelManifestJson,
+    this.installModelBundle,
+    this.isModelBundleInstalled,
     DateTime? start,
     this.clock,
     bool seedDemo = true,
-  })  : pinGuard = pin ?? PinGuard(MemoryPinStorage(), iterations: 1000),
-        petPinGuard = petPin ?? PinGuard(MemoryPinStorage(), iterations: 1000, prefix: 'petpin'),
-        repo = repo ?? InMemoryEventRepository(),
-        timeline = ClinicalTimeline(config),
-        pet = pet ?? FaqPetAnswerer.standard(allowDrafts: seedDemo),
-        prototype = seedDemo,
-        _base = start ?? DateTime(2026, 10, 23, 20, 5) {
+  }) : pinGuard = pin ?? PinGuard(MemoryPinStorage(), iterations: 1000),
+       petPinGuard =
+           petPin ??
+           PinGuard(MemoryPinStorage(), iterations: 1000, prefix: 'petpin'),
+       _deviceProfile = deviceProfile ?? DeviceProfiler.current(),
+       repo = repo ?? InMemoryEventRepository(),
+       timeline = ClinicalTimeline(config),
+       pet = pet ?? FaqPetAnswerer.standard(),
+       modelDownloader = modelDownloader ?? ModelDownloadService(),
+       prototype = seedDemo,
+       _base = start ?? DateTime(2026, 10, 23, 20, 5) {
     if (seedDemo) _seed();
     _rebuild();
     _syncReminders();
@@ -122,6 +134,12 @@ class AppStore extends ChangeNotifier {
   final BackgroundBackup background;
   final PinGuard petPinGuard;
   final EventRepository repo;
+  final DeviceProfile _deviceProfile;
+
+  DeviceProfile get deviceProfile => _deviceProfile;
+
+  LlmBackendType get inferenceBackend =>
+      DeviceProfiler.resolveBackend(_deviceProfile);
 
   /// True for the clickable prototype (demo history, demo clock, Prototype
   /// buttons). False in the real app.
@@ -130,6 +148,7 @@ class AppStore extends ChangeNotifier {
   /// Real device clock in production (`DateTime.now`). Null keeps the fixed
   /// demo clock, which only moves when the Prototype buttons advance it.
   final DateTime Function()? clock;
+
   /// Which clinical settings applied when. Starts with the built-in settings; a
   /// signed update adds an entry that applies from the moment it arrives.
   ClinicalTimeline timeline;
@@ -153,11 +172,126 @@ class AppStore extends ChangeNotifier {
   RagKnowledgeService? rag;
 
   /// The models load after the app has started; the checks switch on when they are ready.
-  void useModels({SemanticSafetyNet? semantic, LocalLlmEngine? llm, RagKnowledgeService? rag}) {
+  void useModels({
+    SemanticSafetyNet? semantic,
+    LocalLlmEngine? llm,
+    RagKnowledgeService? rag,
+  }) {
     if (semantic != null) this.semantic = semantic;
     if (llm != null) this.llm = llm;
     if (rag != null) this.rag = rag;
   }
+
+  final ModelDownloadService modelDownloader;
+  final String? modelManifestJson;
+  final Future<void> Function()? installModelBundle;
+  final Future<bool> Function()? isModelBundleInstalled;
+  bool isDownloadingModel = false;
+  double modelDownloadProgress = 0.0;
+  String? modelDownloadStatus;
+  String? modelDownloadError;
+
+  bool get supportsDeviceModelSetup =>
+      modelManifestJson != null &&
+      installModelBundle != null &&
+      isModelBundleInstalled != null;
+
+  Future<bool> checkModelsProvisioned() => modelDownloader.isProvisioned();
+
+  Future<bool> checkDeviceSetupComplete() async {
+    if (!supportsDeviceModelSetup) return true;
+    try {
+      if (!await isModelBundleInstalled!()) return false;
+      return await checkModelsProvisioned();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> installBundledModelAssets() async {
+    final installer = installModelBundle;
+    if (installer == null) {
+      throw StateError('Bundled model data is not configured.');
+    }
+    await installer();
+  }
+
+  Future<void> loadProvisionedModels() async {
+    final models = await loadModels(
+      allowUnpinnedManifest: true,
+      deviceProfile: deviceProfile,
+    );
+    useModels(semantic: models.semantic, llm: models.llm, rag: models.rag);
+    debugPrint(
+      '[model-setup] provisioned load result: '
+      'llm=${models.llm != null}, rag=${models.rag != null}; '
+      'notes=${models.report.notes.join('; ')}',
+    );
+  }
+
+  Future<bool> downloadAndLoadModels({
+    String? repo,
+    String? branch,
+    Map<String, String>? customFileUrls,
+  }) async {
+    if (isDownloadingModel) return false;
+    isDownloadingModel = true;
+    modelDownloadProgress = 0.0;
+    modelDownloadStatus = 'Starting download…';
+    modelDownloadError = null;
+    notifyListeners();
+
+    try {
+      await modelDownloader.provisionModels(
+        repo: repo,
+        branch: branch,
+        manifestJson: modelManifestJson,
+        customFileUrls: {...kModelDownloadUrls, ...?customFileUrls},
+        onProgress: (p) {
+          modelDownloadProgress = p.fraction;
+          modelDownloadStatus =
+              'Downloading ${p.fileName} (${(p.fraction * 100).toStringAsFixed(0)}%)…';
+          notifyListeners();
+        },
+      );
+
+      modelDownloadStatus = 'Loading models…';
+      notifyListeners();
+
+      final m = await loadModels(
+        allowUnpinnedManifest: true,
+        deviceProfile: deviceProfile,
+      );
+      useModels(semantic: m.semantic, llm: m.llm, rag: m.rag);
+
+      final ready = m.llm != null && m.rag != null;
+      debugPrint(
+        '[model-setup] load result: llm=${m.llm != null}, '
+        'rag=${m.rag != null}; notes=${m.report.notes.join('; ')}',
+      );
+      modelDownloadStatus = ready
+          ? 'Models loaded successfully'
+          : 'Required models did not load';
+      if (!ready) {
+        final details = m.report.notes.isNotEmpty
+            ? ' (${m.report.notes.join('; ')})'
+            : '';
+        modelDownloadError =
+            'The required language and knowledge models could not be loaded.$details';
+      }
+      isDownloadingModel = false;
+      notifyListeners();
+      return ready;
+    } catch (e) {
+      debugPrint('[model-setup] download/load failed: $e');
+      modelDownloadError = e.toString();
+      modelDownloadStatus = 'Download failed';
+      isDownloadingModel = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
   final PetAnswerer pet;
   final AdvisorGateway advisor;
 
@@ -241,7 +375,7 @@ class AppStore extends ChangeNotifier {
         now,
         wording: p.settings['reminderText'] as String?,
         enabled: p.settings['remindersHere'] != false,
-      )
+      ),
     ]; // a copy: the planner may return a const empty list
     final c = checkInAt;
     if (c != null && c.isAfter(now)) plans.add(ReminderPlanner.checkIn(c));
@@ -286,7 +420,9 @@ class AppStore extends ChangeNotifier {
   bool get clinicsStale => directory.isStale(now);
 
   /// Shown under the title on the clinic screen.
-  String get clinicsNote => tr('Last updated {d}. Works without internet.', {'d': _fmtDate(directory.updatedAt)});
+  String get clinicsNote => tr('Last updated {d}. Works without internet.', {
+    'd': _fmtDate(directory.updatedAt),
+  });
 
   /// Opens the dialer with the hotline number. Nothing is logged.
   Future<bool> callHotline() => dialer.dial(directory.hotline.number);
@@ -297,7 +433,8 @@ class AppStore extends ChangeNotifier {
   String? _pendingHelpTopic;
 
   /// The safety router found a topic; the Help card opens on it.
-  void _aimHelp(SafetyResult hit) => _pendingHelpTopic = helpTopicForCategory(hit.category);
+  void _aimHelp(SafetyResult hit) =>
+      _pendingHelpTopic = helpTopicForCategory(hit.category);
 
   /// Read once by the Help card when it opens. A plain tap on Help, with no
   /// message behind it, finds nothing and opens on the first topic, so an old
@@ -354,7 +491,9 @@ class AppStore extends ChangeNotifier {
   String get backupStatus {
     if (!_backupWanted) return tr('Off');
     final t = lastBackupAt;
-    return t == null ? tr('On') : tr('On · last backed up {t}', {'t': _fmtDate(t)});
+    return t == null
+        ? tr('On')
+        : tr('On · last backed up {t}', {'t': _fmtDate(t)});
   }
 
   /// The last few times coins were earned, newest first.
@@ -373,19 +512,22 @@ class AppStore extends ChangeNotifier {
   List<ConsentLine> get consentHistory => History.consents(_log);
 
   /// The latest answer for a scope, or null if never asked.
-  bool? consentNow(String scope) => p.consent.containsKey(scope) ? p.consent[scope] : null;
+  bool? consentNow(String scope) =>
+      p.consent.containsKey(scope) ? p.consent[scope] : null;
 
   List<JourneyStep> get journey => [
-        for (final d in game.milestoneDays)
-          JourneyStep(
-            d,
-            game.milestoneFreezeDays.contains(d),
-            p.claimedGifts.contains(d)
-                ? JourneyStatus.done
-                : (p.pendingGifts.contains(d) ? JourneyStatus.ready : JourneyStatus.ahead),
-            d - p.together < 0 ? 0 : d - p.together,
-          ),
-      ];
+    for (final d in game.milestoneDays)
+      JourneyStep(
+        d,
+        game.milestoneFreezeDays.contains(d),
+        p.claimedGifts.contains(d)
+            ? JourneyStatus.done
+            : (p.pendingGifts.contains(d)
+                  ? JourneyStatus.ready
+                  : JourneyStatus.ahead),
+        d - p.together < 0 ? 0 : d - p.together,
+      ),
+  ];
 
   // ---- the companion: which animal, and what it is called ----------------------------
 
@@ -479,7 +621,8 @@ class AppStore extends ChangeNotifier {
     return v == 'gentle' || v == 'strict' ? v as String : 'standard';
   }
 
-  static int followUpsFor(String tone) => tone == 'gentle' ? 0 : (tone == 'strict' ? 3 : 2);
+  static int followUpsFor(String tone) =>
+      tone == 'gentle' ? 0 : (tone == 'strict' ? 3 : 2);
 
   void setPetTone(String tone) {
     if (tone != 'gentle' && tone != 'standard' && tone != 'strict') return;
@@ -503,8 +646,7 @@ class AppStore extends ChangeNotifier {
         } finally {
           _backupBusy = false;
         }
-      })()
-          .timeout(lastUploadTimeout);
+      })().timeout(lastUploadTimeout);
     } catch (_) {
       return FinalUpload.offline;
     }
@@ -515,7 +657,8 @@ class AppStore extends ChangeNotifier {
   /// lost without the person saying so; they can try again or log out anyway ([force]).
   Future<LogOutOutcome> logOut({bool force = false}) async {
     final r = await _lastUpload();
-    if (!force && (r == FinalUpload.offline || r == FinalUpload.refused)) return LogOutOutcome.couldNotUpload;
+    if (!force && (r == FinalUpload.offline || r == FinalUpload.refused))
+      return LogOutOutcome.couldNotUpload;
     eraseThisPhone();
     return LogOutOutcome.done;
   }
@@ -527,7 +670,9 @@ class AppStore extends ChangeNotifier {
   }
 
   bool get _backupWanted =>
-      backup != null && p.consent['backup'] == true && p.settings['backupOn'] != false;
+      backup != null &&
+      p.consent['backup'] == true &&
+      p.settings['backupOn'] != false;
 
   void _scheduleBackup() {
     if (!_backupWanted || (_backupTimer?.isActive ?? false)) return;
@@ -553,11 +698,17 @@ class AppStore extends ChangeNotifier {
           notifyListeners();
           return null;
         case BackupEnable.alreadyExists:
-          return tr('A backup from another phone is already in this account. Use "I already have a backup" on the first screen to bring it here.');
+          return tr(
+            'A backup from another phone is already in this account. Use "I already have a backup" on the first screen to bring it here.',
+          );
         case BackupEnable.authNeeded:
-          return tr('Gaâmtachi was not allowed to use your cloud storage. Try again and allow it.');
+          return tr(
+            'Gaâmtachi was not allowed to use your cloud storage. Try again and allow it.',
+          );
         case BackupEnable.offline:
-          return tr('Could not reach your cloud storage. Nothing was changed. Try again when you are online.');
+          return tr(
+            'Could not reach your cloud storage. Nothing was changed. Try again when you are online.',
+          );
       }
     } finally {
       _backupBusy = false;
@@ -589,7 +740,10 @@ class AppStore extends ChangeNotifier {
     _backupBusy = true;
     try {
       final r = await b.useThisPhone();
-      if (!r.ok) return tr('Could not reach your cloud storage. Try again when you are online.');
+      if (!r.ok)
+        return tr(
+          'Could not reach your cloud storage. Try again when you are online.',
+        );
       backupDisplaced = false;
       lastBackupAt = now;
       notifyListeners();
@@ -604,25 +758,34 @@ class AppStore extends ChangeNotifier {
   /// Returns null when backup is off or not set up.
   Future<BackupResult?> syncBackup() async {
     final b = backup;
-    if (b == null || _backupBusy || !_backupWanted || !await b.isEnabled()) return null;
+    if (b == null || _backupBusy || !_backupWanted || !await b.isEnabled())
+      return null;
     _backupBusy = true;
     try {
       await flush();
       final r = await b.sync();
       if (r.error is BackupDisplaced) {
         backupDisplaced = true;
-        backupNotice = tr('Another phone is now the active one for your backup. This phone has stopped backing up. You can use this phone again in Settings > Backup.');
+        backupNotice = tr(
+          'Another phone is now the active one for your backup. This phone has stopped backing up. You can use this phone again in Settings > Backup.',
+        );
         notifyListeners();
         return r;
       }
       if (!r.ok) {
         backupNotice = r.error is BackupCorrupt
-            ? tr('Your backup key no longer opens the backup in your cloud storage. Check Settings > Backup.')
+            ? tr(
+                'Your backup key no longer opens the backup in your cloud storage. Check Settings > Backup.',
+              )
             : r.error is BackupAuthLost
-                ? tr('Backup needs you to allow cloud storage again. Open Settings > Backup.')
-                : r.error is BackupQuotaExceeded
-                    ? tr('Your cloud storage is full, so the backup could not be saved.')
-                    : tr('Backup is waiting for a connection.');
+            ? tr(
+                'Backup needs you to allow cloud storage again. Open Settings > Backup.',
+              )
+            : r.error is BackupQuotaExceeded
+            ? tr(
+                'Your cloud storage is full, so the backup could not be saved.',
+              )
+            : tr('Backup is waiting for a connection.');
         notifyListeners();
       } else {
         backupDisplaced = false;
@@ -640,7 +803,10 @@ class AppStore extends ChangeNotifier {
   }
 
   /// New phone. Returns null on success, else a short message for the user.
-  Future<String?> restoreFromBackup(BackupProviderKind kind, String keyText) async {
+  Future<String?> restoreFromBackup(
+    BackupProviderKind kind,
+    String keyText,
+  ) async {
     final b = backup;
     if (b == null) return tr('Backup is not available in this build.');
     final r = await b.restore(kind, keyText);
@@ -650,7 +816,9 @@ class AppStore extends ChangeNotifier {
         await hydrate();
         return null;
       case BackupRestore.badKey:
-        return tr('That key is not complete. Check every group of letters and numbers.');
+        return tr(
+          'That key is not complete. Check every group of letters and numbers.',
+        );
       case BackupRestore.noBackup:
         return tr('No backup found in this account.');
       case BackupRestore.wrongKey:
@@ -658,9 +826,13 @@ class AppStore extends ChangeNotifier {
       case BackupRestore.corrupt:
         return tr('This backup could not be read completely.');
       case BackupRestore.authNeeded:
-        return tr('Gaâmtachi was not allowed to use your cloud storage. Try again and allow it.');
+        return tr(
+          'Gaâmtachi was not allowed to use your cloud storage. Try again and allow it.',
+        );
       case BackupRestore.offline:
-        return tr('Could not reach your cloud storage. Nothing was changed. Try again when you are online.');
+        return tr(
+          'Could not reach your cloud storage. Nothing was changed. Try again when you are online.',
+        );
     }
   }
 
@@ -680,7 +852,9 @@ class AppStore extends ChangeNotifier {
       _syncBackground();
       return null;
     } catch (_) {
-      backupNotice = tr('Could not reach your cloud storage. Try again when you are online.');
+      backupNotice = tr(
+        'Could not reach your cloud storage. Try again when you are online.',
+      );
       notifyListeners();
       return backupNotice;
     }
@@ -719,12 +893,15 @@ class AppStore extends ChangeNotifier {
   /// Clock moved on its own (app resumed, timezone changed, day rolled over).
   void onClockTick() {
     final c = checkInAt;
-    if (c != null && !c.isAfter(now)) setSetting('checkIn', false); // it has been sent; switch goes back off
+    if (c != null && !c.isAfter(now))
+      setSetting('checkIn', false); // it has been sent; switch goes back off
     _closeMissedSlots();
     _syncReminders();
     _syncBackground();
     _scheduleBackup();
-    unawaited(refreshClinics()); // only goes to the network when a week has passed
+    unawaited(
+      refreshClinics(),
+    ); // only goes to the network when a week has passed
     unawaited(refreshConfig());
     notifyListeners();
   }
@@ -757,7 +934,12 @@ class AppStore extends ChangeNotifier {
     _offset = Duration.zero;
     petChat
       ..clear()
-      ..add(const ChatMessage('pet', 'Hi! Ask me anything about taking your pills.'));
+      ..add(
+        const ChatMessage(
+          'pet',
+          'Hi! Ask me anything about taking your pills.',
+        ),
+      );
     aiChat.clear();
     _seed();
     _rebuild();
@@ -777,14 +959,15 @@ class AppStore extends ChangeNotifier {
   static const int refillSoonPills = 7;
 
   /// "12 pills" (already in the app's language).
-  String get supplyValue => tr(p.pillsLeft == 1 ? '{n} pill' : '{n} pills', {'n': p.pillsLeft});
+  String get supplyValue =>
+      tr(p.pillsLeft == 1 ? '{n} pill' : '{n} pills', {'n': p.pillsLeft});
 
   /// The small line under the supply count.
   String get supplyNote => p.pillsLeft <= 0
       ? tr('None left')
       : p.pillsLeft <= refillSoonPills
-          ? tr('Refill soon')
-          : tr('Enough for now');
+      ? tr('Refill soon')
+      : tr('Enough for now');
   String get doseTime => _fmt12(p.doseHour, p.doseMinute);
   String get doseStatus {
     if (p.loggedSlots.contains(Projection.day(currentDue))) return tr('Logged');
@@ -792,6 +975,7 @@ class AppStore extends ChangeNotifier {
     if (from != null && currentDue.isBefore(from)) return tr('Upcoming');
     return tr('Due now');
   }
+
   int get rewardCoins => p.lastReward?.coins ?? 0;
   String get rewardLabel => tr(p.lastReward?.label ?? '');
   int get itemPrice => selectedPrice;
@@ -800,10 +984,12 @@ class AppStore extends ChangeNotifier {
   int get giftDays => p.pendingGifts.isEmpty ? 50 : p.pendingGifts.first;
   String get nextInjection =>
       p.nextInjection == null ? '[DATE]' : _fmtDate(p.nextInjection!);
-  String get pausedSince => p.pausedSince == null ? '[DATE]' : _fmtDate(p.pausedSince!);
+  String get pausedSince =>
+      p.pausedSince == null ? '[DATE]' : _fmtDate(p.pausedSince!);
   bool get hasPendingGift => p.pendingGifts.isNotEmpty;
   bool get advisorConsented => p.consent['advisor'] ?? false;
-  bool get advisorUsable => (online || (llm != null && llm!.isLoaded)) && advisorConsented;
+  bool get advisorUsable =>
+      (online || (llm != null && llm!.isLoaded)) && advisorConsented;
 
   // ---- actions (each one appends events) -------------------------------------
 
@@ -817,8 +1003,10 @@ class AppStore extends ChangeNotifier {
   }
 
   void skipDose([String reason = 'unspecified']) {
-    _emit(EventType.doseSkipped,
-        payload: {'due': currentDue.toIso8601String(), 'reason': reason});
+    _emit(
+      EventType.doseSkipped,
+      payload: {'due': currentDue.toIso8601String(), 'reason': reason},
+    );
     unawaited(refreshWidget());
   }
 
@@ -876,7 +1064,9 @@ class AppStore extends ChangeNotifier {
   Future<String?> unlock(String pin) async {
     final wait = await pinGuard.waitLeft(now);
     if (wait > Duration.zero) {
-      return tr('Too many tries. Try again in {s} seconds.', {'s': wait.inSeconds + 1});
+      return tr('Too many tries. Try again in {s} seconds.', {
+        's': wait.inSeconds + 1,
+      });
     }
     // The pet-only PIN looks like any other PIN: it opens the pet room, no message.
     if (petPinOn && await petPinGuard.matches(pin)) {
@@ -895,9 +1085,14 @@ class AppStore extends ChangeNotifier {
         notifyListeners();
         return null;
       case PinOutcome.waiting:
-        return tr('Too many tries. Try again in {s} seconds.', {'s': r.waitLeft.inSeconds + 1});
+        return tr('Too many tries. Try again in {s} seconds.', {
+          's': r.waitLeft.inSeconds + 1,
+        });
       case PinOutcome.wrong:
-        return tr('That PIN is not right. {n} tries left before a short wait.', {'n': r.triesLeft});
+        return tr(
+          'That PIN is not right. {n} tries left before a short wait.',
+          {'n': r.triesLeft},
+        );
     }
   }
 
@@ -951,7 +1146,8 @@ class AppStore extends ChangeNotifier {
     if (pin != repeat) return tr('The two PINs are not the same.');
     final r = await pinGuard.check(current, now);
     if (!r.ok) return _pinFailed(r);
-    if (petPinOn && await petPinGuard.matches(pin)) return tr('Use a different PIN from your pet-only one.');
+    if (petPinOn && await petPinGuard.matches(pin))
+      return tr('Use a different PIN from your pet-only one.');
     await pinGuard.setPin(pin);
     notifyListeners();
     return null;
@@ -970,8 +1166,12 @@ class AppStore extends ChangeNotifier {
   }
 
   String _pinFailed(PinCheck r) => r.outcome == PinOutcome.waiting
-      ? tr('Too many tries. Try again in {s} seconds.', {'s': r.waitLeft.inSeconds + 1})
-      : tr('That PIN is not right. {n} tries left before a short wait.', {'n': r.triesLeft});
+      ? tr('Too many tries. Try again in {s} seconds.', {
+          's': r.waitLeft.inSeconds + 1,
+        })
+      : tr('That PIN is not right. {n} tries left before a short wait.', {
+          'n': r.triesLeft,
+        });
 
   /// Lock now (also used by "Unlock" on the pet-only room).
   void lockNow() {
@@ -989,7 +1189,8 @@ class AppStore extends ChangeNotifier {
   void onBackInApp() {
     final left = _leftAt;
     _leftAt = null;
-    if (pinOn && !locked && left != null && now.difference(left) >= lockGrace) lockNow();
+    if (pinOn && !locked && left != null && now.difference(left) >= lockGrace)
+      lockNow();
     // Opening the app is also the moment to learn that another phone took the account over.
     if (_backupWanted) unawaited(syncBackup());
   }
@@ -1003,8 +1204,12 @@ class AppStore extends ChangeNotifier {
       await pinGuard.clear();
       await petPinGuard.clear();
     });
-    unawaited(backup?.forgetLocal() ?? Future<void>.value()); // this phone no longer holds the backup key
-    unawaited(session?.logout() ?? Future<void>.value()); // the Advisor session ends here too
+    unawaited(
+      backup?.forgetLocal() ?? Future<void>.value(),
+    ); // this phone no longer holds the backup key
+    unawaited(
+      session?.logout() ?? Future<void>.value(),
+    ); // the Advisor session ends here too
     pinOn = false;
     petPinOn = false;
     petOnly = false;
@@ -1036,7 +1241,9 @@ class AppStore extends ChangeNotifier {
   /// Starts listening in the app's language. The mic is never open without the listening
   /// screen showing it.
   Future<void> startListening() async {
-    if (voiceStatus == VoiceStatus.starting || voiceStatus == VoiceStatus.listening) return;
+    if (voiceStatus == VoiceStatus.starting ||
+        voiceStatus == VoiceStatus.listening)
+      return;
     voiceText = '';
     voiceFinished = false;
     voiceStatus = VoiceStatus.starting;
@@ -1045,7 +1252,8 @@ class AppStore extends ChangeNotifier {
       locale: _locale(lang),
       onResult: _onVoiceResult,
       onStatus: (s) {
-        if (voiceStatus == VoiceStatus.listening || voiceStatus == VoiceStatus.starting) {
+        if (voiceStatus == VoiceStatus.listening ||
+            voiceStatus == VoiceStatus.starting) {
           voiceStatus = s;
           notifyListeners();
         }
@@ -1057,7 +1265,9 @@ class AppStore extends ChangeNotifier {
   }
 
   void _onVoiceResult(VoiceResult r) {
-    if (voiceStatus != VoiceStatus.listening && voiceStatus != VoiceStatus.starting) return;
+    if (voiceStatus != VoiceStatus.listening &&
+        voiceStatus != VoiceStatus.starting)
+      return;
     voiceText = r.text;
     _voiceAlternates = r.alternates;
     if (r.isFinal) {
@@ -1083,14 +1293,17 @@ class AppStore extends ChangeNotifier {
   Future<void> stopListening() async {
     if (voiceStatus != VoiceStatus.listening) return;
     await speech.stop();
-    if (voiceStatus == VoiceStatus.listening) _finishVoice(); // the recognizer gave no final result
+    if (voiceStatus == VoiceStatus.listening)
+      _finishVoice(); // the recognizer gave no final result
   }
 
   /// Cancel, back button, or the app leaving the front: throw away what was heard.
   /// [notify] is false when the screen is being closed.
   Future<void> cancelListening({bool notify = true}) async {
     if (voiceStatus == VoiceStatus.idle && !voiceFinished) return;
-    final wasActive = voiceStatus == VoiceStatus.starting || voiceStatus == VoiceStatus.listening;
+    final wasActive =
+        voiceStatus == VoiceStatus.starting ||
+        voiceStatus == VoiceStatus.listening;
     voiceStatus = VoiceStatus.idle;
     voiceText = '';
     voiceFinished = false;
@@ -1104,7 +1317,10 @@ class AppStore extends ChangeNotifier {
 
   /// The candidates the safety router looks at: the text, and the recognizer's other
   /// guesses when the text is exactly what was spoken.
-  List<String> _safetyCandidates(String t) => [t, if (t == _voiceTop) ..._voiceAlternates];
+  List<String> _safetyCandidates(String t) => [
+    t,
+    if (t == _voiceTop) ..._voiceAlternates,
+  ];
 
   void _forgetVoice() {
     _voiceTop = null;
@@ -1120,7 +1336,8 @@ class AppStore extends ChangeNotifier {
   void resumeSchedule() => _emit(EventType.scheduleResumed);
   void stopSchedule() => _emit(EventType.scheduleStopped);
 
-  void planMission() => _emit(EventType.missionPlanned, payload: {'when': 'tonight'});
+  void planMission() =>
+      _emit(EventType.missionPlanned, payload: {'when': 'tonight'});
 
   /// "I took it" on the mission screen: pre-dose first, then follow-ups.
   String missionTake() {
@@ -1150,7 +1367,8 @@ class AppStore extends ChangeNotifier {
     return preDoseOk ? R.mission : R.help;
   }
 
-  void missionLate() => _emit(EventType.missionOffPlan, payload: {'why': 'late step'});
+  void missionLate() =>
+      _emit(EventType.missionOffPlan, payload: {'why': 'late step'});
 
   void moodCheckIn([String mood = 'low']) =>
       // only the label is stored, never the words
@@ -1160,16 +1378,18 @@ class AppStore extends ChangeNotifier {
 
   int _cardShift = 0;
 
-  /// The cards that may be shown. Drafts only in the prototype: a release build shows a
-  /// card after a clinician has reviewed it.
-  List<LearningCard> get learningCards =>
-      [for (final c in kLearningCards) if (c.reviewed || prototype) c];
+  /// The cards that may be shown.
+  List<LearningCard> get learningCards => kLearningCards;
 
   /// Today's card. It changes each day, and "Another card" steps to the next one.
   LearningCard? get todaysCard {
     final all = learningCards;
     if (all.isEmpty) return null;
-    final day = DateTime(now.year, now.month, now.day).difference(DateTime(2026)).inDays;
+    final day = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime(2026)).inDays;
     return all[(day + _cardShift) % all.length];
   }
 
@@ -1200,7 +1420,10 @@ class AppStore extends ChangeNotifier {
   /// False when the user cannot afford it yet. The UI says "no rush".
   bool buySelected() {
     if (p.owned.contains(selectedItem) || p.coins < selectedPrice) return false;
-    _emit(EventType.purchaseMade, payload: {'item': selectedItem, 'price': selectedPrice});
+    _emit(
+      EventType.purchaseMade,
+      payload: {'item': selectedItem, 'price': selectedPrice},
+    );
     // A new outfit goes straight on: that is the reward.
     final it = shopItem(selectedItem);
     if (it != null && it.wearable) wear(it.name, true);
@@ -1218,7 +1441,11 @@ class AppStore extends ChangeNotifier {
     final slots = <WearSlot>{};
     for (final n in v.split(',')) {
       final it = shopItem(n);
-      if (it == null || !it.wearable || !p.owned.contains(n) || !slots.add(it.slot!)) continue;
+      if (it == null ||
+          !it.wearable ||
+          !p.owned.contains(n) ||
+          !slots.add(it.slot!))
+        continue;
       out.add(n);
     }
     return out;
@@ -1272,50 +1499,79 @@ class AppStore extends ChangeNotifier {
       SetupValidator.time(drafts['time'] ?? '20:00') ??
       SetupValidator.pills(drafts['pills']);
 
-  String? injectionError() => SetupValidator.injectionDates(drafts['lastInj'], drafts['nextInj'], now);
+  String? injectionError() =>
+      SetupValidator.injectionDates(drafts['lastInj'], drafts['nextInj'], now);
 
   String? eventError() =>
-      SetupValidator.confirmed(drafts['confirmMsm']) ?? SetupValidator.pills(drafts['pills']);
+      SetupValidator.confirmed(drafts['confirmMsm']) ??
+      SetupValidator.pills(drafts['pills']);
 
   static const List<String> _setupKeys = [
-    'regimen', 'nickname', 'color', 'shape', 'time', 'pills', 'lastInj', 'nextInj', 'remindVisit',
-    'confirmMsm', 'testReminder', 'testDate',
+    'regimen',
+    'nickname',
+    'color',
+    'shape',
+    'time',
+    'pills',
+    'lastInj',
+    'nextInj',
+    'remindVisit',
+    'confirmMsm',
+    'testReminder',
+    'testDate',
   ];
-  void _clearSetupDrafts() => drafts.removeWhere((k, _) => _setupKeys.contains(k));
+  void _clearSetupDrafts() =>
+      drafts.removeWhere((k, _) => _setupKeys.contains(k));
 
   void startDaily() {
     final t = SetupValidator.parseHm(drafts['time'] ?? '20:00') ?? (20, 0);
-    _emit(EventType.scheduleStarted, payload: {
-      'regimen': Regimen.daily.name,
-      'hour': t.$1,
-      'minute': t.$2,
-      'pills': int.tryParse((drafts['pills'] ?? '').trim()) ?? 30,
-      'nickname': (drafts['nickname'] ?? '').trim(),
-      if (drafts['color'] != null) 'color': drafts['color'],
-      if (drafts['shape'] != null) 'shape': drafts['shape'],
-    });
+    _emit(
+      EventType.scheduleStarted,
+      payload: {
+        'regimen': Regimen.daily.name,
+        'hour': t.$1,
+        'minute': t.$2,
+        'pills': int.tryParse((drafts['pills'] ?? '').trim()) ?? 30,
+        'nickname': (drafts['nickname'] ?? '').trim(),
+        if (drafts['color'] != null) 'color': drafts['color'],
+        if (drafts['shape'] != null) 'shape': drafts['shape'],
+      },
+    );
     _clearSetupDrafts();
   }
 
   /// Uses the dates from the form. Without them (after "I had my injection")
   /// the next visit is one standard interval from today.
   void startInjection() {
-    final next = SetupValidator.parseDate(drafts['nextInj']) ?? now.add(config.injectionInterval);
-    _emit(EventType.scheduleStarted, payload: {
-      'regimen': Regimen.injection.name,
-      'nextInjection': DateTime(next.year, next.month, next.day).toIso8601String(),
-      if (SetupValidator.parseDate(drafts['lastInj']) != null) 'lastInjection': drafts['lastInj'],
-      'remindVisit': drafts['remindVisit'] != '0',
-    });
+    final next =
+        SetupValidator.parseDate(drafts['nextInj']) ??
+        now.add(config.injectionInterval);
+    _emit(
+      EventType.scheduleStarted,
+      payload: {
+        'regimen': Regimen.injection.name,
+        'nextInjection': DateTime(
+          next.year,
+          next.month,
+          next.day,
+        ).toIso8601String(),
+        if (SetupValidator.parseDate(drafts['lastInj']) != null)
+          'lastInjection': drafts['lastInj'],
+        'remindVisit': drafts['remindVisit'] != '0',
+      },
+    );
     _clearSetupDrafts();
   }
 
   void startEvent() {
-    _emit(EventType.scheduleStarted, payload: {
-      'regimen': Regimen.event211.name,
-      'pills': int.tryParse((drafts['pills'] ?? '').trim()) ?? 12,
-      'testReminder': drafts['testReminder'] != '0',
-    });
+    _emit(
+      EventType.scheduleStarted,
+      payload: {
+        'regimen': Regimen.event211.name,
+        'pills': int.tryParse((drafts['pills'] ?? '').trim()) ?? 12,
+        'testReminder': drafts['testReminder'] != '0',
+      },
+    );
     _clearSetupDrafts();
   }
 
@@ -1348,13 +1604,16 @@ class AppStore extends ChangeNotifier {
         final supply = tr('{n} pills left', {'n': p.pillsLeft});
         return look.isEmpty ? supply : '$look · $supply';
       case Regimen.injection:
-        return p.remindVisit ? tr('Reminder before the visit is on') : tr('Reminder before the visit is off');
+        return p.remindVisit
+            ? tr('Reminder before the visit is on')
+            : tr('Reminder before the visit is off');
       case null:
         return '';
     }
   }
 
-  static String _hm(int h, int m) => '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+  static String _hm(int h, int m) =>
+      '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
   static String _ymd(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -1382,7 +1641,8 @@ class AppStore extends ChangeNotifier {
   }
 
   String? editPillError() => dailyError();
-  String? editInjectionError() => SetupValidator.nextVisit(drafts['nextInj'], now);
+  String? editInjectionError() =>
+      SetupValidator.nextVisit(drafts['nextInj'], now);
   String? editEventError() => SetupValidator.pills(drafts['pills']);
 
   /// Saves the edit form as one event. Past slots that are already late are
@@ -1392,26 +1652,44 @@ class AppStore extends ChangeNotifier {
     switch (p.regimen) {
       case Regimen.injection:
         final next = SetupValidator.parseDate(drafts['nextInj']);
-        _emit(EventType.scheduleEdited, payload: {
-          if (next != null) 'nextInjection': DateTime(next.year, next.month, next.day).toIso8601String(),
-          'remindVisit': drafts['remindVisit'] != '0',
-        });
+        _emit(
+          EventType.scheduleEdited,
+          payload: {
+            if (next != null)
+              'nextInjection': DateTime(
+                next.year,
+                next.month,
+                next.day,
+              ).toIso8601String(),
+            'remindVisit': drafts['remindVisit'] != '0',
+          },
+        );
       case Regimen.event211:
-        _emit(EventType.scheduleEdited, payload: {
-          'pills': int.tryParse((drafts['pills'] ?? '').trim()) ?? p.pillsLeft,
-          'testReminder': drafts['testReminder'] != '0',
-        });
+        _emit(
+          EventType.scheduleEdited,
+          payload: {
+            'pills':
+                int.tryParse((drafts['pills'] ?? '').trim()) ?? p.pillsLeft,
+            'testReminder': drafts['testReminder'] != '0',
+          },
+        );
       case Regimen.daily:
       case null:
-        final t = SetupValidator.parseHm(drafts['time']) ?? (p.doseHour, p.doseMinute);
-        _emit(EventType.scheduleEdited, payload: {
-          'hour': t.$1,
-          'minute': t.$2,
-          'pills': int.tryParse((drafts['pills'] ?? '').trim()) ?? p.pillsLeft,
-          'nickname': (drafts['nickname'] ?? '').trim(),
-          'color': drafts['color'],
-          'shape': drafts['shape'],
-        });
+        final t =
+            SetupValidator.parseHm(drafts['time']) ??
+            (p.doseHour, p.doseMinute);
+        _emit(
+          EventType.scheduleEdited,
+          payload: {
+            'hour': t.$1,
+            'minute': t.$2,
+            'pills':
+                int.tryParse((drafts['pills'] ?? '').trim()) ?? p.pillsLeft,
+            'nickname': (drafts['nickname'] ?? '').trim(),
+            'color': drafts['color'],
+            'shape': drafts['shape'],
+          },
+        );
     }
     _clearSetupDrafts();
   }
@@ -1471,7 +1749,8 @@ class AppStore extends ChangeNotifier {
     return R.addPills;
   }
 
-  String? addPillsError() => SetupValidator.morePills(drafts['addPills'], p.pillsLeft);
+  String? addPillsError() =>
+      SetupValidator.morePills(drafts['addPills'], p.pillsLeft);
 
   /// Picked up more pills. Adds to the count; a wrong total is fixed in Edit.
   /// Stores how many were added and the new total (the total is for reading the
@@ -1479,7 +1758,10 @@ class AppStore extends ChangeNotifier {
   void addPills() {
     final n = int.tryParse((drafts['addPills'] ?? '').trim());
     if (n == null || addPillsError() != null) return;
-    _emit(EventType.supplyUpdated, payload: {'added': n, 'total': p.pillsLeft + n});
+    _emit(
+      EventType.supplyUpdated,
+      payload: {'added': n, 'total': p.pillsLeft + n},
+    );
     drafts.remove('addPills');
   }
 
@@ -1488,14 +1770,19 @@ class AppStore extends ChangeNotifier {
 
   // ---- logging an HIV test ---------------------------------------------------------
 
-  String get lastTestText => p.lastTestAt == null ? tr('none logged yet') : _fmtDate(p.lastTestAt!);
+  String get lastTestText =>
+      p.lastTestAt == null ? tr('none logged yet') : _fmtDate(p.lastTestAt!);
 
   /// When the next test reminder would come, or null when reminders are off.
   DateTime? get nextTestReminder {
     if (!p.testReminder) return null;
     final base = p.lastTestAt ?? p.scheduleStartedAt;
     if (base == null) return null;
-    return DateTime(base.year, base.month, base.day + ReminderPlanner(config).testEveryDays);
+    return DateTime(
+      base.year,
+      base.month,
+      base.day + ReminderPlanner(config).testEveryDays,
+    );
   }
 
   /// Opens the form on today, with the reminder switch as it is now.
@@ -1525,7 +1812,9 @@ class AppStore extends ChangeNotifier {
   /// What to tell the person after saving.
   String get testSavedMessage {
     final n = nextTestReminder;
-    return n == null ? tr('Saved') : tr('Saved. Next reminder around {d}.', {'d': _fmtDate(n)});
+    return n == null
+        ? tr('Saved')
+        : tr('Saved. Next reminder around {d}.', {'d': _fmtDate(n)});
   }
 
   void setConsent(String scope, bool value) {
@@ -1547,10 +1836,12 @@ class AppStore extends ChangeNotifier {
   // ---- Advisor sign-in ------------------------------------------------------------
 
   /// The sign-in choices on this phone for the Advisor (Google; Apple too on iPhones).
-  List<IdentityKind> get advisorSignInChoices => session?.available ?? const <IdentityKind>[];
+  List<IdentityKind> get advisorSignInChoices =>
+      session?.available ?? const <IdentityKind>[];
 
   /// True when no sign-in is needed (the prototype) or a valid session is held.
-  Future<bool> advisorSignedIn() async => session == null || await session!.signedIn;
+  Future<bool> advisorSignedIn() async =>
+      session == null || await session!.signedIn;
 
   /// The first screen's sign-in. Google backs up to Google Drive and Apple to iCloud, so the
   /// choice of sign-in is also the choice of where the backup lives. Order: sign in for the
@@ -1562,10 +1853,15 @@ class AppStore extends ChangeNotifier {
       try {
         await sess.signIn(kind);
       } on SessionException catch (e) {
-        return StartResult(StartChoice.failed, message: _sessionMessage(e.problem));
+        return StartResult(
+          StartChoice.failed,
+          message: _sessionMessage(e.problem),
+        );
       }
     }
-    final pk = kind == IdentityKind.google ? BackupProviderKind.drive : BackupProviderKind.icloud;
+    final pk = kind == IdentityKind.google
+        ? BackupProviderKind.drive
+        : BackupProviderKind.icloud;
     final b = backup;
     if (b == null || !backupChoices.contains(pk)) {
       register();
@@ -1575,11 +1871,19 @@ class AppStore extends ChangeNotifier {
       case BackupLookup.found:
         return StartResult(StartChoice.restore, kind: pk);
       case BackupLookup.authNeeded:
-        return StartResult(StartChoice.failed,
-            message: tr('Gaâmtachi was not allowed to use your cloud storage. Try again and allow it.'));
+        return StartResult(
+          StartChoice.failed,
+          message: tr(
+            'Gaâmtachi was not allowed to use your cloud storage. Try again and allow it.',
+          ),
+        );
       case BackupLookup.offline:
-        return StartResult(StartChoice.failed,
-            message: tr('Could not check your cloud storage for a backup. Try again, or continue without signing in.'));
+        return StartResult(
+          StartChoice.failed,
+          message: tr(
+            'Could not check your cloud storage for a backup. Try again, or continue without signing in.',
+          ),
+        );
       case BackupLookup.none:
         register(); // the start is logged first, so the first upload carries it
         final m = await enableBackup(pk);
@@ -1597,7 +1901,8 @@ class AppStore extends ChangeNotifier {
     if (sess != null) {
       try {
         if (!await sess.signedIn) {
-          final k = kind ?? (sess.available.isNotEmpty ? sess.available.first : null);
+          final k =
+              kind ?? (sess.available.isNotEmpty ? sess.available.first : null);
           if (k == null) return tr('Sign-in is not available in this build.');
           await sess.signIn(k);
         }
@@ -1617,7 +1922,8 @@ class AppStore extends ChangeNotifier {
     final sess = session;
     if (sess != null) {
       try {
-        if (!await sess.signedIn) return tr('Sign in again to delete your Advisor data.');
+        if (!await sess.signedIn)
+          return tr('Sign in again to delete your Advisor data.');
         await sess.deleteData();
       } on SessionException catch (e) {
         return _sessionMessage(e.problem);
@@ -1632,13 +1938,17 @@ class AppStore extends ChangeNotifier {
       case SessionProblem.cancelled:
         return tr('Sign-in was cancelled. Nothing was changed.');
       case SessionProblem.offline:
-        return tr('Could not reach the Advisor. Try again when you are online.');
+        return tr(
+          'Could not reach the Advisor. Try again when you are online.',
+        );
       case SessionProblem.rejected:
         return tr('Sign-in did not work. Please try again.');
       case SessionProblem.rateLimited:
         return tr('Too many tries. Please wait a little and try again.');
       case SessionProblem.server:
-        return tr('The Advisor is not working right now. Please try again later.');
+        return tr(
+          'The Advisor is not working right now. Please try again later.',
+        );
     }
   }
 
@@ -1651,7 +1961,8 @@ class AppStore extends ChangeNotifier {
     if (p.settings['checkIn'] != true) return null;
     for (var i = _log.length - 1; i >= 0; i--) {
       final e = _log[i];
-      if (e.type == EventType.settingChanged && e.get<String>('key') == 'checkIn') {
+      if (e.type == EventType.settingChanged &&
+          e.get<String>('key') == 'checkIn') {
         final t = e.occurredAt;
         return DateTime(t.year, t.month, t.day + 1, checkInHour);
       }
@@ -1672,7 +1983,10 @@ class AppStore extends ChangeNotifier {
     _log.clear();
     _persist(repo.clear);
     final b = backup;
-    if (b != null) _persist(b.deleteBackup); // the cloud copy too; retried by the user if offline
+    if (b != null)
+      _persist(
+        b.deleteBackup,
+      ); // the cloud copy too; retried by the user if offline
     final sess = session;
     if (sess != null) {
       // Erase what the Advisor server holds, best effort: needs a live session and a connection.
@@ -1701,17 +2015,30 @@ class AppStore extends ChangeNotifier {
     final candidates = _safetyCandidates(t);
     final hit = safety.check(candidates);
     _forgetVoice();
-    _emit(EventType.chatSent, input: spoken ? InputMode.voice : input, payload: _chatPayload('pet', t, hit));
+    _emit(
+      EventType.chatSent,
+      input: spoken ? InputMode.voice : input,
+      payload: _chatPayload('pet', t, hit),
+    );
     if (hit.level != SafetyLevel.helpCard) unawaited(_secondLook(candidates));
     if (hit.level == SafetyLevel.helpCard) {
       _aimHelp(hit);
-      petChat.add(const ChatMessage('pet', 'Oh no, are you okay? Let\'s find the right help.'));
+      petChat.add(
+        const ChatMessage(
+          'pet',
+          'Oh no, are you okay? Let\'s find the right help.',
+        ),
+      );
       notifyListeners();
       return R.help;
     }
     if (hit.level == SafetyLevel.sympathy) {
-      petChat.add(const ChatMessage('pet',
-          'That sounds heavy. I\'m here, and you don\'t have to rush. If you want to talk to someone, tap Help any time.'));
+      petChat.add(
+        const ChatMessage(
+          'pet',
+          'That sounds heavy. I\'m here, and you don\'t have to rush. If you want to talk to someone, tap Help any time.',
+        ),
+      );
     }
     if (llm != null && llm!.isLoaded) {
       petPendingAnswer = _askPetEdge(t);
@@ -1771,20 +2098,28 @@ class AppStore extends ChangeNotifier {
     final hit = await semantic.look(candidates);
     if (hit.level != SafetyLevel.helpCard) return;
     _aimHelp(hit);
-    petChat.add(const ChatMessage('pet',
-        'I may have missed something important. If you are in danger or feel unwell, tap Help and I will show you who to call.'));
+    petChat.add(
+      const ChatMessage(
+        'pet',
+        'I may have missed something important. If you are in danger or feel unwell, tap Help and I will show you who to call.',
+      ),
+    );
     notifyListeners();
   }
 
   /// What an event may say about a chat message: the length, which channel,
   /// and which rule fired. Never the text itself.
-  Map<String, Object?> _chatPayload(String channel, String text, SafetyResult hit) => {
-        'channel': channel,
-        'length': text.length,
-        'flag': hit.level.name,
-        if (hit.ruleId != null) 'rule': hit.ruleId,
-        if (hit.category != null) 'category': hit.category,
-      };
+  Map<String, Object?> _chatPayload(
+    String channel,
+    String text,
+    SafetyResult hit,
+  ) => {
+    'channel': channel,
+    'length': text.length,
+    'flag': hit.level.name,
+    if (hit.ruleId != null) 'rule': hit.ruleId,
+    if (hit.category != null) 'category': hit.category,
+  };
 
   // ---- history and settings in force --------------------------------------------
 
@@ -1814,7 +2149,7 @@ class AppStore extends ChangeNotifier {
           occurredAt: now,
           recordedAt: now,
           replaces: id,
-        )
+        ),
       ]),
       engine: engine,
       game: game,
@@ -1822,6 +2157,7 @@ class AppStore extends ChangeNotifier {
     );
     return without.pillsLeft;
   }
+
   ConfigInfo get configInfo => ConfigInfo.of(timeline, now);
 
   /// "Oct 23, 2026" or "23 thg 10, 2026".
@@ -1846,18 +2182,24 @@ class AppStore extends ChangeNotifier {
     _emit(EventType.adviceRated, payload: {'helped': helped});
   }
 
-  int get advisorRated => _log.where((e) => e.type == EventType.adviceRated).length;
-  int get advisorHelped =>
-      _log.where((e) => e.type == EventType.adviceRated && e.get<bool>('helped') == true).length;
+  int get advisorRated =>
+      _log.where((e) => e.type == EventType.adviceRated).length;
+  int get advisorHelped => _log
+      .where(
+        (e) => e.type == EventType.adviceRated && e.get<bool>('helped') == true,
+      )
+      .length;
 
   /// Counts only questions that really went out, so a failed try costs nothing.
   int get advisorQuestionsLeft {
     final month = Projection.month(now);
-    final used = _log.where((e) =>
-        e.type == EventType.chatSent &&
-        e.get<String>('channel') == 'ai' &&
-        e.get<bool>('sent') == true &&
-        Projection.month(e.occurredAt) == month);
+    final used = _log.where(
+      (e) =>
+          e.type == EventType.chatSent &&
+          e.get<String>('channel') == 'ai' &&
+          e.get<bool>('sent') == true &&
+          Projection.month(e.occurredAt) == month,
+    );
     final left = advisorMonthlyLimit - used.length;
     return left < 0 ? 0 : left;
   }
@@ -1866,10 +2208,10 @@ class AppStore extends ChangeNotifier {
 
   /// Names the app already knows, removed from a question before it is sent.
   List<String> get _knownNames => [
-        p.alias,
-        p.pillNickname,
-        for (final c in directory.clinics) c.name,
-      ];
+    p.alias,
+    p.pillNickname,
+    for (final c in directory.clinics) c.name,
+  ];
 
   /// AI Advisor chat. The safety router runs first, so flagged text never
   /// leaves the phone. Needs internet, consent and questions left. What is sent is the
@@ -1892,19 +2234,37 @@ class AppStore extends ChangeNotifier {
     if (hit.level == SafetyLevel.helpCard) {
       _aimHelp(hit);
       aiChat.add(ChatMessage('me', t));
-      aiChat.add(const ChatMessage('ai', 'This matters more than an answer from me. Let\'s find the right help.'));
-      _emit(EventType.chatSent, input: spoken ? InputMode.voice : InputMode.text, payload: _chatPayload('ai', t, hit));
+      aiChat.add(
+        const ChatMessage(
+          'ai',
+          'This matters more than an answer from me. Let\'s find the right help.',
+        ),
+      );
+      _emit(
+        EventType.chatSent,
+        input: spoken ? InputMode.voice : InputMode.text,
+        payload: _chatPayload('ai', t, hit),
+      );
       return R.help;
     }
     if (!advisorUsable) {
-      aiChat.add(ChatMessage('ai', !advisorConsented ? 'Please agree first.' : 'Needs internet.'));
+      aiChat.add(
+        ChatMessage(
+          'ai',
+          !advisorConsented ? 'Please agree first.' : 'Needs internet.',
+        ),
+      );
       notifyListeners();
       return kStay;
     }
     aiChat.add(ChatMessage('me', t));
     if (advisorQuestionsLeft <= 0) {
-      aiChat.add(const ChatMessage('ai',
-          'You have used all your Advisor questions for this month. Gaâmtachi can still answer common questions, and a clinic can help with the rest.'));
+      aiChat.add(
+        const ChatMessage(
+          'ai',
+          'You have used all your Advisor questions for this month. Gaâmtachi can still answer common questions, and a clinic can help with the rest.',
+        ),
+      );
       notifyListeners();
       return kStay;
     }
@@ -1932,14 +2292,19 @@ class AppStore extends ChangeNotifier {
                 if (label == null || !advisorBusy) return;
                 aiChat[slot] = ChatMessage('ai', label);
                 notifyListeners();
-              })
+              },
+            )
           : await gateway.ask(question: q.text, summary: summary);
       sent = true;
-      reply = tr('AI: {text} · Source: {source}', {'text': r.text, 'source': r.citation});
+      reply = tr('AI: {text} · Source: {source}', {
+        'text': r.text,
+        'source': r.citation,
+      });
       answered = true;
     } on AdvisorUnavailable catch (e) {
       reply = _advisorMessage(e.reason);
-      sent = e.reason == 'badAnswer'; // it reached the server and used a question
+      sent =
+          e.reason == 'badAnswer'; // it reached the server and used a question
     } catch (_) {
       reply = _advisorMessage('server');
     } finally {
@@ -1947,7 +2312,11 @@ class AppStore extends ChangeNotifier {
     }
     aiChat[slot] = ChatMessage('ai', reply);
     advisorCanRate = answered;
-    _emit(EventType.chatSent, input: spoken ? InputMode.voice : InputMode.text, payload: {..._chatPayload('ai', t, hit), 'sent': sent});
+    _emit(
+      EventType.chatSent,
+      input: spoken ? InputMode.voice : InputMode.text,
+      payload: {..._chatPayload('ai', t, hit), 'sent': sent},
+    );
     return kStay;
   }
 
@@ -2021,20 +2390,24 @@ class AppStore extends ChangeNotifier {
 
   /// Any slot past the moderate window with no log becomes a missed slot.
   void _closeMissedSlots() {
-    if (p.scheduleStatus != ScheduleStatus.active || p.regimen != Regimen.daily) return;
+    if (p.scheduleStatus != ScheduleStatus.active || p.regimen != Regimen.daily)
+      return;
     var due = currentDue;
     final since = p.lastPresenceAt;
     for (var i = 0; i < 14; i++) {
-      final counted = (since == null || due.isAfter(since)) &&
+      final counted =
+          (since == null || due.isAfter(since)) &&
           (p.slotsFrom == null || due.isAfter(p.slotsFrom!));
       if (counted &&
           engine.isMissed(due, now) &&
           !p.loggedSlots.contains(Projection.day(due)) &&
           !p.missedSlots.contains(Projection.day(due))) {
-        _emit(EventType.slotMissed,
-            payload: {'due': due.toIso8601String()},
-            at: due.add(config.moderateMax).add(const Duration(minutes: 1)),
-            notify: false);
+        _emit(
+          EventType.slotMissed,
+          payload: {'due': due.toIso8601String()},
+          at: due.add(config.moderateMax).add(const Duration(minutes: 1)),
+          notify: false,
+        );
         _rebuild();
       }
       due = due.subtract(const Duration(days: 1));
@@ -2046,17 +2419,23 @@ class AppStore extends ChangeNotifier {
   void _seed() {
     var id = 0;
     void add(EventType t, DateTime at, Map<String, Object?> payload) {
-      _log.add(AppEvent(
-        id: 'seed-${(id++).toRadixString(36)}',
-        type: t,
-        tag: defaultTag(t),
-        occurredAt: at,
-        recordedAt: at,
-        payload: payload,
-      ));
+      _log.add(
+        AppEvent(
+          id: 'seed-${(id++).toRadixString(36)}',
+          type: t,
+          tag: defaultTag(t),
+          occurredAt: at,
+          recordedAt: at,
+          payload: payload,
+        ),
+      );
     }
 
-    final start = DateTime(_base.year, _base.month, _base.day).subtract(const Duration(days: 49));
+    final start = DateTime(
+      _base.year,
+      _base.month,
+      _base.day,
+    ).subtract(const Duration(days: 49));
     add(EventType.accountCreated, start, {'alias': 'friend'});
     add(EventType.consentChanged, start, {'scope': 'backup', 'value': true});
     add(EventType.scheduleStarted, start, {
@@ -2067,18 +2446,30 @@ class AppStore extends ChangeNotifier {
       'nickname': 'my blue one',
     });
     for (var d = 49; d >= 1; d--) {
-      final day = DateTime(_base.year, _base.month, _base.day).subtract(Duration(days: d));
+      final day = DateTime(
+        _base.year,
+        _base.month,
+        _base.day,
+      ).subtract(Duration(days: d));
       final due = DateTime(day.year, day.month, day.day, 20, 0);
       if (d == 13) {
-        add(EventType.slotMissed, due.add(const Duration(hours: 12, minutes: 1)),
-            {'due': due.toIso8601String()});
+        add(
+          EventType.slotMissed,
+          due.add(const Duration(hours: 12, minutes: 1)),
+          {'due': due.toIso8601String()},
+        );
       } else {
-        add(EventType.doseTaken, due.add(const Duration(minutes: 2)),
-            {'due': due.toIso8601String()});
+        add(EventType.doseTaken, due.add(const Duration(minutes: 2)), {
+          'due': due.toIso8601String(),
+        });
       }
     }
     // Past milestone gifts already opened.
-    final last = DateTime(_base.year, _base.month, _base.day).subtract(const Duration(days: 1, hours: -20));
+    final last = DateTime(
+      _base.year,
+      _base.month,
+      _base.day,
+    ).subtract(const Duration(days: 1, hours: -20));
     for (final d in [7, 14, 30]) {
       add(EventType.giftOpened, last, {'days': d});
     }
@@ -2091,8 +2482,20 @@ class AppStore extends ChangeNotifier {
   }
 
   static const List<String> _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
-  static String _fmtDate(DateTime d) => L10n.isVi ? '${d.day} thg ${d.month}' : '${_months[d.month - 1]} ${d.day}';
-
+  static String _fmtDate(DateTime d) => L10n.isVi
+      ? '${d.day} thg ${d.month}'
+      : '${_months[d.month - 1]} ${d.day}';
 }

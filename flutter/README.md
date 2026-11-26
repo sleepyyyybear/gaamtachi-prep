@@ -102,7 +102,9 @@ Upload via Xcode Organizer (*Window > Organizer > Archives*).
 
 ---
 
-### 4. Running integration & widget E2E tests on device
+### 4. Running integration & E2E tests
+
+#### Mobile device tests (IntegrationTest)
 
 To run end-to-end integration tests directly on an attached mobile device:
 
@@ -112,6 +114,38 @@ flutter test integration_test/home_widget_e2e_test.dart -d <device-id>
 
 # Test full user journey
 flutter test integration_test/app_e2e_test.dart -d <device-id>
+```
+
+#### Web Playwright E2E tests (`e2e/`)
+
+The web build includes a comprehensive Playwright test suite (`e2e/`) verifying responsive layouts, local storage encryption, screen directory, and full BDD user journeys:
+
+```bash
+# 1. Build web
+flutter build web --release
+
+# 2. Serve the build locally on port 8080 (in one terminal):
+python3 -m http.server 8080 -d build/web
+
+# 3. Install dependencies and run tests (in another terminal):
+npm install
+npm test
+
+# Run with interactive UI or headed browser:
+npm run test:ui
+npm run test:headed
+
+# Run a specific test spec:
+npx playwright test e2e/user-journey.spec.ts
+npx playwright test e2e/storage-security.spec.ts
+npx playwright test e2e/web-frame.spec.ts
+npx playwright test e2e/wire-index.spec.ts
+```
+
+#### Web unit & widget tests (Flutter)
+
+```bash
+flutter test test/web_support_test.dart
 ```
 
 ## Structure
@@ -746,12 +780,12 @@ Nothing logged on a phone is lost just because it signed out.
 The second safety net and the names-and-places finder now have real model code behind them. Nothing runs until the model files are provisioned and `kManifestSha256` is set; until then both stay off.
 
 **Code (`lib/models/`)**
-- `llama_embedding_model.dart`: provides 384-dimensional dense embeddings with `intfloat/multilingual-e5-small` in GGUF via `llamadart`, performing SentencePiece tokenization, bidirectional attention, mean-pooling, and L2 normalization in native C++.
+- `llama_embedding_model.dart`: provides 768-dimensional dense embeddings with `google/embeddinggemma-2` in GGUF via `llamadart`, using EmbeddingGemma's search-query prompt and native mean-pooling/L2 normalization.
 - `model_runner.dart` (`ModelRunner`, `ModelTensor`): shared tensor and model runner interfaces for on-device inference without ONNX runtime dependencies.
 - `device_profile.dart` and `llm_engine_factory.dart`: device hardware profiling (RAM, SoC, Neural Engine/NPU) and execution routing (native Core ML / MLX Swift / LiteRT-LM with automatic fallback to `llama.cpp` GGUF).
 - `llama_cpp_engine.dart`: unified `LocalLlmEngine` implementation running Qwen 3.5 GGUF via `llamadart`.
 - `model_loader.dart`: reads `<app support>/models/`, reads `manifest.json`, checks it against `kManifestSha256` and every file against the hashes in the manifest (a file not listed, or with a different hash, is NOT loaded), builds what is valid (`safety_net` and optional `llm`) and leaves the rest off. Never throws. `main.dart` calls it after the first screen and `AppStore.useModels` switches the checks on when it returns.
-- `tool/export_models.py`: prepares the manifest and reference vectors with `intfloat/multilingual-e5-small`.
+- `tool/export_models.py`: prepares the manifest and reference vectors with `google/embeddinggemma-2`.
 - Tests: `test/device_profile_test.dart`, `test/llama_embedding_model_test.dart`, and `test/model_integration_test.dart` cover device profiling, streaming/batch generation, embedding normalization, and manifest loading with fakes.
 
 **App UI device E2E suite:** `integration_test/app_e2e_test.dart` exercises onboarding and a daily dose, injection setup, 2-1-1 setup and mission launch, companion/chat/shop/rewards navigation, and settings. It also smoke-renders every registered screen route:
@@ -767,7 +801,7 @@ The suite uses a fixed clock, in-memory store, and no-op platform services; it d
 ```sh
 MODEL=build/models/Qwen3.5-0.8B-IQ4_NL.gguf
 curl -L --fail \
-  'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-IQ4_NL.gguf' \
+  'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-IQ4_NL.gguf' \
   --output "$MODEL"
 echo 'de9f7f28a4155c1678cbdae54c61ae63aa6326f7fffd2cdacfb765cfeab21670  build/models/Qwen3.5-0.8B-IQ4_NL.gguf' \
   | shasum -a 256 -c
@@ -800,42 +834,7 @@ For desktop smoke runs, provide the downloaded model path directly with
 - `low_mood` is left out on purpose (it only adds a kind line, it never opens the help card).
 - **These are drafts.** They need review by a clinician or peer worker and a native Vietnamese speaker, plus the real ways your clients write and the near-misses they send, before they are used. No real person's message is in them.
 
-
-## Feature 38: Laya as an optional safety net, models you can swap and test
-
-**Laya does not replace GLiNER.** Laya (`convaiinnovations/laya-multilingual`) is a text *decision* classifier: given a message and a list of options it says which option fits. It does not find names or places in text, which is what GLiNER does. So GLiNER stays the (optional) names finder, and Laya is offered as an optional, alternative **second safety net** next to the Qwen3 Model2Vec cosine net. The rule router is still the authority; the net can only add a help card.
-
-- `lib/models/text_tokenizer.dart`: one tokenizer interface; `Qwen3Model2VecTokenizer` mirrors the pinned model's NFC, punctuation, byte-level and Unigram pipeline, and `bpe_tokenizer.dart` handles Laya's BPE with byte fallback.
-- `lib/models/laya_classifier.dart`: builds the input the Laya host contract asks for (`[CLS] choice question: ... [SEP] [MASK] option ... [SEP] text [SEP]`, padded to the 256 window, `input_ids` int32, `attention_mask`, `qtype_onehot` = choice), reads `token_logits` at the `[MASK]` positions, divides by the calibrated temperature for the number of options, softmax.
-- `lib/models/laya_safety_net.dart` + `examples/laya_safety.json`: one question per message ("none" plus the five situations), help card when a category reaches its threshold (3 s limit; any failure means no opinion).
-- `lib/models/tflite_model_runner.dart`: runs the `.tflite` file (`tflite_flutter`). The ONNX runner runs Qwen3 Model2Vec.
-- `lib/models/model_loader.dart` (rewritten): everything is decided by `manifest.json` (kind, runtime, files, SHA-256 per file). The app holds one hash, `kManifestSha256`.
-- `lib/models/safety_net_eval.dart`: `evaluateNet` scores any net on the reviewed examples (recall per category, false alarms).
-- `tool/eval_safety_net.py`: the same test in Python for Laya or Qwen3 Model2Vec (`--engine laya|cosine --model ...`).
-- `tool/export_models.py`: `--safety laya|cosine|none`, `--laya` fetches the Laya files, writes the manifest and prints `kManifestSha256`.
-- Tests: `test/laya_test.dart` (BPE, input building, probabilities, config, the net, evaluation, manifest loading with fakes).
-
-**To swap or compare models:** put the files next to the manifest and change `kind` or the file names; run `tool/eval_safety_net.py` for each model on the same examples; pick one, rebuild the manifest, paste the new hash into `kManifestSha256`. A new kind of model is one entry in `kSafetyNetBuilders`.
-
-**Known caveats of Laya**
-- It ships over-confident: the thresholds in `laya_safety.json` are placeholders (0.5). Tune them on reviewed examples with `--write-thresholds` and read the numbers.
-- Vietnamese quality is unproven; test it on your own sentences.
-- Size: about 644 MB (fp16-weights) or 1.3 GB (fp32) TFLite; roughly 250 ms per question on a phone CPU. The multilingual model exists only as LiteRT (no ONNX).
-- The tokenizer port applies no extra normalisation; check it with `--check-tokens`.
-
-**Still needed from you:** download/export the files, tune thresholds, set `kManifestSha256`, and test `tflite_flutter` on a real phone (its signature-runner calls and the output shapes in the manifest are unverified). Flutter tests cover the Laya and loader logic, but no model has been activated on a phone.
-
-**Default (Feature 38 follow-up):** `tool/export_models.py` now builds the manifest with **Laya as the safety net by default** (`--safety cosine` selects Qwen3 Model2Vec, `--safety none` turns it off); `examples/manifest.example.json` shows the shape. Laya is "default" in what the tool ships, not in the app code: with no manifest or a failed file the net stays off and the rule router alone decides. The rule-based redaction of emails, links, handles, dates, long digit runs and known names stays (cheap and reliable); a cue-word name guesser was considered and not built.
-
-## Feature 39: GLiNER dropped
-
-GLiNER and the whole names-and-places model pass are removed (`gliner_entity_finder.dart`, `entity_finder.dart`, `AdvisorRedactor.redactWithModel`, the `entities` part of the manifest and loader, their tests). Earlier sections that mention GLiNER (Features 35 and 36 and the "known limits" notes) are history; where they conflict, this section wins.
-
-- The Advisor question is redacted by rules only (`AdvisorRedactor.redact`): emails, links, @handles, dates, digit runs of 6 or more, and names the app knows (alias, pill nickname, clinic names). **A name or place the app has never seen is sent as typed.** The consent screen already says this and asks people not to type them; keep that wording in the clinical review.
-- The manifest has only `safety_net` (Laya by default, `cosine` optional). The cosine net requires the matching Qwen3 Model2Vec ONNX file, tokenizer, and reference vectors.
-- If names matter later, a names model can be added again as one more builder; nothing else depends on it.
-
-## Feature 40: backup in the person's own cloud, no password, no account (replaces Features 3, 25, 33, 34, 35's password and server parts)
+## Feature 38: backup in the person's own cloud, no password, no account (replaces Features 3, 25, 33, 34, 35's password and server parts)
 
 **Not compiled, not run on a device.** Written from the backend spec v3.3 (`api/BACKEND_SPEC.md`, section 13) and package documentation. Run `flutter pub get`, `flutter analyze`, `flutter test` first and expect to fix names in the thin wrappers named below.
 
@@ -890,5 +889,28 @@ flutter build web --release            # output in build/web (serve over HTTPS)
 - **No on-device safety models** (the written safety rules still run), no microphone, no background jobs, no screen-capture blocking. "Hide the app when I leave it" still covers the screen when the tab loses focus.
 - **Fonts** load from Google Fonts at run time, which tells Google that this browser opened the app. For a privacy-first launch, bundle Nunito (see Run above) before shipping the web build.
 - **Server**: serve over HTTPS; the Advisor and signed-list servers need CORS for your web origin; add a Content-Security-Policy that matches your host.
+
+### Running Web Tests
+
+#### 1. Playwright E2E Suite (`e2e/`)
+The Playwright suite verifies responsive layout, localStorage encryption, and BDD user journeys:
+```bash
+# Build web release
+flutter build web --release
+
+# Serve on port 8080
+python3 -m http.server 8080 -d build/web
+
+# In another terminal: run Playwright
+npm install
+npm test
+npm run test:ui         # interactive UI runner
+npm run test:report     # view HTML report
+```
+
+#### 2. Flutter Web Unit & Widget Tests
+```bash
+flutter test test/web_support_test.dart
+```
 
 Nothing here has been compiled or run: please run `flutter pub get`, `flutter test`, then `flutter build web` and fix what the compiler says. The `if (dart.library.js_interop)` split is the part most worth checking: build web once and confirm no phone-only package is pulled in.

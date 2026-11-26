@@ -23,7 +23,6 @@ dependencies:
   url_launcher: ^6.3.1
   speech_to_text: ^7.0.0
   workmanager: ^0.10.10
-  workmanager_web: ^0.2.0
   unorm_dart: ^0.3.3
   tflite_flutter: ^0.12.1
   flutter_local_notifications: ^23.0.2
@@ -33,6 +32,7 @@ dependencies:
   home_widget: ^0.10.0
   material_ui: any
   ffi: ^2.2.0
+  archive: ^4.7.1
   llamadart: ^0.20.1
   llamadart_llama_cpp_flutter: ^0.20.1
   zvec: ^0.8.0
@@ -47,6 +47,10 @@ dev_dependencies:
   flutter_native_splash: ^2.4.1
 flutter:
   uses-material-design: true
+  assets:
+    - assets/models/knowledge_corpus.zvec.bundle
+    - assets/models/knowledge_corpus.zvec.bundle.sha256
+    - assets/models/manifest.json
 
 # Launcher icons: `python3 tool/make_icons.py` draws assets/icon/*.png from Gaâmtachi's own shapes,
 # then `dart run flutter_launcher_icons` writes them into the Android and iOS projects.

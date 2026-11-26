@@ -27,21 +27,21 @@ class LlamaDartEngineAdapter implements EmbeddingEngineContract {
 
 /// [EmbeddingModel] implementation powered by `llamadart` (`llama.cpp`).
 ///
-/// Executes GGUF-quantized dense embedding models (e.g., `multilingual-e5-small-Q8_0.gguf`)
+/// Executes GGUF-quantized dense embedding models (e.g., EmbeddingGemma 2)
 /// natively in C++, performing tokenization, transformer forward pass, mean pooling,
 /// and L2-normalization natively on-device.
 class LlamaEmbeddingModel implements EmbeddingModel {
   LlamaEmbeddingModel({
     required this.engine,
-    this.modelId = 'intfloat/multilingual-e5-small',
-    this.dims = 384,
+    this.modelId = 'google/embeddinggemma-2',
+    this.dims = 768,
   });
 
   /// Factory loading a GGUF embedding model directly using `llamadart`.
   static Future<LlamaEmbeddingModel> load({
     required String modelPath,
-    String modelId = 'intfloat/multilingual-e5-small',
-    int dims = 384,
+    String modelId = 'google/embeddinggemma-2',
+    int dims = 768,
     int contextSize = 512,
     int gpuLayers = 0,
     int threads = 2,
@@ -71,17 +71,21 @@ class LlamaEmbeddingModel implements EmbeddingModel {
   @override
   final int dims;
 
-  /// Formats the input text with the required E5 prefix.
+  /// Formats text with EmbeddingGemma 2's retrieval prompt.
   static String formatText(String text, {bool isQuery = true}) {
-    final prefix = isQuery ? 'query: ' : 'passage: ';
     final trimmed = text.trim();
-    if (trimmed.startsWith('query: ') || trimmed.startsWith('passage: ')) {
+    if (isQuery && trimmed.startsWith('task: search result | query: ')) {
       return trimmed;
     }
-    return '$prefix$trimmed';
+    if (!isQuery && trimmed.startsWith('title: ') && trimmed.contains(' | text: ')) {
+      return trimmed;
+    }
+    return isQuery
+        ? 'task: search result | query: $trimmed'
+        : 'title: none | text: $trimmed';
   }
 
-  /// Embeds [text] into a normalized 384-dimensional vector.
+  /// Embeds [text] into a normalized 768-dimensional vector.
   /// By default, [isQuery] is true for search queries.
   /// Set [isQuery] to false when generating embeddings for reference FAQ passages.
   @override

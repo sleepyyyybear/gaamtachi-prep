@@ -16,6 +16,21 @@ class ContentCleaner:
         re.compile(r"^\s*bác sĩ chuyên khoa\s*:\s*[^\n]+$", re.IGNORECASE | re.MULTILINE),
         re.compile(r"^\s*chuyên khoa\s*:\s*[^\n]+$", re.IGNORECASE | re.MULTILINE),
     ]
+    CLINICAL_SAFETY_PATTERNS = [
+        re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|μg|µg|g|ml|l|units?|iu|%)\b", re.IGNORECASE),
+        re.compile(
+            r"(?:liều|dose|cảnh báo|warning|không tự ý|không ngừng|chống chỉ định|contraindication|"
+            r"tác dụng phụ|adverse effect|phản ứng dị ứng|allergic reaction)",
+            re.IGNORECASE,
+        ),
+    ]
+
+    @classmethod
+    def _preserve_clinical_match(cls, match: re.Match) -> str:
+        matched_text = match.group(0)
+        if any(pattern.search(matched_text) for pattern in cls.CLINICAL_SAFETY_PATTERNS):
+            return matched_text
+        return ""
 
     def clean(self, text: str) -> str:
         """Applies comprehensive cleaning pipeline to document body."""
@@ -34,7 +49,7 @@ class ContentCleaner:
 
         # 4. Remove booking CTAs and marketing lines
         for pat in self.CTA_PATTERNS:
-            cleaned = pat.sub("", cleaned)
+            cleaned = pat.sub(self._preserve_clinical_match, cleaned)
 
         # 5. Remove common crawler artifacts
         cleaned = re.sub(r"Skip to [^\n]+", "", cleaned, flags=re.IGNORECASE)

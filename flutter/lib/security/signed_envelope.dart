@@ -48,7 +48,9 @@ class SignedPayload {
 }
 
 /// Envelope format (JSON):
-///   { "keyId": "k1", "payload": "<base64 of UTF-8 JSON>", "signature": "<base64, 64 bytes>" }
+/// ```json
+/// { "keyId": "k1", "payload": "<base64 of UTF-8 JSON>", "signature": "<base64, 64 bytes>" }
+/// ```
 /// The signature covers the exact payload bytes, so nothing depends on how JSON
 /// is formatted. A fixed prefix keeps a signature made for this app from being
 /// valid for anything else.

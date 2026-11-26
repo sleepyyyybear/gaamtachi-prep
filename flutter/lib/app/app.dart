@@ -6,7 +6,6 @@ import '../store/app_store.dart';
 import '../ui/home_router.dart';
 import '../ui/my_prep_router.dart';
 import '../ui/kit.dart';
-import '../ui/wire_index.dart';
 import 'routes.dart';
 import 'theme.dart';
 import '../ui/screens/onboarding_setup.dart';
@@ -16,6 +15,7 @@ import '../ui/screens/schedule.dart';
 import '../ui/screens/mission.dart';
 import '../ui/screens/help_safety.dart';
 import '../ui/screens/chat.dart';
+import '../ui/screens/faq.dart';
 import '../ui/screens/bong.dart';
 import '../ui/screens/settings.dart';
 
@@ -23,7 +23,7 @@ class GaamtachiApp extends StatefulWidget {
   const GaamtachiApp({
     super.key,
     this.store,
-    this.initialRoute = R.index,
+    this.initialRoute = R.main,
     this.webFrame,
   });
   final AppStore? store;
@@ -34,7 +34,8 @@ class GaamtachiApp extends StatefulWidget {
   State<GaamtachiApp> createState() => _GaamtachiAppState();
 }
 
-class _GaamtachiAppState extends State<GaamtachiApp> with WidgetsBindingObserver {
+class _GaamtachiAppState extends State<GaamtachiApp>
+    with WidgetsBindingObserver {
   late final AppStore _store = widget.store ?? AppStore();
   AppLang _lang = L10n.lang;
   bool _covered = false; // app not in front and the person asked to hide it
@@ -46,14 +47,14 @@ class _GaamtachiAppState extends State<GaamtachiApp> with WidgetsBindingObserver
   void _onStore() {
     if (L10n.lang != _lang) setState(() => _lang = L10n.lang);
     if (_store.locked != _locked || _store.petOnly != _petOnly) {
-      FocusManager.instance.primaryFocus?.unfocus(); // no keyboard left open under the lock
+      FocusManager.instance.primaryFocus
+          ?.unfocus(); // no keyboard left open under the lock
       setState(() {
         _locked = _store.locked;
         _petOnly = _store.petOnly;
       });
     }
   }
-
 
   @override
   void initState() {
@@ -114,20 +115,15 @@ class _GaamtachiAppState extends State<GaamtachiApp> with WidgetsBindingObserver
               ),
               if (_petOnly && !_locked)
                 Positioned.fill(
-                  child: LangScope(
-                    lang: _lang,
-                    child: const WPetOnlyRoom(),
-                  ),
+                  child: LangScope(lang: _lang, child: const WPetOnlyRoom()),
                 ),
               if (_locked)
                 Positioned.fill(
                   child: LangScope(
                     lang: _lang,
                     child: WLockScreen(
-                      onErased: () => _nav.currentState?.pushNamedAndRemoveUntil(
-                        R.main,
-                        (_) => false,
-                      ),
+                      onErased: () => _nav.currentState
+                          ?.pushNamedAndRemoveUntil(R.main, (_) => false),
                     ),
                   ),
                 ),
@@ -138,7 +134,6 @@ class _GaamtachiAppState extends State<GaamtachiApp> with WidgetsBindingObserver
         theme: buildTheme(dark: false),
         initialRoute: widget.initialRoute,
         routes: {
-          R.index: (_) => const WireIndexScreen(),
           R.home: (_) => const HomeRouterScreen(),
           R.main: (_) => const MainScreen(),
           R.companion: (_) => const CompanionScreen(),
@@ -181,6 +176,7 @@ class _GaamtachiAppState extends State<GaamtachiApp> with WidgetsBindingObserver
           R.clinicList: (_) => const ClinicListScreen(),
           R.pinSettings: (_) => const PinSettingsScreen(),
           R.ask: (_) => const AskScreen(),
+          R.faq: (_) => const FaqScreen(),
           R.askListening: (_) => const AskListeningScreen(),
           R.askOffline: (_) => const AskOfflineScreen(),
           R.advisorConsent: (_) => const AdvisorConsentScreen(),

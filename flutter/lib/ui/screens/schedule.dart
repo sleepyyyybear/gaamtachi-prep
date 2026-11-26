@@ -111,7 +111,6 @@ class LogTestScreen extends StatelessWidget {
         WBtn('Save', to: kBack, primary: true, act: (c) { final s = StoreScope.of(c); final err = s.logTestError(); if (err != null) { wSnack(c, err); return kStay; } s.saveTest(); wSnack(c, s.testSavedMessage); return null; }),
         WLink('Find a clinic', to: R.clinicList),
         WLink('Cancel', to: kBack),
-        WS('Wording is a draft for clinician review.'),
       ],
     );
   }
@@ -187,7 +186,7 @@ class StopConfirmScreen extends StatelessWidget {
       title: 'Stop your schedule',
       children: [
         WH('Stop your schedule?'),
-        WNote('Stopping PrEP is a medical decision. Please talk to a clinic first. [Wording for clinician review]', tone: 'review'),
+        WNote('Stopping PrEP is a medical decision. Please talk to a clinic first.', tone: 'warn'),
         WBtn('Find a clinic', to: R.clinicList),
         WP('Your history and days together stay. You can set up a new schedule any time.'),
         WBtn('Stop my schedule', to: R.home, primary: true, act: (c) { StoreScope.of(c).stopSchedule(); return null; }),
@@ -209,7 +208,7 @@ class ResumeConfirmScreen extends StatelessWidget {
         WPet(label: 'Gaâmtachi happy', size: 140, mood: WPetMood.happy),
         WH('Welcome back'),
         WP('Your streak and your days together are still here.'),
-        WNote('After a break a clinic may want to check something first. The app can\'t decide that. [Wording for clinician review]', tone: 'review'),
+        WNote('After a break a clinic may want to check something first. The app can\'t decide that.', tone: 'info'),
         WBtn('Start tonight', to: R.home, primary: true, act: (c) { StoreScope.of(c).resumeSchedule(); return null; }),
         WBtn('Check with my clinic first', to: R.clinicList),
         WBtn('Change the time first', to: null, act: (c) => StoreScope.of(c).beginEdit()),

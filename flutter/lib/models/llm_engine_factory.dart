@@ -43,6 +43,7 @@ class LlmEngineFactory {
   }
 
   /// Attempts to initialize the primary engine resolved from [profile].
+  /// If [forceLlamaCpp] is set, skips native backends and uses llama.cpp.
   /// If the native engine throws an error during initialization and
   /// [fallbackToLlamaCpp] is enabled, it automatically falls back to [LlamaCppEngine].
   static Future<LocalLlmEngine?> loadWithFallback({
@@ -50,12 +51,18 @@ class LlmEngineFactory {
     required String modelPath,
     String? ggufFallbackModelPath,
     bool preferEfficiency = true,
+    bool forceLlamaCpp = false,
     bool fallbackToLlamaCpp = true,
     Map<String, dynamic> config = const {},
+    LocalLlmEngine? customLlamaEngine,
+    LocalLlmEngine? customNativeEngine,
   }) async {
     final primaryEngine = createEngine(
       profile,
       preferEfficiency: preferEfficiency,
+      forceLlamaCpp: forceLlamaCpp,
+      customLlamaEngine: customLlamaEngine,
+      customNativeEngine: customNativeEngine,
     );
 
     if (primaryEngine == null) {
@@ -67,7 +74,11 @@ class LlmEngineFactory {
       return primaryEngine;
     } catch (_) {
       // Clean up failed engine
-      await primaryEngine.dispose();
+      try {
+        await primaryEngine.dispose();
+      } catch (_) {
+        // A missing native plugin must not prevent the GGUF fallback.
+      }
 
       // If already using llamaCpp or fallback disabled, rethrow or return null
       if (primaryEngine.backendType == LlmBackendType.llamaCpp ||
@@ -77,7 +88,7 @@ class LlmEngineFactory {
       }
 
       // Fallback to llama.cpp GGUF
-      final fallbackEngine = LlamaCppEngine();
+      final fallbackEngine = customLlamaEngine ?? LlamaCppEngine();
       await fallbackEngine.initialize(
         modelPath: ggufFallbackModelPath,
         config: config,

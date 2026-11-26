@@ -25,7 +25,7 @@ def unesc(t):
 def looks_like_text(t):
     if not re.search(r'[A-Za-z]{2}', t):
         return False
-    if t.startswith(('/', 'package:', 'http', '../', './')) or t.endswith('.dart'):
+    if t.startswith(('/', 'package:', 'dart:', 'http', '../', './')) or t.endswith('.dart'):
         return False
     if re.fullmatch(r'\{\w+\}', t):
         return False

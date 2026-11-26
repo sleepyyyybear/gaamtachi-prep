@@ -212,7 +212,7 @@ class SetupEventDrivenScreen extends StatelessWidget {
       children: [
         WH('Pills around sex'),
         WCheck('I confirm I am a man who has sex with men', on: false, draft: 'confirmMsm'),
-        WNote('2-1-1 is only for men who have sex with men. Wording for clinician review.', tone: 'review'),
+        WNote('2-1-1 is recommended for cisgender men who have sex with men.', tone: 'info'),
         WField('Pills on hand', hint: '12', obscure: false, lines: 1, numeric: true, draft: 'pills'),
         WSwitch('Remind me to test for HIV about every 3 months', on: true, draft: 'testReminder'),
         WNote('There is no daily time. You plan each time. When you save, your phone will ask to allow notifications.', tone: 'info'),

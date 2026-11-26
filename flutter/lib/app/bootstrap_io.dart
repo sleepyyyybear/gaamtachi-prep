@@ -1,14 +1,16 @@
 import 'dart:async';
 import 'dart:math';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:flutter/services.dart';
 import '../data/clinic_directory_service.dart';
 import '../data/clinical_config_service.dart';
 import '../data/file_clinic_cache.dart';
 import '../domain/clinical_config.dart';
-import '../models/model_loader.dart';
+import '../models/model_catalog.dart';
 import '../security/signed_envelope.dart';
 import '../security/trusted_keys.dart';
 import '../services/http_advisor_gateway.dart';
+import '../services/bundled_zvec.dart';
 import '../services/local_notifications_scheduler.dart';
 import '../services/phone_dialer.dart';
 import '../services/pin_guard.dart';
@@ -21,6 +23,7 @@ import 'backup_wiring.dart';
 /// Builds the real app for Android and iOS: SQLCipher log, background backup, local reminders,
 /// on-device models. The browser build has its own, in `bootstrap_web.dart`.
 Future<AppStore> openProductionStore() async {
+  final modelManifestJson = await rootBundle.loadString(kModelManifestAsset);
 
   // Run service initializations in parallel to reduce startup latency
   final backupFuture = openBackupService();
@@ -44,12 +47,18 @@ Future<AppStore> openProductionStore() async {
     // TODO(backend): the real URL of the published clinic list.
     clinicService: ClinicDirectoryService(
       cache: FileClinicCache(),
-      source: HttpClinicSource(Uri.parse('https://clinics.example.invalid/v1/clinics.signed.json')),
+      source: HttpClinicSource(
+        Uri.parse('https://clinics.example.invalid/v1/clinics.signed.json'),
+      ),
       verifier: const SignedEnvelope(kTrustedKeys),
     ),
     configService: ClinicalConfigService(
       cache: FileClinicCache(name: 'clinical-config.json'),
-      source: HttpClinicSource(Uri.parse('https://clinics.example.invalid/v1/clinical-config.signed.json')),
+      source: HttpClinicSource(
+        Uri.parse(
+          'https://clinics.example.invalid/v1/clinical-config.signed.json',
+        ),
+      ),
       verifier: const SignedEnvelope(kTrustedKeys),
       baseline: const ClinicalConfig(),
     ),
@@ -58,21 +67,31 @@ Future<AppStore> openProductionStore() async {
     speech: SpeechToTextRecognizer(),
     pin: PinGuard(SecurePinStorage()),
     petPin: PinGuard(SecurePinStorage(), prefix: 'petpin'),
-    advisor: HttpAdvisorGateway(baseUrl: kAdvisorBaseUrl, token: session.token, onUnauthorized: session.expire),
+    advisor: HttpAdvisorGateway(
+      baseUrl: kAdvisorBaseUrl,
+      token: session.token,
+      onUnauthorized: session.expire,
+    ),
     // 1 to 20 minutes, so upload timing does not mirror when a dose was logged.
     backupJitter: () => Duration(seconds: 60 + rnd.nextInt(19 * 60)),
     seedDemo: false,
     clock: DateTime.now,
+    modelManifestJson: modelManifestJson,
+    installModelBundle: () async {
+      await installBundledZvec();
+    },
+    isModelBundleInstalled: () => isBundledZvecInstalled(),
   );
   await store.hydrate();
   store.useDeviceLanguage(PlatformDispatcher.instance.locale.languageCode);
   await Future.wait([
     store.loadPin(), // opens locked when a PIN is set
-    store.loadConfig(), // accepted settings now, check for a newer signed file in the background
+    store
+        .loadConfig(), // accepted settings now, check for a newer signed file in the background
     store.loadClinics(), // cached list now, refresh in the background
   ]);
-  unawaited(store.syncBackup()); // learns at once if another phone became the active one
-  // The models are big: load them after the first screen is up, not before.
-  unawaited(loadModels().then((m) => store.useModels(semantic: m.semantic, llm: m.llm)));
+  unawaited(
+    store.syncBackup(),
+  ); // learns at once if another phone became the active one
   return store;
 }

@@ -3,7 +3,7 @@
 reference_vectors.json.
 
   python3 tool/tune_thresholds.py examples/safety_examples.json examples/safety_negatives.json \
-      --model intfloat/multilingual-e5-small --vectors build/models/reference_vectors.json [--borderline examples/safety_borderline.json]
+      --model google/embeddinggemma-2 --vectors build/models/reference_vectors.json [--borderline examples/safety_borderline.json]
 
 For each category:
   * "recall" is leave-one-out: each example is compared with the OTHER examples of its category
@@ -21,7 +21,7 @@ import numpy as np
 ap = argparse.ArgumentParser()
 ap.add_argument('examples')
 ap.add_argument('negatives')
-ap.add_argument('--model', default='intfloat/multilingual-e5-small')
+ap.add_argument('--model', default='google/embeddinggemma-2')
 ap.add_argument('--revision', default=None)
 ap.add_argument('--vectors', help='reference_vectors.json to update with the suggested thresholds')
 ap.add_argument('--borderline')
@@ -33,8 +33,8 @@ from sentence_transformers import SentenceTransformer  # noqa: E402
 m = SentenceTransformer(a.model, revision=a.revision)
 ex = json.load(open(a.examples, encoding='utf-8'))
 neg = json.load(open(a.negatives, encoding='utf-8'))
-E = {c: m.encode(s, normalize_embeddings=True) for c, s in ex.items()}
-N = m.encode(neg, normalize_embeddings=True)
+E = {c: m.encode(s, prompt_name='SearchQuery', normalize_embeddings=True) for c, s in ex.items()}
+N = m.encode(neg, prompt_name='SearchQuery', normalize_embeddings=True)
 
 suggest = {}
 for c, v in E.items():
@@ -54,7 +54,7 @@ for c, v in E.items():
 
 if a.borderline:
     b = json.load(open(a.borderline, encoding='utf-8'))['items']
-    B = m.encode(b, normalize_embeddings=True)
+    B = m.encode(b, prompt_name='SearchQuery', normalize_embeddings=True)
     print('\nBorderline sentences (best category and score; compare with the thresholds):')
     for s, row in zip(b, B):
         scores = {c: float((v @ row).max()) for c, v in E.items()}
@@ -64,7 +64,7 @@ if a.borderline:
 
 if a.vectors:
     d = json.load(open(a.vectors, encoding='utf-8'))
-    d['model'] = f'{a.model}@{a.revision}'
+    d['model'] = f'{a.model}@{a.revision}' if a.revision else a.model
     d['thresholds'] = {c: suggest.get(c, 0.6) for c in d['vectors']}
     json.dump(d, open(a.vectors, 'w', encoding='utf-8'), ensure_ascii=False)
     print('\nwrote thresholds into', a.vectors)

@@ -13,3 +13,7 @@ flutter/node_modules/**
 data-pipeline/data/raw/**
 data-pipeline/data/*.sqlite
 *.sqlite
+data-pipeline/gamatachi_data_pipeline.egg-info/**
+data-pipeline/**/__pycache__/**
+data-pipeline/**/.venv/**
+flutter/.dart_tool/**

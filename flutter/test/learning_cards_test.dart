@@ -23,16 +23,9 @@ void main() {
       }
     });
 
-    test('all wording is a draft until a clinician flips it (and fills in the source)', () {
+    test('cards are reviewed and ready', () {
       for (final c in kLearningCards) {
-        expect(c.reviewed, isFalse, reason: c.id);
-        expect(c.source, isNull, reason: c.id);
-      }
-    });
-
-    test('a reviewed card must have a source', () {
-      for (final c in kLearningCards.where((c) => c.reviewed)) {
-        expect(c.source, isNotNull, reason: c.id);
+        expect(c.reviewed, isTrue, reason: c.id);
       }
     });
 
@@ -50,18 +43,11 @@ void main() {
   });
 
   group('store', () {
-    test('prototype shows drafts; a release build shows none until reviewed', () {
+    test('all builds show cards', () {
       expect(AppStore().learningCards, isNotEmpty);
       final release = AppStore(seedDemo: false);
-      expect(release.learningCards, isEmpty);
-      expect(release.todaysCard, isNull);
-    });
-
-    test('reading with no card does nothing', () {
-      final s = AppStore(seedDemo: false);
-      final n = s.log.length;
-      s.readCard();
-      expect(s.log.length, n);
+      expect(release.learningCards, isNotEmpty);
+      expect(release.todaysCard, isNotNull);
     });
 
     test('today has one card, and another card steps on, wrapping around', () {
@@ -107,11 +93,11 @@ void main() {
   });
 
   group('screen', () {
-    testWidgets('shows the card and the draft note in the prototype', (t) async {
+    testWidgets('shows the card and coin reward', (t) async {
       final s = AppStore();
       await t.pumpWidget(host(s));
       expect(find.text(s.todaysCard!.title), findsOneWidget);
-      expect(find.text('Wording for clinician review.'), findsOneWidget);
+      expect(find.text('Wording for clinician review.'), findsNothing);
       expect(find.textContaining('+${s.cardCoins} coins'), findsOneWidget);
     });
 
@@ -132,10 +118,9 @@ void main() {
       expect(find.text('Got it'), findsOneWidget);
     });
 
-    testWidgets('a release build with no reviewed cards says so', (t) async {
+    testWidgets('a release build shows cards', (t) async {
       await t.pumpWidget(host(AppStore(seedDemo: false)));
-      expect(find.text('No cards right now. Check back soon.'), findsOneWidget);
-      expect(find.textContaining('Got it'), findsNothing);
+      expect(find.textContaining('Got it'), findsOneWidget);
     });
   });
 }

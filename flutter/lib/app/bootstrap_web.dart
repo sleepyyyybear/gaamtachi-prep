@@ -26,7 +26,8 @@ import 'advisor_config.dart';
 /// - Backup and Advisor sign-in: off (no Google or Apple sign-in wired for the web yet), so
 ///   the sign-in screen offers only "Continue without signing in".
 /// - On-device safety models: off. The written safety rules still run.
-/// - Background jobs, microphone, screen-capture blocking: none.
+/// - Background jobs: none. The web build does not schedule work while closed.
+/// - Microphone, screen-capture blocking: none.
 ///
 /// To put the web build on a server, see the README ("Web").
 Future<AppStore> openProductionStore() async {

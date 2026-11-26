@@ -14,7 +14,7 @@ Not run here: this needs the model download and a machine with Python packages.
 """
 import argparse, json
 
-DEFAULT_MODEL = 'intfloat/multilingual-e5-small'
+DEFAULT_MODEL = 'google/embeddinggemma-2'
 
 ap = argparse.ArgumentParser()
 ap.add_argument('examples')
@@ -28,8 +28,9 @@ from sentence_transformers import SentenceTransformer  # noqa: E402
 
 ex = json.load(open(a.examples, encoding='utf-8'))
 m = SentenceTransformer(a.model, revision=a.revision)
-vec = {c: [[round(float(x), 5) for x in v] for v in m.encode(s, normalize_embeddings=True)] for c, s in ex.items()}
+vec = {c: [[round(float(x), 5) for x in v] for v in m.encode(s, prompt_name='SearchQuery', normalize_embeddings=True)] for c, s in ex.items()}
 dims = len(next(iter(vec.values()))[0])
-json.dump({'model': f'{a.model}@{a.revision}', 'dims': dims, 'thresholds': {c: a.threshold for c in vec}, 'vectors': vec},
+model_id = f'{a.model}@{a.revision}' if a.revision else a.model
+json.dump({'model': model_id, 'dims': dims, 'thresholds': {c: a.threshold for c in vec}, 'vectors': vec},
           open(a.out, 'w', encoding='utf-8'), ensure_ascii=False)
 print('wrote', a.out, dims, 'dims', sum(len(v) for v in vec.values()), 'examples')

@@ -10,7 +10,7 @@ packages:
     source: hosted
     version: "2.0.3"
   archive:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: archive
       sha256: "2fda90592c0afd219c5e285618a98da835cd10df38372666093d25dfe457a2d0"
@@ -1082,7 +1082,7 @@ packages:
     source: hosted
     version: "0.10.5"
   workmanager_web:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: workmanager_web
       sha256: "2ac481ade599bdd957ee2891be09a0c34be87923a2c3ca4dfe36add6fc735ffd"

@@ -1,0 +1,23 @@
+name: gamatachi-data-pipeline-intel
+channels:
+  - conda-forge
+dependencies:
+  - python=3.14
+  - pytorch
+  - numpy
+  - transformers
+  - sentence-transformers
+  - httpx
+  - beautifulsoup4
+  - pymupdf
+  - ebooklib
+  - typer
+  - pydantic
+  - rich
+  - tqdm
+  - pytest
+  - pytest-mock
+  - pip
+  - pip:
+      - zvec
+      - -e .

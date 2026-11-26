@@ -1,7 +1,6 @@
 // One route name per screen. Generated.
 class R {
   R._();
-  static const String index = '/';
   static const String main = '/main';
   static const String companion = '/companion';
   static const String restore = '/restore';
@@ -44,6 +43,7 @@ class R {
   static const String clinicList = '/clinicList';
   static const String pinSettings = '/pinSettings';
   static const String ask = '/ask';
+  static const String faq = '/faq';
   static const String askListening = '/askListening';
   static const String askOffline = '/askOffline';
   static const String advisorConsent = '/advisorConsent';

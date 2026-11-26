@@ -30,7 +30,6 @@ migrate_working_dir/
 .pub/
 build/
 coverage/
-lib/generated_plugin_registrant.dart
 .widget_preview/
 
 # Symbolication and obfuscation outputs

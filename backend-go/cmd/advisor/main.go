@@ -7,7 +7,6 @@
 //	advisor seed             load the built-in starter knowledge (internal/seed/content); initdb does this
 //	                         too outside production, or in production when SEED_CONTENT=true
 //	advisor pubmed <dir>     write PubMed abstracts to a folder for clinical review
-//	advisor crawl <urls> <dir>  save the text of listed hospital/ministry pages as .md files as clean markdown
 package main
 
 import (
@@ -18,14 +17,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/auth"
-	"github.com/gaamtachi/advisor/internal/classifier"
 	"github.com/gaamtachi/advisor/internal/config"
 	"github.com/gaamtachi/advisor/internal/corpus"
 	"github.com/gaamtachi/advisor/internal/flows"
@@ -36,7 +33,6 @@ import (
 	"github.com/gaamtachi/advisor/internal/search"
 	"github.com/gaamtachi/advisor/internal/seed"
 	"github.com/gaamtachi/advisor/internal/store"
-	"github.com/gaamtachi/advisor/internal/webcrawl"
 )
 
 func main() {
@@ -58,15 +54,6 @@ func run(ctx context.Context, cmd string, args []string) error {
 	}
 	if cmd == "pubmed" {
 		return pubmedExport(ctx, args) // needs only NCBI_* settings; touches no database
-	}
-	if cmd == "crawl" {
-		return crawlPages(ctx, args) // needs only CRAWL_* settings; touches no database
-	}
-	if cmd == "discover" {
-		return discoverPages(ctx, args) // needs only CRAWL_* settings; touches no database
-	}
-	if cmd == "triage" {
-		return triagePages(ctx, args) // runs local Dual-BERT triage; touches no database
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -320,124 +307,4 @@ func pubmedExport(ctx context.Context, args []string) error {
 	log.Info("pubmed export finished", "found", rep.Found, "written", rep.Written, "left_out", rep.Rejected)
 	log.Info("next: have a clinician review " + args[1] + " (see _review.csv), delete what should not be used, then run ingest on it")
 	return nil
-}
-
-// crawlerFromEnv builds the collector from the CRAWL_* settings.
-func crawlerFromEnv() (*webcrawl.Crawler, error) {
-	c := &webcrawl.Crawler{Contact: strings.TrimSpace(os.Getenv("CRAWL_CONTACT")), Hosts: append([]string{}, webcrawl.DefaultHosts...)}
-	for _, h := range strings.Split(os.Getenv("CRAWL_ALLOW_HOSTS"), ",") {
-		if h = strings.TrimSpace(h); h != "" {
-			c.Hosts = append(c.Hosts, h)
-		}
-	}
-	if v := strings.TrimSpace(os.Getenv("CRAWL_DELAY")); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d < time.Second {
-			return nil, errors.New("CRAWL_DELAY must be a duration of at least 1s, such as 3s")
-		}
-		c.Delay = d
-	}
-	for _, w := range strings.Split(os.Getenv("CRAWL_SKIP_WORDS"), ",") {
-		if w = strings.TrimSpace(w); w != "" {
-			c.SkipWords = append(c.SkipWords, strings.ToLower(w))
-		}
-	}
-	if v := strings.TrimSpace(os.Getenv("CRAWL_JITTER")); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d < 0 {
-			return nil, errors.New("CRAWL_JITTER must be a duration such as 4s")
-		}
-		c.Jitter = d
-	}
-	return c, nil
-}
-
-// discoverPages lists the pages a site publishes in its own sitemaps and writes them to a file,
-// one per line, for a person to read, trim and then pass to `advisor crawl`. It saves no page text.
-//
-//	CRAWL_MAX_URLS  most addresses to list, default 500, at most 5000
-func discoverPages(ctx context.Context, args []string) error {
-	if len(args) < 3 {
-		return errors.New("usage: advisor discover <site, for example https://vinmec.com> <urls-file>")
-	}
-	max := 500
-	if v := strings.TrimSpace(os.Getenv("CRAWL_MAX_URLS")); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 5000 {
-			return errors.New("CRAWL_MAX_URLS must be a number from 1 to 5000")
-		}
-		max = n
-	}
-	c, err := crawlerFromEnv()
-	if err != nil {
-		return err
-	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	c.Logf = func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) }
-	urls, err := c.Discover(ctx, args[1], max)
-	if err != nil && len(urls) == 0 {
-		return err
-	}
-	if err != nil {
-		log.Warn("discovery stopped early", "error", err.Error())
-	}
-	text := "# Pages listed by " + args[1] + " in its sitemaps. Read and trim this list, then: advisor crawl " + args[2] + " <dir>\n" + strings.Join(urls, "\n") + "\n"
-	if werr := os.WriteFile(args[2], []byte(text), 0o644); werr != nil {
-		return werr
-	}
-	log.Info("discovery finished", "listed", len(urls), "file", args[2])
-	return nil
-}
-
-// crawlPages saves the text of a hand-picked list of pages as .md files (clean markdown, review before ingest
-// or the seed) for a person to read and rewrite as a short note in internal/seed/content.
-//
-//	CRAWL_CONTACT     email or URL sent to site owners in the User-Agent (required)
-//	CRAWL_DELAY       least pause between requests to a site, default 3s (at least 1s)
-//	CRAWL_SKIP_WORDS  optional comma-separated extra title words that mark a page as news to skip
-//	CRAWL_JITTER      random extra pause of 0 up to this much, default equal to CRAWL_DELAY
-//	CRAWL_ALLOW_HOSTS optional comma-separated extra hosts to allow
-func crawlPages(ctx context.Context, args []string) error {
-	if len(args) < 3 {
-		return errors.New("usage: advisor crawl <urls-file> <dir>   (one URL per line; then rewrite what you need into internal/seed/content)")
-	}
-	raw, err := os.ReadFile(args[1])
-	if err != nil {
-		return err
-	}
-	urls := webcrawl.ParseURLs(string(raw))
-	if len(urls) == 0 {
-		return errors.New("the URL file has no URLs")
-	}
-	c, err := crawlerFromEnv()
-	if err != nil {
-		return err
-	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	c.Logf = func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) }
-	n, failed, err := c.Export(ctx, urls, args[2])
-	if err != nil {
-		return err
-	}
-	log.Info("crawl finished", "saved", n, "skipped", len(failed))
-	for _, f := range failed {
-		log.Warn("skipped", "page", f)
-	}
-	log.Info("next: review each .md file in " + args[2] + " or run: advisor triage " + args[2] + " <clean-dir>")
-	return nil
-}
-
-// triagePages runs the multi-stage cascade triage and cleaner on a directory of Markdown documents.
-// Stage 1 & 2: Instant structural link-density gating and Classical NLP medical lexicon scoring.
-// Stage 3: Dual-BERT (PhoBERT + PubMedBERT) semantic verification for gray-zone borderline documents.
-func triagePages(ctx context.Context, args []string) error {
-	if len(args) < 3 {
-		return errors.New("usage: advisor triage <input-dir> <output-dir>")
-	}
-	pipe, err := classifier.NewPipeline()
-	if err != nil {
-		return err
-	}
-	_, err = pipe.RunCascade(ctx, args[1], args[2], os.Stdout)
-	return err
 }

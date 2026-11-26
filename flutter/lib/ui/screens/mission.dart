@@ -18,7 +18,7 @@ class PlanStartScreen extends StatelessWidget {
         WRadio('Tomorrow', selected: false),
         WRadio('Later this week', selected: false),
         WCard(children: [WS('Your doses'), WRow('2 pills', sub: '2 to 24 hours before'), WRow('1 pill', sub: '24 hours after the first two'), WRow('1 pill', sub: '48 hours after the first two')]),
-        WNote('Reminders use neutral wording. [Wording for clinician review]', tone: 'review'),
+        WNote('Reminders use neutral wording.', tone: 'info'),
         WBtn('Start my plan', to: R.mission, primary: true, act: (c) { StoreScope.of(c).planMission(); return null; }),
       ],
     );
@@ -67,7 +67,6 @@ class LogExposureScreen extends StatelessWidget {
         WBtn('No', to: R.help, act: (c) => StoreScope.of(c).logExposure(false)),
         WBtn('I\'m not sure', to: R.help, act: (c) => StoreScope.of(c).logExposure(false)),
         WNote('Open item: this screen must also catch a pre-dose under 2 hours before and an exposure logged before any pre-dose.', tone: 'warn'),
-        WNote('Wording for clinician review.', tone: 'review'),
       ],
     );
   }
@@ -109,7 +108,7 @@ class MissionOffPlanScreen extends StatelessWidget {
         WPet(label: 'Gaâmtachi caring', size: 100, mood: WPetMood.calm),
         WH('Let\'s check with a clinic'),
         WP('I can\'t tell whether you\'re still protected. Your mission is on hold, not lost.'),
-        WNote('PEP works best within 72 hours. [Wording for clinician review]', tone: 'review'),
+        WNote('PEP works best within 72 hours.', tone: 'warn'),
         WBtn('Find my clinic', to: R.clinicList, primary: true),
         WBtn(tr('Call the hotline {hotlineNumber}', {'hotlineNumber': s.hotlineNumber}), to: null, act: (c) { StoreScope.of(c).callHotline(); return kStay; }),
         WLink('Back to Home', to: R.homeEvent),

@@ -8,7 +8,7 @@ import 'rag_knowledge_service.dart';
 /// High-performance on-device hybrid RAG knowledge retriever powered by Zvec.
 ///
 /// Uses native C++ via dart:ffi to run:
-/// 1. Route A: Dense HNSW vector search (using 384-dim E5 embeddings).
+/// 1. Route A: Dense HNSW vector search (using 768-dim EmbeddingGemma 2 embeddings).
 /// 2. Route B: Full-text search (BM25 with FtsIndexParams).
 /// 3. Score Fusion: Reciprocal Rank Fusion (RrfRerank) in native code.
 /// 4. Memory Safety: Explicitly disposes all native FFI allocations.

@@ -2,7 +2,14 @@
 import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
+import '../../models/device_profile.dart';
 import '../kit.dart';
+
+WTabs _featureTabs(bool chatEligible, int index) => WTabs(
+  ['Room', chatEligible ? 'Chat' : 'FAQs', 'Shop', 'Rewards'],
+  index: index,
+  routes: [R.petRoom, chatEligible ? R.ask : R.faq, R.shop, R.rewards],
+);
 
 /// Gaâmtachi's room
 class PetRoomScreen extends StatelessWidget {
@@ -11,11 +18,12 @@ class PetRoomScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
+    final chatEligible = s.inferenceBackend != LlmBackendType.disabled;
     return WScaffold(
       title: 'Gaâmtachi\'s room',
       nav: 1,
       children: [
-        WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 0, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
+        _featureTabs(chatEligible, 0),
         WCoin(tr('{coins} coins', {'coins': s.coins}), to: R.rewards),
         WPet(label: 'Gaâmtachi in the room', size: 180, mood: WPetMood.calm),
         WRow('Feed', sub: 'Free, as much as you like'),
@@ -35,11 +43,12 @@ class ShopScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
+    final chatEligible = s.inferenceBackend != LlmBackendType.disabled;
     return WScaffold(
       title: 'Gaâmtachi shop',
       nav: 1,
       children: [
-        WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 2, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
+        _featureTabs(chatEligible, 2),
         WPet(label: 'Gaâmtachi, dressed up', size: 120, mood: WPetMood.calm),
         WCoin(tr('{coins} coins', {'coins': s.coins}), to: R.rewards),
         WChips(['Outfits', 'Rooms', 'Toys', 'Voices'], selected: 0, draft: 'shopTab'),
@@ -60,11 +69,12 @@ class RewardsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
+    final chatEligible = s.inferenceBackend != LlmBackendType.disabled;
     return WScaffold(
       title: 'Rewards',
       nav: 1,
       children: [
-        WTabs(['Room', 'Chat', 'Shop', 'Rewards'], index: 3, routes: [R.petRoom, R.ask, R.shop, R.rewards]),
+        _featureTabs(chatEligible, 3),
         WCard(tone: 'warn', children: [WS('Coin balance'), WH(tr('{coins} coins', {'coins': s.coins}))]),
         WCard(children: [WS('Recent'), WRecentCoins()]),
         WBar('Progress to the 50-day gift', s.together / 50, trail: tr('{together} of 50', {'together': s.together})),

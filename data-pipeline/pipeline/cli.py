@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import sys
+import tempfile
 from pathlib import Path
 from typing import List, Optional
 
@@ -11,28 +12,60 @@ from .collectors.books import BookCollector
 from .collectors.pubmed import PubMedCollector
 from .collectors.web import WebCollector
 from .distributors.backend_corpus import BackendCorpusDistributor
-from .distributors.mobile_zvec import MobileZvecDistributor
+from .distributors.mobile_zvec import MobileZvecDistributor, package_zvec_bundle
 from .distributors.sqlite_corpus import SqliteCorpusDistributor
 from .models import DocType, Document, PermissionStatus
 from .processors.cleaner import ContentCleaner
-from .processors.triage import TriageClassifier, TriageDecision
+from .processors.triage import TriageClassifier, TriageDecision, load_raw_document, write_review_draft
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("pipeline.cli")
 
 
+def read_seed_urls(seed_file: Path) -> List[str]:
+    contents = seed_file.read_text(encoding="utf-8")
+    try:
+        seeds = json.loads(contents)
+    except json.JSONDecodeError:
+        if contents.lstrip().startswith(("[", "{")):
+            raise ValueError(f"{seed_file} contains invalid JSON seed data")
+        return [
+            line
+            for raw_line in contents.splitlines()
+            if (line := raw_line.strip()) and not line.startswith("#")
+        ]
+
+    if isinstance(seeds, list):
+        urls = seeds
+    elif isinstance(seeds, dict):
+        urls = seeds.get("urls", [])
+    else:
+        raise ValueError(
+            f"{seed_file} must contain a JSON URL list, a JSON object with 'urls', or one URL per line"
+        )
+    if not isinstance(urls, list) or not all(isinstance(url, str) for url in urls):
+        raise ValueError(f"{seed_file} must contain a list of URL strings")
+    return [url.strip() for url in urls if url.strip()]
+
+
 def cmd_crawl(args):
     seed_file = Path(args.seed_file)
     out_dir = Path(args.out_dir)
-    delay = float(args.delay)
+    urls = read_seed_urls(seed_file)
 
-    print(f"Starting web crawl from {seed_file}...")
-    seeds = json.loads(seed_file.read_text(encoding="utf-8"))
-    urls = seeds if isinstance(seeds, list) else seeds.get("urls", [])
-
-    collector = WebCollector(delay_seconds=delay)
+    print(f"Starting web crawl from reviewed URL list {seed_file}...")
+    collector = WebCollector(delay_seconds=args.delay)
     saved = collector.crawl_list(urls, out_dir)
     print(f"Crawled and isolated {len(saved)} raw files in {out_dir}")
+
+
+def cmd_discover(args):
+    out_file = Path(args.out_file)
+    collector = WebCollector()
+    urls = collector.discover_urls(args.site, max_urls=args.max_urls)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text("".join(f"{url}\n" for url in urls), encoding="utf-8")
+    print(f"Discovered {len(urls)} URLs for manual review in {out_file}")
 
 
 def cmd_books(args):
@@ -83,35 +116,46 @@ def cmd_pubmed(args):
 def cmd_triage(args):
     input_dir = Path(args.input_dir)
     out_dir = Path(args.out_dir)
+    resolved_input = input_dir.resolve()
+    resolved_output = out_dir.resolve()
+    if (
+        resolved_input == resolved_output
+        or resolved_input in resolved_output.parents
+        or resolved_output in resolved_input.parents
+    ):
+        raise ValueError("triage review drafts must be written to a directory separate from the raw input")
 
     print(f"Triaging documents in {input_dir}...")
-    classifier = TriageClassifier()
+    classifier = TriageClassifier(bert_threshold=getattr(args, "bert_threshold", None))
     cleaner = ContentCleaner()
-    distributor = BackendCorpusDistributor(out_dir)
-
-    accepted = []
-    for raw_file in input_dir.glob("*.raw"):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    draft_count = 0
+    unapproved_count = 0
+    existing_draft_count = 0
+    for raw_file in sorted(input_dir.glob("*.raw")):
         try:
-            data = json.loads(raw_file.read_text(encoding="utf-8"))
-            doc = Document(
-                id=data.get("id", raw_file.stem),
-                title=data.get("title", ""),
-                source=data.get("source", ""),
-                doc_type=DocType(data.get("doc_type", "education")),
-                permission_status=PermissionStatus(data.get("permission_status", "cleared")),
-                language=data.get("language", "vi"),
-                content=cleaner.clean(data.get("content", "")),
-            )
-            res = classifier.classify(doc)
-            if res.decision == TriageDecision.ACCEPT:
-                accepted.append(doc)
+            doc = load_raw_document(raw_file)
+            result = classifier.classify(doc)
+            if result.decision == TriageDecision.ACCEPT:
+                cleaned = cleaner.clean(doc.content)
+                draft_path = write_review_draft(raw_file, doc, cleaned, out_dir)
+                if draft_path:
+                    draft_count += 1
+                    print(f"Review draft: {draft_path.name} (permission and clinical review required)")
+                else:
+                    existing_draft_count += 1
             else:
-                print(f"Rejected {doc.id}: {res.reason}")
+                unapproved_count += 1
+                print(f"Not approved {doc.id}: {result.reason}")
         except Exception as e:
+            unapproved_count += 1
             print(f"Error parsing {raw_file.name}: {e}")
 
-    distributor.export_batch(accepted)
-    print(f"Curated and accepted {len(accepted)} documents into {out_dir}")
+    print(f"Dual-BERT threshold: {classifier.bert_threshold:.2f}")
+    print(
+        f"Wrote {draft_count} review drafts to {out_dir}; "
+        f"{unapproved_count} documents remain unapproved and {existing_draft_count} existing drafts were preserved."
+    )
 
 
 def cmd_export_backend(args):
@@ -131,9 +175,9 @@ def cmd_export_backend(args):
 
 def cmd_export_mobile(args):
     input_dir = Path(args.input_dir)
-    out_dir = Path(args.out_dir)
+    bundle_path = Path(args.out_file)
 
-    print(f"Precomputing mobile knowledge base into {out_dir}...")
+    print(f"Precomputing mobile knowledge base into {bundle_path}...")
     distributor = MobileZvecDistributor()
 
     chunks = []
@@ -143,6 +187,7 @@ def cmd_export_mobile(args):
         title = md_file.stem
         source = md_file.name
         doc_type = DocType.GUIDELINE
+        category = "general"
 
         body_lines = []
         in_fm = False
@@ -159,6 +204,8 @@ def cmd_export_mobile(args):
                     dt = l.split(":", 1)[1].strip().lower()
                     if dt in [e.value for e in DocType]:
                         doc_type = DocType(dt)
+                elif l.startswith("category:"):
+                    category = l.split(":", 1)[1].strip()
             else:
                 body_lines.append(l)
 
@@ -168,12 +215,20 @@ def cmd_export_mobile(args):
             source=source,
             doc_type=doc_type,
             content="\n".join(body_lines),
+            metadata={"category": category},
         )
         chunks.extend(distributor.chunk_document(doc))
 
-    print(f"Generated {len(chunks)} chunks. Building Zvec collection...")
-    distributor.build_zvec_collection(chunks, out_dir, source_dir=input_dir)
-    print(f"Successfully exported mobile Zvec knowledge base to {out_dir}!")
+    if not chunks:
+        raise ValueError(f"No usable chunks were found in {input_dir}")
+
+    bundle_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="mobile_zvec_", dir=bundle_path.parent) as temp_dir:
+        collection_dir = Path(temp_dir) / "knowledge_corpus.zvec"
+        print(f"Generated {len(chunks)} chunks. Building EmbeddingGemma 2/Zvec collection...")
+        distributor.build_zvec_collection(chunks, collection_dir)
+        package_zvec_bundle(collection_dir, bundle_path)
+    print(f"Successfully exported mobile Zvec bundle to {bundle_path}!")
 
 
 def cmd_export_sqlite(args):
@@ -251,10 +306,10 @@ def cmd_seed_all(args):
 
     # 4. Mobile Zvec Knowledge Corpus
     if mobile_zvec:
-        print(f"4. Building mobile Zvec corpus at {mobile_zvec}...")
-        mobile_dist = MobileZvecDistributor()
-        mobile_dist.build_zvec_collection([], mobile_zvec, source_dir=input_dir)
-        print(f"   ✓ Built mobile Zvec corpus at {mobile_zvec}")
+        print(f"4. Building mobile Zvec bundle at {mobile_zvec}...")
+        mobile_args = argparse.Namespace(input_dir=str(input_dir), out_file=str(mobile_zvec))
+        cmd_export_mobile(mobile_args)
+        print(f"   ✓ Built mobile Zvec bundle at {mobile_zvec}")
 
     print("=== Data Pipeline Seeding Completed Successfully! ===")
 
@@ -263,11 +318,28 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pipeline", description="Gaâmtachi Unified Data Pipeline CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    # discover
+    p_discover = subparsers.add_parser("discover", help="List sitemap URLs for human review")
+    p_discover.add_argument("site", help="HTTP(S) site address to inspect")
+    p_discover.add_argument("--out-file", "-o", required=True, help="Text file for the reviewable URL list")
+    p_discover.add_argument(
+        "--max-urls",
+        type=int,
+        default=None,
+        help="Maximum URLs (default: CRAWL_MAX_URLS or 500)",
+    )
+    p_discover.set_defaults(func=cmd_discover)
+
     # crawl
     p_crawl = subparsers.add_parser("crawl", help="Crawl health content from seed URLs")
-    p_crawl.add_argument("--seed-file", "-s", required=True, help="Path to JSON file with seed URLs")
+    p_crawl.add_argument(
+        "--seed-file",
+        "-s",
+        required=True,
+        help="Reviewed URL text list or legacy JSON seed list",
+    )
     p_crawl.add_argument("--out-dir", "-o", default="data/raw/web", help="Output directory for raw files")
-    p_crawl.add_argument("--delay", default=1.0, type=float, help="Politeness delay between requests")
+    p_crawl.add_argument("--delay", default=None, type=float, help="Override CRAWL_DELAY (seconds)")
     p_crawl.set_defaults(func=cmd_crawl)
 
     # books
@@ -286,7 +358,13 @@ def build_parser() -> argparse.ArgumentParser:
     # triage
     p_triage = subparsers.add_parser("triage", help="Triage raw documents")
     p_triage.add_argument("--input-dir", "-i", required=True, help="Directory of raw files")
-    p_triage.add_argument("--out-dir", "-o", default="data/curated", help="Directory for curated files")
+    p_triage.add_argument("--out-dir", "-o", default="data/review-drafts", help="Directory for review-only drafts")
+    p_triage.add_argument(
+        "--bert-threshold",
+        type=float,
+        default=None,
+        help="Dual-BERT approval threshold (default: TRIAGE_BERT_THRESHOLD or 0.48)",
+    )
     p_triage.set_defaults(func=cmd_triage)
 
     # export-backend
@@ -310,9 +388,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_idx_qd.set_defaults(func=cmd_index_qdrant)
 
     # export-mobile
-    p_exp_mob = subparsers.add_parser("export-mobile", help="Export to Flutter mobile Zvec collection")
+    p_exp_mob = subparsers.add_parser("export-mobile", help="Build the Flutter mobile Zvec asset bundle")
     p_exp_mob.add_argument("--input-dir", "-i", default="data/curated", help="Curated directory")
-    p_exp_mob.add_argument("--out-dir", "-o", default="../flutter/build/models/knowledge_corpus.zvec", help="Zvec path")
+    p_exp_mob.add_argument(
+        "--out-file",
+        "--out-dir",
+        "-o",
+        dest="out_file",
+        default="../flutter/assets/models/knowledge_corpus.zvec.bundle",
+        help="Output gzip-compressed Zvec bundle consumed by the Flutter app",
+    )
     p_exp_mob.set_defaults(func=cmd_export_mobile)
 
     # export-seed
@@ -333,7 +418,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_seed_all.add_argument("--backend-corpus", default="../backend-go/corpus-markdown", help="Backend corpus dir")
     p_seed_all.add_argument("--backend-seed", default="../backend-go/internal/seed/content", help="Seed content dir")
     p_seed_all.add_argument("--corpus-sqlite", default="data/corpus.sqlite", help="Intermediate SQLite file")
-    p_seed_all.add_argument("--mobile-zvec", default="../flutter/build/models/knowledge_corpus.zvec", help="Mobile Zvec corpus dir")
+    p_seed_all.add_argument(
+        "--mobile-zvec",
+        default="../flutter/assets/models/knowledge_corpus.zvec.bundle",
+        help="Mobile Zvec bundle consumed by the Flutter app",
+    )
     p_seed_all.set_defaults(func=cmd_seed_all)
 
     return parser

@@ -73,20 +73,39 @@ export class FlutterHelper {
   async tap(name: string | RegExp) {
     const btn = this.getButton(name);
     if ((await btn.count()) > 0) {
+      await btn.first().scrollIntoViewIfNeeded().catch(() => {});
       await btn.first().click();
       await this.page.waitForTimeout(300);
       return;
     }
     const text = this.getText(name);
-    await text.first().click();
-    await this.page.waitForTimeout(300);
+    if ((await text.count()) > 0) {
+      await text.first().scrollIntoViewIfNeeded().catch(() => {});
+      await text.first().click();
+      await this.page.waitForTimeout(300);
+      return;
+    }
+    const link = this.page.getByRole('link', { name });
+    if ((await link.count()) > 0) {
+      await link.first().scrollIntoViewIfNeeded().catch(() => {});
+      await link.first().click();
+      await this.page.waitForTimeout(300);
+      return;
+    }
   }
 
   /**
    * Fills an input field matching the label.
    */
   async fill(label: string | RegExp, value: string) {
-    const field = this.getField(label);
+    let field = this.getField(label);
+    if ((await field.count()) === 0) {
+      field = this.page.getByPlaceholder(label);
+    }
+    if ((await field.count()) === 0) {
+      field = this.page.getByRole('textbox', { name: label });
+    }
+    await field.first().scrollIntoViewIfNeeded().catch(() => {});
     await field.first().fill(value);
     await this.page.waitForTimeout(100);
   }

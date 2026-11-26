@@ -1,0 +1,31 @@
+{
+  "embedding": {
+    "kind": "embeddinggemma2",
+    "runtime": "gguf",
+    "files": {
+      "model": "embeddinggemma-2-UD-Q4_K_XL.gguf"
+    },
+    "config": {
+      "model_id": "google/embeddinggemma-2",
+      "dims": 768
+    }
+  },
+  "llm": {
+    "kind": "qwen35",
+    "runtime": "gguf",
+    "files": {
+      "model": "Qwen3.5-0.8B-IQ4_NL.gguf"
+    }
+  },
+  "rag": {
+    "kind": "zvec",
+    "runtime": "zvec",
+    "files": {
+      "collection": "knowledge_corpus.zvec"
+    }
+  },
+  "sha256": {
+    "Qwen3.5-0.8B-IQ4_NL.gguf": "de9f7f28a4155c1678cbdae54c61ae63aa6326f7fffd2cdacfb765cfeab21670",
+    "embeddinggemma-2-UD-Q4_K_XL.gguf": "ea905fd08e8061db77a0031cbb5096d459d7cfd2bdd0ad2ba66e483f16719493"
+  }
+}

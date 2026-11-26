@@ -4,11 +4,11 @@ Oct 16, 2026 · @Kien Le
 
 ## Summary and scope
 
-Gaâmtachi is a non-profit pet companion that helps people on PrEP take their doses on time, built in Flutter for iOS and Android, in Vietnamese and English.
+Gaâmtachi is a non-profit pet companion that helps people on PrEP take their doses on time, built in Flutter for iOS, Android, and Web (PWA), in Vietnamese and English.
 
 A virtual pet reflects the user's adherence. A clinical engine, kept separate from the game, decides what counts as on time. AI features make the app warmer and easier to use, but every one of them has a non-AI fallback, so the app stays safe when a model is wrong or a phone is too weak.
 
-**Scope of the first release.** Everything described here ships in v1, on both platforms. Each AI feature sits behind a feature flag and passes its own quality gate (section 14). A feature that misses its gate ships switched off.
+**Scope of the first release.** Everything described here ships in v1, on all platforms. Each AI feature sits behind a feature flag and passes its own quality gate (section 14). A feature that misses its gate ships switched off. The web build (PWA) includes the full app with the limitations noted in section 16.
 
 **What changed from the original specification**
 
@@ -17,6 +17,7 @@ A virtual pet reflects the user's adherence. A clinical engine, kept separate fr
 - The app supports three regimens: daily, event-driven 2-1-1 and injectables.
 - Optional Google or Apple sign-in, a backup key held only by the person, and silent encrypted backup into their own cloud are added.
 - AI runs as a cascade, with deterministic paths first and cloud last. The pet speaks from written phrases when no local model runs.
+- The Chat tab is shown only when the device has an available inference backend; otherwise that tab slot opens a separate searchable FAQ screen. Model setup is deferred until an eligible user opens Chat.
 - Playdates are deferred. The cloud Advisor is consent-based and goes through a gateway we control.
 - The legal basis is updated to Vietnam's 2026 personal data law (section 12).
 
@@ -192,7 +193,7 @@ Signing in with Google or Apple is optional. Progress is backed up automatically
 - Changes queue offline and retry. Each chunk is authenticated and chained to the previous one, so a server that withholds or reorders data is detected.
 - Silent does not mean hidden. Settings shows a quiet "last backed up" status, a switch to turn backup off and a way to delete it. If no backup succeeds for several days, the app warns inside the app, never by push.
 
-**Restore.** Log in, download, decrypt, replay the events and rebuild streaks, coins and mood. If the phone already holds local data, the two sets merge by event ID, with the rule of one dose per slot: keep the earliest and ignore duplicates. After a restore the app re-creates local reminders, asks for notification and health-data permissions again, and re-downloads the models.
+**Restore.** Log in, download, decrypt, replay the events and rebuild streaks, coins and mood. If the phone already holds local data, the two sets merge by event ID, with the rule of one dose per slot: keep the earliest and ignore duplicates. After a restore the app re-creates local reminders and asks for notification and health-data permissions again. Model verification, provisioning and loading are deferred until an eligible user opens Chat.
 
 **Devices.** A second phone can restore safely because events merge. A “Use this phone” notice shows that only one phone writes the backup at a time. Logging out keeps the encrypted local data on the phone, so a user who never backed up can still restore the latest local snapshot by signing in again, and the app merges it with the cloud backup by event ID. Erasing local data is a separate, deliberate choice, and the app PIN still protects whatever stays on the phone. There is no device list: reminders are local to each phone, and a lost phone stays protected by its app PIN.
 
@@ -214,9 +215,9 @@ The local models are modest, so the app treats them as proposers inside a cascad
 
 | Model | Job | What the card says |
 | --- | --- | --- |
-| [RuleSafetyRouter] + [SemanticSafetyNet](https://hf.co/intfloat/multilingual-e5-small) | Deterministic & semantic safety net (crisis, coercion, acute symptoms) | Zero-latency bilingual rule engine (English & Vietnamese accent-normalized) paired with on-device cosine vector similarity against clinician-reviewed reference vectors. Replaces edge GLiNER to run purely native in Dart/C++ with zero model-bridging overhead |
+| [RuleSafetyRouter] + [SemanticSafetyNet](https://huggingface.co/google/embeddinggemma-2) | Deterministic & semantic safety net (crisis, coercion, acute symptoms) | Zero-latency bilingual rule engine (English & Vietnamese accent-normalized) paired with on-device cosine vector similarity against clinician-reviewed reference vectors. Replaces edge GLiNER to run purely native in Dart/C++ with zero model-bridging overhead |
 | [Qwen3.5-0.8B](https://hf.co/Qwen/Qwen3.5-0.8B) (Apache 2.0) | Pet voice and light rephrasing | Intended for prototyping and fine-tuning. Instruction following 52.1 (IFEval, non-thinking), knowledge 29.7 (MMLU-Pro), multilingual 34.1 (MMMLU). Community GGUF, MLX 4-bit and ONNX builds exist |
-| [multilingual-e5-small](https://hf.co/intfloat/multilingual-e5-small) / [BGE-M3](https://hf.co/BAAI/bge-m3) | Pinned on-device embeddings for precomputed RAG retrieval and red-flag matching | Pinned model is multilingual-e5-small (384 dims, GGUF/LiteRT on device via LlamaEmbeddingModel, fast ~25ms inference). BGE-M3 (1024 dims) is the server-side / alternative candidate |
+| [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) | Pinned on-device embeddings for precomputed RAG retrieval and red-flag matching | EmbeddingGemma 2 produces normalized 768-dimensional GGUF vectors via `LlamaEmbeddingModel`; query and document prompts follow the model card. BGE-M3 remains the server-side / alternative candidate |
 | Platform speech recognition and voices | Voice in and out | First choice over a bundled model, to save memory. Vietnamese quality to be tested |
 
 Gemini Nano and Apple's on-device model remain optional replacements for Qwen on flagship phones, and stay off until tested.
@@ -243,7 +244,7 @@ flowchart TD
     
     subgraph MedicalTrack ["Clinical Track (Strictly Grounded RAG via Zvec)"]
         DomainGate -- "Health / Medication / Symptoms / HIV" --> Zvec["3. Precomputed Zvec Embedded Vector DB<br/>(Native C++ dart:ffi Collection)"]
-        Zvec --> DualRoute["Dual-Route Parallel Execution:<br/>- Dense HNSW Vector Query (384-dim E5)<br/>- Inverted Full-Text BM25 (FtsIndexParams)"]
+        Zvec --> DualRoute["Dual-Route Parallel Execution:<br/>- Dense HNSW Vector Query (768-dim EmbeddingGemma 2)<br/>- Inverted Full-Text BM25 (FtsIndexParams)"]
         DualRoute --> RRF["Native Score Fusion (RrfReRanker / WeightedReRanker)"]
         RRF --> ScoreCheck{"Top Fused Score >= Threshold?"}
         
@@ -268,81 +269,114 @@ A message falls through the deterministic guardrails first; if clear, it routes 
 
 **Confidence.** The scores are not probabilities and must be calibrated on our own test set. Each decision has three zones: high confidence acts (writes still pass a confirmation card), medium asks with quick-reply chips, and low says "not sure" or offers the cloud Advisor with consent.
 
-**Resources.**
+**Resources & Model Distribution.**
 
-- The on-device embedding model (`multilingual-e5-small`, ~120 MB RAM) stays resident to power instant safety routing, semantic retrieval, and memory deduplication. Qwen3.5-0.8B (483 MB GGUF) is loaded for generation via native `llamadart`. Rule-based safety routing and PII redaction execute in Dart with zero extra memory.
-- Full mode has all models available. Saver mode skips generation and uses written phrases, rules and retrieval. Minimal mode keeps reminders and logging only.
-- The app watches the operating system's low-power and thermal signals and drops a mode before the phone throttles. Batch jobs, such as journal extraction, run while charging.
-- Models are downloaded on Wi-Fi after onboarding, with version checks and rollback, and not bundled in the app. If a model fails to load, the app falls back one layer.
+- **Minimum device requirements for on-device LLM chat:**
+  - *iOS:* iPhone 12 (`Apple A14 Bionic` / `iPhone13,*`) or newer with `>= 3800 MB` RAM (4 GB devices use `llama.cpp`; devices with `>= 6144 MB` RAM and Apple Neural Engine use Core ML or MLX Swift).
+  - *Android:* `>= 6144 MB` (6 GB) RAM and ARMv8.2+ `dotprod` (`asimddp`, 2021+ midrange) (6 GB+ devices use `llama.cpp`; devices with NPU and `>= 7500 MB` RAM use LiteRT-LM).
+  - If the resolved inference backend is disabled, the Chat tab slot in Room, Shop and Rewards becomes FAQs. The user can browse reviewed, localized questions and answers on a separate screen; this does not initialize or provision models.
+- **Memory and execution footprint:** Local models and the knowledge bundle are not checked, provisioned or loaded during app startup or onboarding. An eligible user opening Chat triggers bundle verification and model setup; already provisioned models are loaded then, while missing models are downloaded and verified. Conversation controls remain gated until model and knowledge readiness checks pass.
+- **App Store / Google Play distribution & Hugging Face runtime downloader:**
+  - *Store Binary Constraints:* Base application bundles are kept lean (< 40 MB) to comply with Google Play's 200 MB base AAB limit and Apple's 200 MB cellular download warning threshold.
+  - *Model Delivery Architecture:* Model weights (`Qwen3.5-0.8B-IQ4_NL.gguf`, `qwen3_model2vec.onnx`, and `knowledge_corpus.zvec`) are not bundled inside the store installer. Instead, they are provisioned post-install by downloading directly from public Hugging Face repository endpoints (`https://huggingface.co/{owner}/{repo}/resolve/main/{filename}`) over HTTPS, with future CDN fallback (e.g. Cloudflare R2).
+  - *Store Policy Compliance:* In accordance with Apple App Store Review Guideline 2.5.2 and Google Play policies, machine learning model weights, embeddings, and precomputed vector collections are static weights and data parameters (not dynamic executable binary code), making post-install runtime downloading fully compliant.
+  - *Network and UX:* Setup begins when an eligible user opens Chat. The setup state shows bundle verification, model download and loading progress, and offers retry if setup fails. Downloads use chunked streaming and HTTP `Range` resume support.
+  - *Integrity Verification:* Downloaded files land in `<app_support_dir>/models/` and must strictly match the SHA-256 hashes listed in `manifest.json` validated against `kManifestSha256` before `LlamaCppEngine` or `model_loader.dart` loads them.
+  - *Fallback:* While Chat setup is incomplete, the conversation is not exposed and setup can be retried. When inference is disabled, users get the separate FAQ screen instead; it uses reviewed shipped content and does not start model setup or redirect to a cloud conversation.
+
+### Lazy Model Provisioning and Chat Eligibility
+
+The app renders its regular screens without initializing or provisioning local models. The existing feature-tab slot is selected from the resolved inference backend, and model setup starts only after an eligible user enters Gaâmtachi Chat.
+
+```mermaid
+flowchart TD
+    Launch["App launch / onboarding"] --> AppUI["Render normal app screens<br/>without loading or provisioning local models"]
+    AppUI --> Eligibility{"Resolved inference backend available?"}
+    Eligibility -- "Yes" --> ChatTab["Show Chat in Room / Shop / Rewards"]
+    ChatTab --> OpenChat["User opens Gaâmtachi Chat"]
+    OpenChat --> Setup["Verify knowledge bundle;<br/>load provisioned models or download and load required models"]
+    Setup --> Ready{"Model and knowledge checks pass?"}
+    Ready -- "Yes" --> Conversation["Show existing chat experience"]
+    Ready -- "No" --> Retry["Keep conversation gated;<br/>show setup error and retry"]
+    Retry --> Setup
+    Eligibility -- "No" --> FaqTab["Show FAQs in Room / Shop / Rewards"]
+    FaqTab --> FaqScreen["Separate localized FAQ screen:<br/>reviewed entries, search and expandable answers"]
+    FaqScreen --> NoSetup["No model initialization or provisioning"]
+```
+
+**Lifecycle and UI behavior:**
+1. **Normal app entry:** Startup, onboarding, sign-in and restore do not check, download or load chat models.
+2. **Eligibility-based tab:** `AppStore.inferenceBackend` determines whether the Room, Shop and Rewards feature tab is Chat or FAQs. A disabled backend selects FAQs rather than an in-chat fallback.
+3. **Chat setup:** Entering Chat on an eligible device verifies the bundled knowledge assets, loads already provisioned models or provisions missing models, and checks readiness. The existing setup progress and retry UI remains visible until chat can safely open.
+4. **Standalone FAQs:** The FAQ screen lists only reviewed `kFaq` entries in the selected language. Questions begin collapsed, can be searched and expanded, and an unmatched search shows an empty state. Opening this screen never initializes or provisions models.
 
 **Privacy.** Message content is never logged. With consent, beta builds log only scores and outcomes, so thresholds can be tuned without reading private messages.
 
 **Data Pipeline, Web Crawling & Corpus Seeding Workflow.**
-To guarantee quality, clinical accuracy, and zero runtime indexing on the phone, knowledge ingestion is handled by an outer data pipeline module (`data-pipeline/`) that operates as a build-time peer to `flutter/` and `backend-go/`.
+To guarantee quality, clinical accuracy, and zero runtime indexing on the phone, knowledge curation is handled by the Python `data-pipeline/` CLI as a build-time peer to `flutter/` and `backend-go/`. Web discovery, crawling, triage, permission review, and clinical review are separate stages; raw pages and review drafts are never corpus or distributor inputs.
 
 ```mermaid
 flowchart TD
-    subgraph Collectors ["1. Multi-Source Collectors"]
-        Web["Web Crawler & Sitemaps<br/>(Polite Pacing, .raw Isolation)"]
-        Books["Medical Textbooks<br/>(PDF/EPUB, TOC Boundary, Dose Stripping)"]
-        PubMed["PubMed E-utilities<br/>(Disk Cached API, XML/JSON)"]
+    subgraph WebWorkflow ["1. Staged Web Collection"]
+        Site["Curated allow-listed site"]
+        Discover["gamatachi-pipeline discover<br/>Bounded sitemap URLs only"]
+        URLReview["Human URL selection<br/>Edit the one-URL-per-line list"]
+        Crawl["gamatachi-pipeline crawl<br/>Fetch selected URLs only; follow no page links"]
+        Raw["Quarantined Markdown .raw<br/>Raw-material notice; not corpus input"]
+        Site --> Discover --> URLReview --> Crawl --> Raw
     end
 
-    subgraph Processors ["2. Triage & Safety Processors"]
-        Cleaner["Noise Cleaner<br/>(Strips CTAs, Hotlines, Empty Links)"]
-        Structural["Structural Gate<br/>(Length > 50w, Link Density < 0.35)"]
-        Lexicon["Medical Lexicon Gate<br/>(Clinical vs Marketing Scorer)"]
-        DualBERT["Dual-BERT Classifier<br/>(PhoBERT vi + PubMedBERT en)"]
+    subgraph Review ["2. Triage and Human Review"]
+        Structural["Structural gate"]
+        Lexicon["Classical clinical / administrative lexicon"]
+        DualBERT["Dual-BERT gray-zone evaluation<br/>(PhoBERT vi + PubMedBERT en)"]
+        Cleaner["Content cleaning<br/>Preserve clinical warnings and dose text"]
+        Draft["Separate review drafts<br/>license: REVIEW REQUIRED<br/>permission_status: pending"]
+        HumanReview["Permission owner + clinical reviewer<br/>Confirm source, licence, type, and content"]
+        Raw --> Structural --> Lexicon --> DualBERT --> Cleaner --> Draft --> HumanReview
     end
 
-    subgraph CuratedCorpus ["3. Standardized Curated Corpus & SQLite Store"]
-        StandardMD["Curated Markdown Docs<br/>(Standard YAML Frontmatter & DocType)"]
-        CorpusSQLite["Intermediate SQLite Corpus<br/>(data/corpus.sqlite: docs & chunks)"]
+    subgraph OtherSources ["Other Source Workflows"]
+        Books["Medical books<br/>Permission-cleared inputs"]
+        PubMed["PubMed E-utilities<br/>Cached research exports"]
+        SourceReview["Source-specific permission and content review"]
+        Books --> SourceReview
+        PubMed --> SourceReview
     end
 
-    subgraph Distributors ["4. Vector Stores & Runtime Distribution"]
-        QdrantEngine["Backend Qdrant Engine<br/>(Direct index from SQLite: Dense E5 + Sparse BM25)"]
-        MobileDist["Mobile Zvec Distributor<br/>(knowledge_corpus.zvec with HNSW + BM25)"]
-        MySQLIdentity["MySQL Relational DB<br/>(Strictly Accounts, Passkeys & Auth Identity)"]
+    subgraph ApprovedCorpus ["3. Approved Corpus and Distribution"]
+        Curated["Approved Markdown only<br/>data/curated/"]
+        BackendMarkdown["Backend corpus Markdown"]
+        CorpusGate["Go corpus parser<br/>Reject REVIEW REQUIRED or non-cleared permission"]
+        GoAdvisor["Go Advisor corpus"]
+        CorpusSQLite["SQLite corpus<br/>documents and chunks"]
+        QdrantEngine["Backend Qdrant index"]
+        MobileDist["Precomputed Flutter Zvec bundle"]
+        MySQLIdentity["MySQL<br/>Accounts, passkeys, and identity only"]
     end
 
-    Web --> Cleaner
-    Books --> Cleaner
-    PubMed --> Cleaner
-
-    Cleaner --> Structural
-    Structural --> Lexicon
-    Lexicon --> DualBERT
-    DualBERT -->|Accepted| StandardMD
-    StandardMD --> CorpusSQLite
-
-    CorpusSQLite -->|Direct Indexing| QdrantEngine
-    StandardMD -->|Build-time Precompute| MobileDist
+    HumanReview -->|Explicitly approved| Curated
+    SourceReview -->|Explicitly approved| Curated
+    Curated --> BackendMarkdown --> CorpusGate --> GoAdvisor
+    Curated --> CorpusSQLite
+    CorpusSQLite --> QdrantEngine
+    Curated --> MobileDist
 ```
 
-1. **Multi-Source Collection & Isolation:**
-   - **Web Crawler (`pipeline/collectors/web.py`):** Crawls sitemaps and seed lists with polite delays (1.0s) and custom user-agent identification. Content is isolated in `.raw` JSON files with explicit safety notices to prevent premature ingestion into retrieval engines before clinical triage.
-   - **Medical Books (`pipeline/collectors/books.py`):** Parses cleared textbooks (PDF/EPUB) using PyMuPDF TOC boundary detection. Enforces `permission_status == "cleared"` (strictly restricted to non-commercial medical education under fair use). Overly long chapters are recursively split at subheadings (`##`, `###`) or paragraph sliding windows.
-   - **Dose-Table & Safety Stripping:** To prevent clinical harm and self-medication accidents, all drug dosage tables, titration protocols, drug schedules, and publisher boilerplate (TOC, index, copyright notices) are automatically stripped before indexing.
-   - **PubMed Research Client (`pipeline/collectors/pubmed.py`):** Fetches peer-reviewed medical abstracts via NCBI E-utilities (`esearch` + `efetch`) with 7-day disk caching to respect API quotas.
+1. **Staged web collection and quarantine:** `gamatachi-pipeline discover <site> --out-file <urls-file>` reads sitemap hints from `robots.txt` or falls back to `/sitemap.xml`. It applies the curated host allow-list and robots rules, bounds sitemap depth, file count, bytes, and URL count, filters excluded paths and news cautiously, and writes addresses only—never page text. A person reviews and trims that URL list before `gamatachi-pipeline crawl --seed-file <urls-file> --out-dir <raw-dir>` fetches anything. Crawl fetches only the selected URLs and follows no page links.
 
-2. **Triage & Noise Filtering:**
-   - **Noise Cleaner (`pipeline/processors/cleaner.py`):** Strips commercial appointment booking prompts ("đặt lịch khám", "hotline: 090..."), doctor vanity marketing, image tags, HTML comments, and navigation menus.
-   - **Structural Gate:** Rejects documents under 50 words or with link density exceeding 35% (link-to-text ratio).
-   - **Lexicon Gate:** Scores density of clinical terms (HIV, PrEP, PEP, ARV, CD4, viral load) versus commercial sales terms (khuyến mãi, giảm giá, bảng giá).
-   - **Dual-BERT Gate:** PhoBERT evaluates Vietnamese text and PubMedBERT evaluates English text for clinical relevance.
+   Discovery and crawl share the same safety policy: `CRAWL_CONTACT` is required and identifies the `GaamtachiResearchBot` User-Agent; the collector obeys `robots.txt`, applies per-host delay and jitter, uses a 30-second timeout and 2 MB page limit, honors `Retry-After` up to 10 minutes, and stops requesting a host after two `403` or `429` responses. It does not disguise its identity or work around blocks. New crawl files use the documented Markdown `.raw` contract (`source`, `title`, `retrieved`, `language`, and a raw-material notice); `.raw` files are excluded from corpus ingestion. The triage reader also supports legacy JSON `.raw` files.
 
-3. **Seeding, Storage Decoupling & Direct Qdrant Indexing:**
-   - **Intermediate SQLite Corpus (`pipeline/distributors/sqlite_corpus.py`):** The data pipeline compiles all curated guidelines, cleared textbook chapters, and research abstracts into a single, portable `data/corpus.sqlite` file. This contains normalized `documents` (with full provenance, license, doc_type, checksum) and hierarchical `chunks` (headings, body, token counts).
-   - **Direct SQLite-to-Qdrant Indexing (`pipeline.cli index-qdrant`):** Instead of stuffing megabytes of text into relational SQL migrations, the pipeline reads `corpus.sqlite`, computes dense embeddings (`multilingual-e5-small`) and sparse BM25 indices, and streams points directly into Qdrant via batch upsert with metadata payload.
-   - **Pruning MySQL Corpus Storage:** MySQL is strictly preserved for user identities, WebAuthn/Passkeys, and session state (`0001_identity.sql`). Relational migrations are completely decoupled from corpus volume, avoiding slow DB startups and git repository bloat.
-   - **Flutter Mobile Zvec Precomputation (`pipeline/distributors/mobile_zvec.py`):** Chunks text with document hierarchy preserved, embeds passages with `intfloat/multilingual-e5-small` (prefixing `"passage: "`), constructs the native C++ **Zvec** collection (`knowledge_corpus.zvec`), executes `collection.optimize()`, and packages it with a SHA-256 integrity hash in `manifest.json`.
-   - **SQLite Pruning on Mobile:** The legacy SQLite RAG database flow (`knowledge_corpus.db`) has been completely pruned in favor of native C++ Zvec, ensuring zero on-device indexing, zero native heap leaks, and zero-copy memory-mapped search.
+2. **Triage and review drafts:** `gamatachi-pipeline triage --input-dir <raw-dir> --out-dir <review-dir>` runs the structural gate, classical clinical/administrative lexicon, and PhoBERT/PubMedBERT evaluation for gray-zone documents, then cleans non-clinical boilerplate. The BERT threshold is configurable (default `0.48`); if model weights are unavailable, gray-zone material remains unapproved. Cleaning must not silently remove clinical warnings or dose text. Triage writes candidates only to a directory separate from raw inputs and approved corpus files, with `license: REVIEW REQUIRED` and `permission_status: pending`. A permissions owner and clinical reviewer must confirm the source, actual licence, `doc_type`, and content; only an explicit human approval can move a corrected document into `data/curated/`.
+
+3. **Other sources and corpus distribution:** Book conversion uses per-file permission metadata and should accept only explicitly cleared sources; the current CLI treats a missing manifest entry as cleared, so a reviewed manifest must be supplied and absence must not be treated as evidence of permission. Chapters are separated at document boundaries, and dose tables are dropped by default unless a supporting guideline justifies their inclusion. PubMed uses cached NCBI E-utilities results. These sources follow their own provenance and review requirements rather than the web-page triage path. Only approved Markdown in `data/curated/` is used to build the SQLite corpus, backend corpus, or mobile Zvec bundle. On the backend ingestion path, the Go corpus parser rejects drafts marked `REVIEW REQUIRED` and explicit non-cleared permission statuses; raw crawler files are not corpus documents. MySQL remains separate from corpus content and stores account and identity data.
+
+   The pipeline can export the approved corpus to the backend, build `data/corpus.sqlite` for Qdrant indexing, and precompute the Flutter Zvec bundle. SQLite/Qdrant and mobile indexing are build-time operations; the phone does not ingest raw pages or perform corpus indexing at runtime.
 
 **Precomputed Hybrid Vector Database with Zvec (`knowledge_corpus.zvec`).**
 To eliminate on-device indexing, the mobile app never builds or updates index structures on the phone. The entire clinical guideline corpus (`backend-go/corpus-markdown`) is processed offline at build time into an embedded **Zvec** collection:
 - **Collection Schema:**
-  - `VectorSchema('embedding', 384, indexParams: HnswIndexParams())`: 384-dimensional dense semantic vectors using `multilingual-e5-small`.
+  - `VectorSchema('embedding', 768, indexParams: HnswIndexParams())`: 768-dimensional dense semantic vectors using EmbeddingGemma 2.
   - `FieldSchema(name: 'content', dataType: DataType.string, indexParams: FtsIndexParams())`: Inverted index with BM25 full-text scoring, lowercasing, stemmer, and diacritic folding.
   - Scalar metadata fields (`title`, `source`, `heading`, `category`, `doc_id`) enabling hardware-accelerated scalar filter pushdown (e.g. `category == 'prep' AND year >= 2024`).
 - **Offline Ingestion & Optimization:**
@@ -360,6 +394,8 @@ To eliminate on-device indexing, the mobile app never builds or updates index st
 ## Pet voice and retrieval answers
 
 The pet answers questions in a child-like voice, but every fact it states comes from vetted text, so comfort never costs accuracy.
+
+This conversation is separate from the browseable FAQ screen. When the resolved inference backend is disabled, the app replaces the Chat tab slot with FAQs; it does not render this chat in a reduced mode or automatically switch to the cloud Advisor.
 
 **Flow.**
 
@@ -380,7 +416,7 @@ The pet answers questions in a child-like voice, but every fact it states comes 
 - **Clinical & Medical Queries (Mandatory RAG):** When a question involves medication (PrEP/PEP, ARVs), dosing, symptoms, exposures, or lab tests, RAG retrieval is mandatory. The query is embedded and matched against the precomputed Zvec hybrid collection (`knowledge_corpus.zvec`).
 - **Anti-Hallucination Deferral:** If a clinical/medical query yields no verified guideline passages meeting the confidence threshold ($L_2$ cosine similarity $\ge 0.70$), the model is strictly **forbidden from improvising medical advice**. It must output an explicit clinical deferral pointing to a clinic or doctor (*"Mình chưa có tài liệu y tế được duyệt cho câu hỏi này. Bạn hãy trao đổi trực tiếp với bác sĩ hoặc phòng khám nhé!"*).
 
-**Fallbacks.** In Saver mode, or when a model is missing, the pet uses the authored summary with a written intro phrase. Running both models means swapping them in sequence, which adds seconds on mid-range phones. Cache embeddings for common questions, or use a smaller embedding model so both can stay loaded.
+**Fallbacks.** The FAQ content can also support authored answers within the chat pipeline where applicable, but that is distinct from the standalone FAQ screen. Eligible devices remain in Chat setup until required models and knowledge assets pass readiness checks; devices with inference disabled use the separate FAQs tab instead. Running both models means swapping them in sequence, which adds seconds on mid-range phones. Cache embeddings for common questions, or use a smaller embedding model so both can stay loaded.
 
 **Pet memory.** The pet remembers the user through small label records, never raw words. The design adapts the first half of Reflective Memory Management ([Tan et al., ACL 2025](https://arxiv.org/abs/2503.08026)), which summarizes each session into topic memories and merges them with existing ones. It drops the second half, a reranker trained by reinforcement learning from the model's own citations, because that needs a model that cites reliably and training on each phone. Nicknames, favorites and how the user wants to be addressed in Vietnamese are memory records too, because pronouns carry so much of the tone. Everything stays on the phone and in the user's encrypted backup. Nothing goes to the Advisor unless the user shares it as a structured summary.
 
@@ -409,7 +445,7 @@ Red-flag detection leans toward recall: it asks a gentle question too often rath
 **Detectors.** Three signals, and any one can trigger the check:
 
 - **Deterministic safety rules (`RuleSafetyRouter`).** Windowed phrase rules across English and Vietnamese (normalized for accents and diacritics via `TextNormalizer`) catching crisis, coercion, allergic reactions, and acute symptoms without inference delay.
-- **Semantic safety net (`SemanticSafetyNet`).** The message is embedded on-device via `multilingual-e5-small` and compared with a curated set of clinician-reviewed reference vectors (`reference_vectors.json`), catching semantic paraphrases that rules miss.
+- **Semantic safety net (`SemanticSafetyNet`).** The message is embedded on-device via EmbeddingGemma 2 and compared with a curated set of clinician-reviewed reference vectors (`reference_vectors.json`), catching semantic paraphrases that rules miss.
 - **Language-free paths.** A permanent "Something happened / I need help" button, quick-pick situation chips, and structured triggers from app data such as several missed doses in a row. These need no language understanding and count as full confidence.
 
 The original idea of a keyword lexicon was dropped. Because embeddings can miss blunt, very short phrases, we test those explicitly, and if they are missed we add back a small fixed list.
@@ -534,7 +570,7 @@ The original specification had fifteen problems, and each is resolved in this do
 | Area | Problem in the original | Correction |
 | --- | --- | --- |
 | Hardware tiers | The flowchart sends devices under 17 TOPS to cloud, but the matrix and code use 11 | One source of truth in configuration, tuned on measured speed and not only a TOPS table |
-| Edge Classifier | Original spec relied on Python-only GLiNER2.5-Decide with no mobile build | Dropped GLiNER at edge. Replaced with deterministic `RuleSafetyRouter` + `SemanticSafetyNet` (multilingual-e5-small) + `AdvisorRedactor`, eliminating cross-platform C++/Python mobile runtime complexity |
+| Edge Classifier | Original spec relied on Python-only GLiNER2.5-Decide with no mobile build | Dropped GLiNER at edge. Replaced with deterministic `RuleSafetyRouter` + `SemanticSafetyNet` (EmbeddingGemma 2) + `AdvisorRedactor`, eliminating cross-platform C++/Python mobile runtime complexity |
 | Memory | The 750 MB claim leaves out BGE-M3 | One model loaded at a time, with the budget measured |
 | Cloud tier privacy | Low-end phones send pet conversations to the cloud, contradicting the privacy promise, and `parseInputIntent` returns a hardcoded "casual\_chat" there | The pet uses a written phrase library with no cloud call. Detection falls back to language-free paths |
 | iOS code | `controller.controller.binaryMessenger` | `controller.binaryMessenger` |
@@ -549,7 +585,7 @@ The original specification had fifteen problems, and each is resolved in this do
 | Legal basis | Decree 13/2023 | Personal Data Protection Law 2026 (section 12) |
 | Naming | Gaâmtachi in the text, `gametchi` in the channel and package | One name everywhere |
 
-The model names in the original were checked against Hugging Face. Qwen3.5-0.8B, multilingual-e5-small, and BGE-M3 exist. GLiNER was dropped at edge in favor of deterministic rules + multilingual-e5-small embeddings. Gemini 3.8 Flash was not checked, and the cloud vendor is now open between Claude and GPT.
+The model names in the original were checked against Hugging Face. Qwen3.5-0.8B, EmbeddingGemma 2, and BGE-M3 exist. GLiNER was dropped at edge in favor of deterministic rules + EmbeddingGemma 2 embeddings. Gemini 3.8 Flash was not checked, and the cloud vendor is now open between Claude and GPT.
 
 ## Roadmap, gates and evaluation
 
@@ -561,7 +597,7 @@ The layers are built in order, and every gate must be passed before users see th
 
 **Build order.** The order is internal, so each layer works before the next depends on it:
 
-1. **Core app:** event log, regimens, reminders, game, privacy, accounts and backup, the phrase library, help cards and a static sourced FAQ.
+1. **Core app:** event log, regimens, reminders, game, privacy, accounts and backup, the phrase library, help cards and a searchable FAQ screen with reviewed localized entries.
 2. **Local AI:** Rule-based routing, SemanticSafetyNet, red-flag check, and text mood check-ins.
 3. **Pet voice:** BGE-M3 and Qwen answers, voice in and out, and optional step, sleep and mindfulness bonuses with widgets.
 4. **Cloud Advisor:** gateway, consent tier, memory, rate limits and vendor evaluation.
@@ -578,7 +614,28 @@ The layers are built in order, and every gate must be passed before users see th
 
 **Evaluation set.** About 200 realistic messages in Vietnamese and English covering logging, side effects, mood, red flags and questions, labeled by native speakers. Drafts are generated by a cloud model using no real user data, then reviewed by people. The set becomes fine-tuning data. It includes variants without diacritics, typos, regional words, English mixing, euphemisms and voice-recognition errors.
 
-**Work to start early.** Packaging models on two platforms is the heaviest item; GGUF quantization (llamadart) and SQLite precomputation avoid heavy mobile C++ builds.
+**Work to start early.** Packaging and runtime model provisioning on mobile platforms is the heaviest item: establishing the Hugging Face post-install downloader with SHA-256 manifest verification, GGUF quantization (llamadart), and precomputed mobile Zvec vector stores to keep initial store download sizes well within limits (< 40 MB).
+
+## Web platform (PWA)
+
+The web build uses Flutter web and ships as a progressive web app (PWA). It provides the same store, screens, rules and pet as the phone app; what the browser cannot do is switched off rather than faked.
+
+**What the web build can do**
+
+- Event log: encrypted entries in the browser's localStorage (WebEventRepository). Weaker than the phone's keystore: anyone who can use this browser profile can read it.
+- Reminders: none. A web page cannot wake itself at dose time when it is closed.
+- On-device safety rules: the written safety rules still run.
+- Clinic directory and clinical config: fetched and cached in memory, refreshed on each visit.
+- App PIN, dialer, and language detection work as on phone.
+
+**What the web build cannot do (yet)**
+
+- Backup and Advisor sign-in: off (no Google or Apple sign-in wired for the web yet), so the sign-in screen offers only "Continue without signing in".
+- Background jobs and backup: not implemented for web.
+- On-device inference and safety models: off. The Chat tab slot therefore presents the standalone FAQ screen; written safety rules still run, and opening FAQs does not initialize models.
+- Microphone, speech recognition, screen-capture blocking: none.
+
+**To deploy the web build**, see the README ("Web"). The `web/manifest.json` configures the PWA metadata, icons, and display mode.
 
 ## Open items and decisions
 
@@ -611,7 +668,7 @@ Thirteen items are still open, and the first four gate the launch.
 - Optional sign-in, a backup key held by the person, and silent automatic backup into their own cloud. Losing both the key and the phone loses the backup.
 - Playdates deferred. Pet-only mode instead of a mini-game, and auto-camouflage on backgrounding.
 - Pet answers through retrieval, with Qwen as an optional voice and a written phrase library as the baseline.
-- Red flags use RuleSafetyRouter, SemanticSafetyNet (multilingual-e5-small), and language-free paths.
+- Red flags use RuleSafetyRouter, SemanticSafetyNet (EmbeddingGemma 2), and language-free paths.
 - The app comforts and points to real help. It is not a symptom lookup.
 - The mood check-in starts when the user opens the pet, with no scheduled prompt. Five low days out of seven is the starting rule for a gentle suggestion to talk to someone.
 - Words typed or spoken in a check-in are discarded after labeling. The pet remembers through labels only.

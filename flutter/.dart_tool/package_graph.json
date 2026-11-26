@@ -7,6 +7,7 @@
       "name": "gaamtachi",
       "version": "0.2.0",
       "dependencies": [
+        "archive",
         "cryptography",
         "ffi",
         "flutter",
@@ -32,7 +33,6 @@
         "unorm_dart",
         "url_launcher",
         "workmanager",
-        "workmanager_web",
         "zvec"
       ],
       "devDependencies": [
@@ -150,6 +150,14 @@
       ]
     },
     {
+      "name": "archive",
+      "version": "4.7.1",
+      "dependencies": [
+        "path",
+        "posix"
+      ]
+    },
+    {
       "name": "ffi",
       "version": "2.2.0",
       "dependencies": []
@@ -222,15 +230,6 @@
       "name": "unorm_dart",
       "version": "0.3.3",
       "dependencies": []
-    },
-    {
-      "name": "workmanager_web",
-      "version": "0.2.0",
-      "dependencies": [
-        "flutter",
-        "flutter_web_plugins",
-        "workmanager_platform_interface"
-      ]
     },
     {
       "name": "workmanager",
@@ -626,11 +625,12 @@
       "dependencies": []
     },
     {
-      "name": "archive",
-      "version": "4.7.1",
+      "name": "posix",
+      "version": "6.5.4",
       "dependencies": [
-        "path",
-        "posix"
+        "ffi",
+        "meta",
+        "path"
       ]
     },
     {
@@ -735,19 +735,19 @@
       ]
     },
     {
-      "name": "workmanager_platform_interface",
-      "version": "0.10.5",
-      "dependencies": [
-        "flutter",
-        "meta",
-        "plugin_platform_interface"
-      ]
-    },
-    {
       "name": "workmanager_linux",
       "version": "0.1.1+1",
       "dependencies": [
         "flutter",
+        "workmanager_platform_interface"
+      ]
+    },
+    {
+      "name": "workmanager_web",
+      "version": "0.2.0",
+      "dependencies": [
+        "flutter",
+        "flutter_web_plugins",
         "workmanager_platform_interface"
       ]
     },
@@ -765,6 +765,15 @@
       "dependencies": [
         "flutter",
         "workmanager_platform_interface"
+      ]
+    },
+    {
+      "name": "workmanager_platform_interface",
+      "version": "0.10.5",
+      "dependencies": [
+        "flutter",
+        "meta",
+        "plugin_platform_interface"
       ]
     },
     {
@@ -1215,15 +1224,6 @@
       "version": "2.2.1",
       "dependencies": [
         "collection"
-      ]
-    },
-    {
-      "name": "posix",
-      "version": "6.5.4",
-      "dependencies": [
-        "ffi",
-        "meta",
-        "path"
       ]
     },
     {

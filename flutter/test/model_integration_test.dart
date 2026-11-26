@@ -29,8 +29,8 @@ class FakeRunner implements ModelRunner {
 
 class FakeEmbeddingModel implements EmbeddingModel {
   FakeEmbeddingModel({
-    this.id = 'intfloat/multilingual-e5-small',
-    this.dims = 384,
+    this.id = 'google/embeddinggemma-2',
+    this.dims = 768,
   });
 
   @override
@@ -44,6 +44,40 @@ class FakeEmbeddingModel implements EmbeddingModel {
 
 void main() {
   group('ModelLoader safety net builders', () {
+    test('reports the underlying embedding load error', () async {
+      final dir = await Directory.systemTemp.createTemp('model_test_');
+      addTearDown(() => dir.delete(recursive: true));
+      final modelFile = File('${dir.path}/embeddinggemma.gguf');
+      await modelFile.writeAsBytes([1, 2, 3]);
+      final manifest = {
+        'embedding': {
+          'kind': 'embeddinggemma2',
+          'runtime': 'gguf',
+          'files': {'model': 'embeddinggemma.gguf'},
+        },
+        'sha256': {'embeddinggemma.gguf': await fileSha256(modelFile)},
+      };
+      await File('${dir.path}/manifest.json').writeAsString(
+        jsonEncode(manifest),
+      );
+
+      final models = await loadModels(
+        dir: dir,
+        manifestSha256: null,
+        allowUnpinnedManifest: true,
+        openEmbedding: (file, {required modelId, required dims}) async {
+          throw StateError('GGUF backend unavailable');
+        },
+      );
+
+      expect(
+        models.report.notes,
+        contains(
+          'embedding (embeddinggemma2) failed to load: Bad state: GGUF backend unavailable',
+        ),
+      );
+    });
+
     test('cosine loader refuses reference vectors from another model or dimension', () async {
       final dir = await Directory.systemTemp.createTemp('model_test_');
       addTearDown(() => dir.delete(recursive: true));
@@ -95,11 +129,11 @@ void main() {
           name: File('${dir.path}/$name'),
       };
       await files['vectors.json']!.writeAsString(jsonEncode({
-        'model': 'intfloat/multilingual-e5-small',
-        'dims': 384,
+        'model': 'google/embeddinggemma-2',
+        'dims': 768,
         'thresholds': {'crisis': 0.6},
         'vectors': {
-          'crisis': [List<double>.filled(384, 0.1)]
+          'crisis': [List<double>.filled(768, 0.1)]
         },
       }));
       await files['model.gguf']!.writeAsString('fake-gguf-content');

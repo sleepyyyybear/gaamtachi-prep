@@ -110,19 +110,39 @@ Make shortcuts: `make pubmed`, then `make ingest-pubmed`.
 
 **Check the notes without a database:** `make seed-check` (or `go run ./cmd/seedcheck`) pushes all notes through the real parser, chunker and checksum skip into memory and prints a report (notes, passages, second run loads 0). It needs no database, keys or network. It does not test real embeddings or the real search index; only `make seed` against your stack does.
 
-## Collecting source pages (crawl)
+## Web collection and triage
 
-`advisor crawl <urls-file> <dir>` (or `make crawl CONTACT=you@example.org`) saves the readable text of the pages listed in `corpus-sample/crawl-urls.txt` as `.raw` files. It follows no links and only fetches hosts on an allow list: the private hospital libraries (Tâm Anh, Vinmec, Hoàn Mỹ), Bệnh viện Nhân dân 115, the Hospital for Tropical Diseases, the legal-text sites, and the public hospitals Bạch Mai, Chợ Rẫy, Nhi Đồng 1, Từ Dũ and Nhi Trung ương. The public-hospital addresses are from general knowledge and unchecked; add others with `CRAWL_ALLOW_HOSTS`.
+Web discovery, fetching, and triage are owned by the Python `data-pipeline` CLI. The Go backend
+provides only the final corpus parser and rejects drafts with `license: REVIEW REQUIRED` or a
+non-cleared `permission_status`.
 
-It keeps to medical and health-education content: pages that look like hospital or community news (events, ceremonies, openings, partnerships, charity, conferences, promotions, recruitment, price lists) are skipped, judged by the address and the title only, so a disease article filed under a "news" section is still kept. **Large sites (thousands of articles):** `make discover SITE=https://vinmec.com CONTACT=you@example.org` reads the site's `robots.txt` and the sitemaps it names, and writes the page addresses (not their text) to `corpus-sample/discovered-urls.txt`, up to `CRAWL_MAX_URLS`. Read and trim that list, then `advisor crawl` it; pages already saved in the output folder are skipped, so a long run can be stopped and resumed. It uses the same delay, jitter, robots rules and news filter, and visits only listed hosts. Thousands of raw pages cannot be reviewed by hand: take a topic at a time, and only rewritten, clinician-reviewed notes go into the Advisor (the raw files never do).
+Run the staged workflow from `data-pipeline/` after activating the local Conda environment:
 
-Title words are matched as whole words (so "lễ" does not hit inside another word), grouped by kind (ceremonies, openings, partnerships, awards, charity, visits, conferences, promotions, recruitment, press, English) in `internal/webcrawl/crawl.go`. Known limits: title and address only, no Unicode NFC/NFD normalisation, and a rare medical title with a marker word can be skipped. Add your own marker words with `CRAWL_SKIP_WORDS`. For medical journals, `advisor pubmed` already exports PubMed abstracts for review.
+```bash
+conda activate gamatachi-data-pipeline-intel
+export CRAWL_CONTACT=you@example.org
+gamatachi-pipeline discover https://vinmec.com --out-file data/review-input/vinmec.txt
+# Read and manually trim the URL list before fetching anything
+gamatachi-pipeline crawl --seed-file data/review-input/vinmec.txt --out-dir data/raw/web
+gamatachi-pipeline triage --input-dir data/raw/web --out-dir data/review-drafts
+```
 
-It is polite on purpose: it obeys `robots.txt`; it tells site owners who you are (`CRAWL_CONTACT`); it waits `CRAWL_DELAY` (default 3s) **plus a random jitter** of up to `CRAWL_JITTER` (default the same 3s) between requests to a site, so requests are spread out; it waits for `Retry-After` when a site says 429 or 503; and it stops asking a site that answers 403 or 429 twice.
+Discovery and crawl share the curated host allow-list, `robots.txt` rules, contact-identifying
+User-Agent, per-host pacing and jitter, bounded responses, `Retry-After` handling, and refusal
+stops. Crawl fetches only the reviewed URL list, follows no page links, and writes quarantined
+Markdown `.raw` files. Triage reads those files (and legacy JSON `.raw` files) and writes candidate
+Markdown only to a separate review-draft directory; it never sends drafts to a distributor.
 
-**If a site blocks the crawler, do not work around it.** The crawler does not hide its identity, rotate addresses or solve CAPTCHAs, and it should not be changed to. A block means the owner does not want automated access. Email the hospital's communications or IT office, say who you are (a non-profit PrEP-adherence app) and what you want to use, and ask for permission or for the content in a form they can share (a sitemap, an RSS feed, a data export, or the right to quote with credit). Until then, read the pages by hand and write your own notes.
+`REVIEW REQUIRED` and `permission_status: pending` drafts are not corpus content. A permissions
+owner must verify reuse terms and evidence, and a clinician must review the content. Only then may a
+reviewer update the metadata and move the approved file into a corpus input directory. Do not point
+`advisor ingest` at raw or review-draft directories. For medical journals, `advisor pubmed` remains
+the separate review-first export.
 
-The `.raw` files are **raw material, not seed content**: the pages belong to their publishers, and `ingest` and the seed loader never read `.raw`. Read each one, write a short note in your own words into `internal/seed/content/` (with the link and date in `source`), add a line to `internal/seed/SOURCES.md`, and have a clinician review it. This was written and tested against a local test server only; the sandbox could not reach the real sites, so check the output of a first small run.
+**If a site blocks the crawler, do not work around it.** Do not hide its identity, rotate addresses,
+or solve CAPTCHAs. Contact the site owner and request permission or a shareable feed; until then,
+read pages manually and write original notes. Discovery and crawl are tested against local HTTP
+servers only; check the output of a first small run before continuing.
 
 ## Book and source candidates
 

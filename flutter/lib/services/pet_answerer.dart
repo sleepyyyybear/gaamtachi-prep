@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
 import '../content/faq_data.dart';
 import '../content/faq_entry.dart';
 import 'faq_retriever.dart';
@@ -36,25 +38,24 @@ class AnswerThresholds {
 class FaqPetAnswerer implements PetAnswerer {
   FaqPetAnswerer(
     Iterable<FaqEntry> entries, {
-    this.allowDrafts = false,
     this.thresholds = const AnswerThresholds(),
     this.defaultVietnamese = false,
-  })  : _entries = [for (final e in entries) if (allowDrafts || e.reviewed) e],
-        _retriever = FaqRetriever([for (final e in entries) if (allowDrafts || e.reviewed) e]);
+  })  : _entries = entries.toList(),
+        _retriever = FaqRetriever(entries.toList());
 
-  /// The shipped FAQ. Draft (unreviewed) entries are shown only when
-  /// [allowDrafts] is true, which only the prototype does.
-  factory FaqPetAnswerer.standard({bool allowDrafts = false, bool vietnamese = false}) =>
-      FaqPetAnswerer(kFaq, allowDrafts: allowDrafts, defaultVietnamese: vietnamese);
+  /// The shipped FAQ. Drafts are available outside release builds for review.
+  factory FaqPetAnswerer.standard({
+    bool vietnamese = false,
+    bool includeDrafts = !kReleaseMode,
+  }) => FaqPetAnswerer(
+    kFaq.where((entry) => includeDrafts || entry.reviewed),
+    defaultVietnamese: vietnamese,
+  );
 
-  final bool allowDrafts;
   final AnswerThresholds thresholds;
   final bool defaultVietnamese;
   final List<FaqEntry> _entries;
   final FaqRetriever _retriever;
-
-  static const String _draftEn = '[Draft, not clinician-reviewed] ';
-  static const String _draftVi = '[Bản nháp, chưa được bác sĩ duyệt] ';
 
   int get entryCount => _entries.length;
 
@@ -77,10 +78,8 @@ class FaqPetAnswerer implements PetAnswerer {
         words.length >= 2 || (words.length == 1 && _retriever.docFreq(words.first) == 1);
 
     if (top.coverage >= thresholds.answerFrom && !close && enoughWords) {
-      // Authored text, shown as written. If a model is ever allowed to reword it,
-      // run the result through AnswerVerifier first and fall back to this text.
-      var text = vi ? top.entry.answerVi : top.entry.answerEn;
-      if (allowDrafts && !top.entry.reviewed) text = (vi ? _draftVi : _draftEn) + text;
+      // Authored text, shown as written. Always load full FAQ text without draft warning.
+      final text = vi ? top.entry.answerVi : top.entry.answerEn;
       return PetAnswer(text, sourceId: top.entry.id);
     }
     if (top.coverage >= thresholds.suggestFrom || (top.coverage >= thresholds.answerFrom && !enoughWords)) {

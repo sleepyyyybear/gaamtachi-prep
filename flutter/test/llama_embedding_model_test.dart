@@ -13,8 +13,8 @@ class FakeEmbeddingEngine implements EmbeddingEngineContract {
     lastText = text;
     lastNormalize = normalize;
 
-    // Generate dummy 384-dimensional vector normalized to unit length
-    final raw = List<double>.generate(384, (i) => (i + 1).toDouble());
+    // Generate dummy 768-dimensional vector normalized to unit length
+    final raw = List<double>.generate(768, (i) => (i + 1).toDouble());
     var sumSq = raw.fold<double>(0.0, (sum, val) => sum + val * val);
     final norm = math.sqrt(sumSq);
     return raw.map((v) => v / norm).toList();
@@ -28,21 +28,24 @@ class FakeEmbeddingEngine implements EmbeddingEngineContract {
 
 void main() {
   group('LlamaEmbeddingModel', () {
-    test('formatText handles query: and passage: prefixing', () {
+    test('formatText applies EmbeddingGemma retrieval prompts', () {
       expect(
         LlamaEmbeddingModel.formatText('quen uong thuoc phai lam sao', isQuery: true),
-        'query: quen uong thuoc phai lam sao',
+        'task: search result | query: quen uong thuoc phai lam sao',
       );
 
       expect(
         LlamaEmbeddingModel.formatText('FAQ ve tac dung phu', isQuery: false),
-        'passage: FAQ ve tac dung phu',
+        'title: none | text: FAQ ve tac dung phu',
       );
 
       // Does not double prefix
       expect(
-        LlamaEmbeddingModel.formatText('query: already has prefix', isQuery: true),
-        'query: already has prefix',
+        LlamaEmbeddingModel.formatText(
+          'task: search result | query: already has prompt',
+          isQuery: true,
+        ),
+        'task: search result | query: already has prompt',
       );
     });
 
@@ -50,14 +53,17 @@ void main() {
       final fakeEngine = FakeEmbeddingEngine();
       final model = LlamaEmbeddingModel(
         engine: fakeEngine,
-        modelId: 'intfloat/multilingual-e5-small',
-        dims: 384,
+        modelId: 'google/embeddinggemma-2',
+        dims: 768,
       );
 
       final vector = await model.embed('How to take PrEP daily?');
       expect(vector, isNotNull);
-      expect(vector!.length, 384);
-      expect(fakeEngine.lastText, 'query: How to take PrEP daily?');
+      expect(vector!.length, 768);
+      expect(
+        fakeEngine.lastText,
+        'task: search result | query: How to take PrEP daily?',
+      );
       expect(fakeEngine.lastNormalize, isTrue);
 
       // Verify length is unit norm

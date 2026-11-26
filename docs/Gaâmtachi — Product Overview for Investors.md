@@ -104,13 +104,13 @@ Gaâmtachi comforts people and points them to real help. It is not a symptom che
 
 AI makes the pet warmer and the app easier to use, but it never carries the safety of the product. Models propose, and rules and the user decide. Every record the app creates from natural language goes through a confirmation card first.
 
-**On-device first.** A cascade handles each message with the first layer able to answer it, from deterministic rules through small on-device models, and only then, with explicit consent, the cloud. Small open-source models run on the phone for intent and mood detection, pet voice and question matching. This keeps private messages off our servers and keeps running costs low.
+**On-device first.** A cascade handles each message with the first layer able to answer it, from deterministic rules through small on-device models, and only then, with explicit consent, the cloud. Small open-source models run on the phone for intent and mood detection, pet voice and question matching. Chat model verification, provisioning and loading happen only when an eligible user opens Chat, so people who do not use that feature do not pay its setup cost in time or device memory. If the inference backend is unavailable, the Chat tab slot opens a separate FAQ screen; it does not silently send the conversation to the cloud Advisor.
 
 **The pet answers from vetted facts.** Every health fact the pet states comes from clinician-reviewed text. The model supplies only the comfort and framing, and a verifier checks that numbers, drug names, time spans and negations match the source. If anything fails, the pet shows the written passage instead. When it does not know, the pet says so and points to real help.
 
 **A pet that remembers, carefully.** The pet recalls small labels, never raw words: nicknames, favorites, upcoming clinic visits and how the user wants to be addressed. It brings up only positive, neutral or resolved things unprompted, and never names sensitive topics unless the user raises them. Users see everything the pet remembers, behind the app PIN, and can delete any of it.
 
-**Works on any phone.** Full mode runs all models. Saver mode uses written phrases and retrieval. Minimal mode keeps reminders and logging only. The app steps down automatically when a phone runs hot or low on power, so older and low-cost handsets are not left out.
+**Accessible across device tiers.** Core adherence features remain available regardless of local inference eligibility. Devices with an available inference backend show Chat; devices without one show FAQs in the same feature-tab slot. That separate screen presents reviewed English or Vietnamese questions and answers, with search and expandable rows, and does not initialize or download models. The app does not replace unavailable local Chat with an automatic cloud conversation; the AI Advisor remains a separate opt-in feature.
 
 **Optional cloud Advisor.** For questions the local layers cannot answer, users can opt in to an AI Advisor. It is always labeled as AI, grounded in cited guideline content, and never diagnoses, prescribes or suggests changing a regimen.
 
@@ -125,7 +125,7 @@ Gaâmtachi is a non-profit and free to use. It has no purchases and no marketing
 
 **Our cost structure is deliberately light.**
 
-- **On-device AI keeps cloud spend low.** Most interactions run on the phone, so we do not pay per message for the typical user.
+- **On-device AI keeps cloud spend low.** For eligible devices, Gaâmtachi Chat runs locally after setup, avoiding per-message charges; the shipped FAQ screen also works without model initialization. The cloud Advisor remains the principal variable AI cost.
 - **Backup is tiny.** Only the event log is backed up, and it lives in the person's own cloud, so it costs us no server storage.
 - **The cloud Advisor is the main running cost.** We control it with a monthly cap per user, rate limits, a cache for common questions and a fallback to a cheaper model. The default cap is 30 questions per person per month; the other limits are still to be tuned.
 - **No clinicians on payroll in v1.** Until funds or volunteers allow human clinicians, the Advisor is the only advice channel, and it is never called a clinic. A "flag for human review" button, shared only with consent, lets volunteers or clinicians plug in later.

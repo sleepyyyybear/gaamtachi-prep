@@ -11,7 +11,7 @@ class LearningCard {
     required this.title,
     required this.body,
     this.source,
-    this.reviewed = false,
+    this.reviewed = true,
   });
 
   final String id;

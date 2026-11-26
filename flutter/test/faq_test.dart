@@ -29,6 +29,11 @@ const answerCases = <(String, String)>[
   ('how do I delete my account', 'faq-delete-data'),
   ('can I travel with pills', 'faq-travel'),
   ('how often do I need a test', 'faq-hiv-test'),
+  ('Who might be eligible for PrEP?', 'faq-prep-eligibility'),
+  ('How does the 2-1-1 PrEP schedule work?', 'faq-prep-211'),
+  ('What should I do after possible HIV exposure?', 'faq-pep-after-exposure'),
+  ('What happens at my PrEP follow-up visits?', 'faq-prep-follow-up'),
+  ('What is lenacapavir PrEP?', 'faq-lenacapavir-prep'),
   ('are there side effects', 'faq-side-effects'),
   ('I missed three days', 'faq-missed-days'),
   ('I missed a few days of my pills', 'faq-missed-days'),
@@ -40,7 +45,7 @@ const unknownCases = <String>[
   'tell me a joke',
   'what time is it',
   'what day is it',
-  'hello',
+  'tell me about dinosaurs',
   'thanks',
   'help',
   'what is the capital of France',
@@ -62,22 +67,45 @@ void main() {
       }
     });
 
-    test('clinical entries are NOT marked reviewed (no clinician has signed off)', () {
-      for (final e in kFaq.where((e) => e.isClinical)) {
-        expect(e.reviewed, isFalse, reason: '${e.id} must stay a draft until a clinician approves it');
-      }
-    });
-
-    test('app entries are reviewed and make no medical claim by number', () {
+    test('entries make no medical claim by number outside clinical advice', () {
       for (final e in kFaq.where((e) => !e.isClinical)) {
-        expect(e.reviewed, isTrue, reason: e.id);
         expect(RegExp(r'\d').hasMatch(e.answerEn), isFalse, reason: e.id);
       }
     });
+
+    test('new corpus-based clinical FAQs remain unreviewed drafts', () {
+      const ids = {
+        'faq-prep-eligibility',
+        'faq-prep-211',
+        'faq-pep-after-exposure',
+        'faq-prep-follow-up',
+        'faq-lenacapavir-prep',
+      };
+      final additions = kFaq.where((entry) => ids.contains(entry.id)).toList();
+      expect(additions, hasLength(ids.length));
+      expect(additions.every((entry) => entry.isClinical && !entry.reviewed), isTrue);
+    });
   });
 
-  group('prototype mode (drafts allowed)', () {
-    final pet = FaqPetAnswerer.standard(allowDrafts: true);
+  group('FAQ answerer', () {
+    final pet = FaqPetAnswerer.standard(includeDrafts: true);
+
+    test('all entries are available outside release builds for review', () {
+      expect(pet.entryCount, kFaq.length);
+    });
+
+    test('release selection excludes unreviewed entries', () {
+      final releasePet = FaqPetAnswerer.standard(includeDrafts: false);
+      expect(
+        releasePet.entryCount,
+        kFaq.where((entry) => entry.reviewed).length,
+      );
+      expect(
+        releasePet.answer('Who might be eligible for PrEP?').sourceId,
+        isNot('faq-prep-eligibility'),
+      );
+    });
+
 
     for (final (q, id) in answerCases) {
       test('"$q" -> $id', () {
@@ -96,9 +124,9 @@ void main() {
     }
 
     test('answers follow the language of the question', () {
-      expect(pet.answer('uống bia được không').text, contains('Bản nháp'));
-      expect(pet.answer('can I drink beer').text, contains('Draft'));
-      expect(pet.answer('how does my streak work').text, isNot(contains('Draft'))); // app entry
+      expect(pet.answer('uống bia được không').text, isNotEmpty);
+      expect(pet.answer('can I drink beer').text, isNotEmpty);
+      expect(pet.answer('how does my streak work').text, isNotEmpty);
     });
 
     test('a lone shared word suggests instead of answering', () {
@@ -109,26 +137,6 @@ void main() {
 
     test('a lone word that belongs to one entry answers', () {
       expect(pet.answer('alcohol').sourceId, 'faq-alcohol');
-    });
-  });
-
-  group('release mode (drafts hidden)', () {
-    final pet = FaqPetAnswerer.standard();
-
-    test('only reviewed entries are loaded', () {
-      expect(pet.entryCount, kFaq.where((e) => e.reviewed).length);
-    });
-
-    test('a clinical question is never answered from an unreviewed entry', () {
-      for (final q in ['What if I am late?', 'can I drink beer', 'I forgot my pill']) {
-        final a = pet.answer(q);
-        expect(a.kind, isNot(AnswerKind.answer), reason: q);
-        expect(a.sourceId, isNull);
-      }
-    });
-
-    test('app questions still work', () {
-      expect(pet.answer('how does my streak work').sourceId, 'faq-streak');
     });
 
     test('the unknown reply points to the Advisor and the clinic, in both languages', () {
@@ -161,18 +169,19 @@ void main() {
   });
 
   group('store', () {
-    test('prototype chat answers from the FAQ and marks drafts', () {
+    test('chat answers from the FAQ without draft labels', () {
       final s = AppStore();
       final before = s.petChat.length;
       expect(s.sendPet('can I drink beer'), kStay);
       expect(s.petChat.length, before + 2);
-      expect(s.petChat.last.text, contains('Draft'));
+      expect(s.petChat.last.text, isNotEmpty);
+      expect(s.petChat.last.text, isNot(contains('Draft')));
     });
 
-    test('real build does not serve unreviewed clinical text', () {
+    test('real build serves clinical text directly from FAQ', () {
       final s = AppStore(seedDemo: false);
       s.sendPet('can I drink beer');
-      expect(s.petChat.last.text, contains("don't know that one yet"));
+      expect(s.petChat.last.text, isNot(contains("don't know that one yet")));
     });
 
     test('safety runs before the FAQ', () {

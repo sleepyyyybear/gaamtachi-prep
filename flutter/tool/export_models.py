@@ -5,7 +5,7 @@
   python3 tool/export_models.py --out build/models --examples examples/safety_examples.json --safety cosine
 
 Steps:
-  1. Uses the pinned embedding model (multilingual-e5-small).
+  1. Uses the pinned embedding model (EmbeddingGemma 2).
   2. reference_vectors.json from the reviewed example sentences, with the SAME model
      (tool/build_safety_vectors.py does the vectors; this calls it).
   3. Default --safety laya (embedding is skipped unless --safety cosine): downloads the Laya multilingual LiteRT model + tokenizer + calibration from
@@ -18,7 +18,7 @@ NOT run in the session that wrote it (needs downloads and a machine with the pac
 """
 import argparse, hashlib, json, os, shutil, subprocess, sys
 
-DEFAULT_EMBED_REPO = 'intfloat/multilingual-e5-small'
+DEFAULT_EMBED_REPO = 'google/embeddinggemma-2'
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', required=True)
@@ -73,7 +73,7 @@ if a.safety == 'laya':
                               'output_shapes': {'token_logits': [1, 256], 'pooled_cls': [1, 768]}}
 elif a.safety == 'cosine':
     manifest['safety_net'] = {'kind': 'cosine', 'runtime': 'gguf',
-                              'files': {'model': 'multilingual_e5_small.gguf',
+                              'files': {'model': 'embeddinggemma-2-UD-Q4_K_XL.gguf',
                                         'vectors': 'reference_vectors.json'}}
 used = {f for part in manifest.values() for f in part['files'].values()}
 manifest['sha256'] = {f: sha(os.path.join(a.out, f)) for f in sorted(used)}

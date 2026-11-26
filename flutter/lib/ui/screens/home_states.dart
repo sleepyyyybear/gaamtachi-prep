@@ -92,7 +92,7 @@ class HomeAwayScreen extends StatelessWidget {
         WBubble('I\'ve missed you.'),
         WPet(label: 'Gaâmtachi waiting', size: 140, mood: WPetMood.waiting),
         WCard(children: [WH('It\'s been a few days'), WP('How are things?'), WBtn('I\'m back', to: R.home, primary: true, act: (c) { StoreScope.of(c).resumeSchedule(); return null; }), WBtn('I stopped or want a break', to: R.pauseConfirm), WBtn('I need advice', to: R.help)]),
-        WNote('A clinic can tell you what to do next. The app can\'t guess. [Wording for clinician review]', tone: 'review'),
+        WNote('A clinic can tell you what to do next if you have missed several days.', tone: 'info'),
         WS('Threshold is a starting value: about 3 days.'),
       ],
     );

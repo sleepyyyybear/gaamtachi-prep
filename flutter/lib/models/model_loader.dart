@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:llamadart/llamadart.dart' show LlamaLogLevel, LlamaLogging;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -13,6 +15,7 @@ import 'device_profile.dart';
 import 'llama_embedding_model.dart';
 import 'llm_engine_factory.dart';
 import 'local_llm_engine.dart';
+import 'model_catalog.dart';
 import 'model_runner.dart';
 import 'tflite_model_runner.dart';
 
@@ -21,12 +24,14 @@ import 'tflite_model_runner.dart';
 /// ```json
 /// {
 ///   "safety_net": {"kind": "cosine", "runtime": "gguf",
-///                  "files": {"model": "multilingual-e5-small.gguf", "vectors": "reference_vectors.json"}},
-///   "sha256": {"multilingual-e5-small.gguf": "...", "...": "..."}
+///                  "files": {"model": "embeddinggemma-2-UD-Q4_K_XL.gguf", "vectors": "reference_vectors.json"}},
+///   "embedding": {"kind": "embeddinggemma2", "runtime": "gguf", "files": {"model": "embeddinggemma-2-UD-Q4_K_XL.gguf"}},
+///   "rag": {"kind": "zvec", "runtime": "zvec", "files": {"collection": "knowledge_corpus.zvec"}},
+///   "sha256": {"embeddinggemma-2-UD-Q4_K_XL.gguf": "...", "...": "..."}
 /// }
 /// ```
 /// To try another model: put its files next to the manifest and change `kind` (or the files).
-/// Kinds today: safety net `cosine` (multilingual GGUF embeddings).
+/// Kinds today: safety net `cosine`, embeddings `embeddinggemma2`, and RAG `zvec`.
 /// Either part can be left out: it simply stays off.
 ///
 /// Trust: the app has ONE hash written in it, [kManifestSha256], for the manifest. The manifest
@@ -35,9 +40,9 @@ import 'tflite_model_runner.dart';
 /// shipping a new manifest hash with the app (or, for a download, a signed manifest: not built).
 const String kManifestFile = 'manifest.json';
 
-/// SHA-256 of the released manifest. Null: nothing is loaded. Fill in with the hash that
-/// `tool/export_models.py` prints.
-const String? kManifestSha256 = null;
+/// SHA-256 of the manifest bundled with the app.
+const String kManifestSha256 =
+    '452bbd234c9fd09f34072c45d81dd8233084c0e53fb3bca1e1f7d992b7ac4ec5';
 
 class ModelSpec {
   const ModelSpec({
@@ -59,9 +64,14 @@ class ModelSpec {
       return ModelSpec(
         kind: m['kind'] as String,
         runtime: m['runtime'] as String,
-        files: (m['files'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
-        outputShapes: ((m['output_shapes'] as Map<String, dynamic>?) ?? const {})
-            .map((k, v) => MapEntry(k, [for (final x in v as List) (x as num).toInt()])),
+        files: (m['files'] as Map<String, dynamic>).map(
+          (k, v) => MapEntry(k, v as String),
+        ),
+        outputShapes:
+            ((m['output_shapes'] as Map<String, dynamic>?) ?? const {}).map(
+              (k, v) =>
+                  MapEntry(k, [for (final x in v as List) (x as num).toInt()]),
+            ),
         config: (m['config'] as Map<String, dynamic>?) ?? const {},
       );
     } catch (_) {
@@ -96,11 +106,17 @@ class LoadedModels {
 }
 
 typedef RunnerFactory = Future<ModelRunner> Function(File file, ModelSpec spec);
-typedef EmbeddingLoader = Future<EmbeddingModel> Function(
-  File modelFile, {
-  required String modelId,
-  required int dims,
-});
+typedef EmbeddingLoader =
+    Future<EmbeddingModel> Function(
+      File modelFile, {
+      required String modelId,
+      required int dims,
+    });
+typedef RagLoader =
+    Future<RagKnowledgeService> Function(
+      String collectionPath,
+      EmbeddingModel embeddingModel,
+    );
 
 /// Everything a builder needs: verified files by role, and a way to open a runner or embedding.
 class ModelBuild {
@@ -110,12 +126,13 @@ class ModelBuild {
     this._open,
     this.report, {
     EmbeddingLoader? openEmbedding,
-  }) : _openEmbedding = openEmbedding ??
-            ((f, {required modelId, required dims}) => LlamaEmbeddingModel.load(
-                  modelPath: f.path,
-                  modelId: modelId,
-                  dims: dims,
-                ));
+  }) : _openEmbedding =
+           openEmbedding ??
+           ((f, {required modelId, required dims}) => LlamaEmbeddingModel.load(
+             modelPath: f.path,
+             modelId: modelId,
+             dims: dims,
+           ));
 
   final ModelSpec spec;
   final Future<File?> Function(String role) _verified;
@@ -129,8 +146,38 @@ class ModelBuild {
     File f, {
     required String modelId,
     required int dims,
-  }) =>
-      _openEmbedding(f, modelId: modelId, dims: dims);
+  }) async {
+    try {
+      final stat = await f.stat();
+      final sha256 = await fileSha256(f);
+      developer.log(
+        'Opening embedding model: path=${f.path}, bytes=${stat.size}, '
+        'sha256=$sha256, modelId=$modelId, dims=$dims, '
+        'contextSize=512, gpuLayers=0, threads=2, '
+        'platform=${Platform.operatingSystem} '
+        '(${Platform.operatingSystemVersion})',
+        name: 'model-loader',
+      );
+    } catch (error, stackTrace) {
+      developer.log(
+        'Could not collect embedding model file diagnostics: ${f.path}',
+        name: 'model-loader',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    try {
+      return await _openEmbedding(f, modelId: modelId, dims: dims);
+    } catch (error, stackTrace) {
+      developer.log(
+        'Embedding model load failed: ${f.path}',
+        name: 'model-loader',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+  }
 }
 
 typedef SafetyNetBuilder = Future<SemanticSafetyNet?> Function(ModelBuild c);
@@ -150,10 +197,12 @@ Future<SemanticSafetyNet?> _buildCosine(ModelBuild c) async {
     c.report.notes.add('reference vectors: not usable');
     return null;
   }
-  const expectedModel = 'intfloat/multilingual-e5-small';
-  const expectedDims = 384;
+  const expectedModel = 'google/embeddinggemma-2';
+  const expectedDims = 768;
   if (refs.model != expectedModel || refs.dims != expectedDims) {
-    c.report.notes.add('reference vectors were made with a different model: off');
+    c.report.notes.add(
+      'reference vectors were made with a different model: off',
+    );
     return null;
   }
   final embedding = await c.embedding(
@@ -163,13 +212,16 @@ Future<SemanticSafetyNet?> _buildCosine(ModelBuild c) async {
   );
   final net = CosineSafetyNet(model: embedding, reference: refs);
   if (!net.compatible) {
-    c.report.notes.add('reference vectors were made with a different model: off');
+    c.report.notes.add(
+      'reference vectors were made with a different model: off',
+    );
     return null;
   }
   return net;
 }
 
-Future<Directory> modelDirectory() async => Directory(p.join((await getApplicationSupportDirectory()).path, 'models'));
+Future<Directory> modelDirectory() async =>
+    Directory(p.join((await getApplicationSupportDirectory()).path, 'models'));
 
 /// SHA-256 of a file, read in pieces. Remembered in `<name>.ok` (hash, size, modified time) so
 /// a big model is only hashed again when the file changes.
@@ -188,7 +240,9 @@ Future<String> fileSha256(File f) async {
     sink.add(chunk);
   }
   sink.close();
-  final hex = (await sink.hash()).bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  final hex = (await sink.hash()).bytes
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join();
   try {
     await marker.writeAsString('$hex\n$key');
   } catch (_) {}
@@ -208,15 +262,24 @@ Future<ModelRunner> _defaultRunner(File f, ModelSpec spec) {
 Future<LoadedModels> loadModels({
   Directory? dir,
   String? manifestSha256 = kManifestSha256,
+  bool allowUnpinnedManifest = false,
   RunnerFactory openRunner = _defaultRunner,
   EmbeddingLoader? openEmbedding,
+  RagLoader? openRag,
   DeviceProfile? deviceProfile,
   Map<String, SafetyNetBuilder>? safetyBuilders,
 }) async {
+  await LlamaLogging.configure(
+    level: LlamaLogLevel.info,
+    nativeLevel: LlamaLogLevel.info,
+    handler: (record) => developer.log(record.toString(), name: 'llamadart'),
+  );
+
   final report = ModelReport();
   SemanticSafetyNet semantic = const NoSemanticSafetyNet();
   LocalLlmEngine? llmEngine;
   RagKnowledgeService? ragService;
+  EmbeddingModel? ragEmbedding;
   try {
     final d = dir ?? await modelDirectory();
     final mf = File(p.join(d.path, kManifestFile));
@@ -224,16 +287,19 @@ Future<LoadedModels> loadModels({
       report.notes.add('$kManifestFile: missing');
       return LoadedModels(semantic: semantic, report: report);
     }
-    if (manifestSha256 == null) {
+    if (manifestSha256 != null) {
+      if (await fileSha256(mf) != manifestSha256.toLowerCase()) {
+        report.notes.add('$kManifestFile: hash does not match, nothing loaded');
+        return LoadedModels(semantic: semantic, report: report);
+      }
+    } else if (!allowUnpinnedManifest) {
       report.notes.add('no manifest hash on record, nothing loaded');
       return LoadedModels(semantic: semantic, report: report);
     }
-    if (await fileSha256(mf) != manifestSha256.toLowerCase()) {
-      report.notes.add('$kManifestFile: hash does not match, nothing loaded');
-      return LoadedModels(semantic: semantic, report: report);
-    }
     final m = jsonDecode(await mf.readAsString()) as Map<String, dynamic>;
-    final pins = ((m['sha256'] as Map<String, dynamic>?) ?? const {}).map((k, v) => MapEntry(k, '$v'.toLowerCase()));
+    final pins = ((m['sha256'] as Map<String, dynamic>?) ?? const {}).map(
+      (k, v) => MapEntry(k, '$v'.toLowerCase()),
+    );
 
     Future<File?> verify(String name) async {
       final f = File(p.join(d.path, name));
@@ -254,19 +320,19 @@ Future<LoadedModels> loadModels({
     }
 
     ModelBuild ctx(ModelSpec spec) => ModelBuild(
-          spec,
-          (role) async {
-            final name = spec.files[role];
-            if (name == null) {
-              report.notes.add('${spec.kind}: no "$role" file named');
-              return null;
-            }
-            return verify(name);
-          },
-          openRunner,
-          report,
-          openEmbedding: openEmbedding,
-        );
+      spec,
+      (role) async {
+        final name = spec.files[role];
+        if (name == null) {
+          report.notes.add('${spec.kind}: no "$role" file named');
+          return null;
+        }
+        return verify(name);
+      },
+      openRunner,
+      report,
+      openEmbedding: openEmbedding,
+    );
 
     final sb = ModelSpec.tryParse(m['safety_net']);
     if (sb != null) {
@@ -282,7 +348,27 @@ Future<LoadedModels> loadModels({
             report.semanticOn = true;
           }
         } catch (e) {
-          report.notes.add('safety net (${sb.kind}) failed to load: ${e.runtimeType}');
+          report.notes.add(
+            'safety net (${sb.kind}) failed to load: ${e.runtimeType}',
+          );
+        }
+      }
+    }
+
+    final eb = ModelSpec.tryParse(m['embedding']);
+    if (eb != null) {
+      final modelFile = await ctx(eb).file('model');
+      if (modelFile != null) {
+        try {
+          final modelId =
+              eb.config['model_id']?.toString() ??
+              'google/embeddinggemma-2';
+          final dims = (eb.config['dims'] as num?)?.toInt() ?? 768;
+          ragEmbedding = await ctx(
+            eb,
+          ).embedding(modelFile, modelId: modelId, dims: dims);
+        } catch (e) {
+          report.notes.add('embedding (${eb.kind}) failed to load: $e');
         }
       }
     }
@@ -296,6 +382,8 @@ Future<LoadedModels> loadModels({
           llmEngine = await LlmEngineFactory.loadWithFallback(
             profile: profile,
             modelPath: modelFile.path,
+            ggufFallbackModelPath: lb.runtime == 'gguf' ? modelFile.path : null,
+            forceLlamaCpp: lb.runtime == 'gguf',
             config: lb.config,
           );
           if (llmEngine != null && llmEngine.isLoaded) {
@@ -303,45 +391,74 @@ Future<LoadedModels> loadModels({
             report.llmBackend = llmEngine.backendType.name;
           }
         } catch (e) {
-          report.notes.add('llm (${lb.kind}) failed to load: ${e.runtimeType}');
+          report.notes.add('llm (${lb.kind}) failed to load: $e');
         }
       }
     }
     final rb = ModelSpec.tryParse(m['rag']);
     if (rb != null) {
-      final dbFile = await verify(rb.files['collection'] ?? rb.files['db'] ?? '');
-      if (dbFile != null) {
+      final collectionName = rb.files['collection'] ?? rb.files['db'] ?? '';
+      final collectionPath = p.normalize(p.join(d.path, collectionName));
+      final collectionDir = Directory(collectionPath);
+      if (collectionName.isEmpty || !p.isWithin(d.path, collectionPath)) {
+        report.notes.add('rag (zvec): invalid collection path');
+      } else if (!await collectionDir.exists()) {
+        report.notes.add('rag (zvec): collection directory missing');
+      } else {
         try {
-          EmbeddingModel? embedModel;
-          if (semantic is CosineSafetyNet) {
-            embedModel = semantic.model;
-          }
-          if (embedModel != null) {
-            ragService = await ZvecRagKnowledgeService.open(
-              collectionPath: dbFile.path,
-              embeddingModel: embedModel,
-            );
-            report.ragOn = true;
-            report.ragRuntime = 'zvec';
+          final embedModel =
+              ragEmbedding ??
+              (semantic is CosineSafetyNet ? semantic.model : null);
+          if (embedModel == null) {
+            report.notes.add('rag (zvec): embedding model unavailable');
+          } else {
+            final metadataFile = File(p.join(d.path, kBundledZvecMetadataFile));
+            if (!await metadataFile.exists()) {
+              report.notes.add('rag (zvec): bundle metadata missing');
+            } else {
+              final metadata = jsonDecode(await metadataFile.readAsString());
+              if (metadata is! Map<String, dynamic> ||
+                  metadata['format_version'] != 1 ||
+                  metadata['embedding_model_id'] != embedModel.id ||
+                  metadata['embedding_dims'] != embedModel.dims) {
+                report.notes.add(
+                  'rag (zvec): embedding model does not match bundle',
+                );
+              } else {
+                ragService =
+                    await (openRag ??
+                        (path, embedding) => ZvecRagKnowledgeService.open(
+                          collectionPath: path,
+                          embeddingModel: embedding,
+                        ))(collectionPath, embedModel);
+                report.ragOn = true;
+                report.ragRuntime = 'zvec';
+              }
+            }
           }
         } catch (e) {
-          report.notes.add('rag (zvec) failed to load: ${e.runtimeType}');
+          report.notes.add('rag (zvec) failed to load: $e');
         }
       }
     }
   } catch (e) {
     report.notes.add('models: ${e.runtimeType}');
   }
-  return LoadedModels(semantic: semantic, report: report, llm: llmEngine, rag: ragService);
+  return LoadedModels(
+    semantic: semantic,
+    report: report,
+    llm: llmEngine,
+    rag: ragService,
+  );
 }
 
 /// For tests and logs: JSON of a report.
 String reportJson(ModelReport r) => jsonEncode({
-      'semantic': r.semanticOn,
-      'safety': r.safetyKind,
-      'llm': r.llmOn,
-      'backend': r.llmBackend,
-      'rag': r.ragOn,
-      'rag_runtime': r.ragRuntime,
-      'notes': r.notes,
-    });
+  'semantic': r.semanticOn,
+  'safety': r.safetyKind,
+  'llm': r.llmOn,
+  'backend': r.llmBackend,
+  'rag': r.ragOn,
+  'rag_runtime': r.ragRuntime,
+  'notes': r.notes,
+});

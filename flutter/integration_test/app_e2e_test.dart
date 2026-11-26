@@ -3,18 +3,19 @@ import 'package:home_widget/home_widget.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:gaamtachi/app/app.dart';
+import 'package:gaamtachi/app/bootstrap.dart';
 import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/domain/companion.dart';
 import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/domain/home_state.dart';
 import 'package:gaamtachi/domain/projection.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
+import 'package:gaamtachi/models/device_profile.dart';
 import 'package:gaamtachi/store/app_store.dart';
 
 final _testNow = DateTime(2026, 10, 23, 20, 5);
 
 final _registeredRoutes = <String>[
-  R.index,
   R.main,
   R.companion,
   R.restore,
@@ -167,15 +168,55 @@ Future<void> _enterField(
   await tester.pump();
 }
 
-Future<void> _tapBottomNav(WidgetTester tester, String label) async {
+Future<void> _tapBottomNav(
+  WidgetTester tester,
+  String label, {
+  bool settle = true,
+}) async {
   final finder = find.descendant(
     of: find.byType(NavigationBar),
     matching: find.text(label),
   );
   expect(finder, findsOneWidget, reason: 'Missing bottom navigation: $label');
   await tester.tap(finder);
-  await tester.pumpAndSettle(const Duration(milliseconds: 100));
+  if (settle) {
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+  } else {
+    await tester.pump(const Duration(milliseconds: 300));
+  }
   expect(tester.takeException(), isNull);
+}
+
+Finder _petChatInput() => find.byWidgetPredicate(
+  (widget) =>
+      widget is TextField &&
+      widget.decoration?.hintText == tr('Ask Gaâmtachi…'),
+);
+
+Future<void> _waitForPetChatReady(WidgetTester tester, AppStore store) async {
+  if (!store.supportsDeviceModelSetup) {
+    fail(
+      'The production backend selected Chat, but model setup is unavailable.',
+    );
+  }
+  final setupDetails = find.textContaining(
+    store.lang == AppLang.vi ? 'Chi tiết thiết lập' : 'Setup details',
+  );
+  final deadline = DateTime.now().add(const Duration(minutes: 25));
+  while (DateTime.now().isBefore(deadline)) {
+    if (_petChatInput().evaluate().isNotEmpty) {
+      expect(store.llm?.isLoaded, isTrue);
+      expect(store.rag, isNotNull);
+      return;
+    }
+    if (setupDetails.evaluate().isNotEmpty) {
+      fail(
+        'Real model setup failed: ${store.modelDownloadError ?? 'see setup details'}',
+      );
+    }
+    await tester.pump(const Duration(seconds: 1));
+  }
+  fail('Timed out waiting for real model and knowledge readiness.');
 }
 
 Future<void> _completeOnboarding(WidgetTester tester) async {
@@ -300,7 +341,10 @@ void main() {
         // THEN honesty earns small reward, streak pauses, but journey growth continues
         expect(find.text('Home: dose due'), findsOneWidget);
         expect(store.pillsLeft, 30); // Skip does not decrement pills
-        expect(store.p.coins, greaterThan(coinsBefore)); // Rewarded, not punished
+        expect(
+          store.p.coins,
+          greaterThan(coinsBefore),
+        ); // Rewarded, not punished
         expect(store.p.together, greaterThanOrEqualTo(togetherBefore));
         _assertEventLogged(store, EventType.doseSkipped);
       },
@@ -417,10 +461,7 @@ void main() {
         expect(store.hotlineNumber, isNotEmpty);
 
         // AND calling the emergency hotline
-        await _tapText(
-          tester,
-          'Call the hotline · ${store.hotlineNumber}',
-        );
+        await _tapText(tester, 'Call the hotline · ${store.hotlineNumber}');
         expect(tester.takeException(), isNull);
       },
     );
@@ -573,22 +614,77 @@ void main() {
     // FEATURE 7: Emotional Check-In & Reflective Memory
     // =========================================================================
     testWidgets(
-      'Feature 7 (Companion & Memory): Pet chat conversation responds',
+      'Feature 7 (Companion & Memory): Device-selected Chat or FAQ journey',
       (tester) async {
-        await _launch(tester, store, route: R.ask);
-        expect(find.text('Chat: Gaâmtachi'), findsOneWidget);
+        final companionStore = await openProductionStore();
+        try {
+          await _launch(tester, companionStore, route: R.petRoom);
 
-        final chatInput = find.byWidgetPredicate(
-          (widget) =>
-              widget is TextField &&
-              widget.decoration?.hintText == 'Ask Gaâmtachi…',
-        );
-        await tester.enterText(chatInput, 'Hello');
-        await tester.tap(find.byTooltip('Send'));
-        await tester.pumpAndSettle();
-        expect(store.petChat.last.who, 'pet');
-        expect(store.petChat.last.text, isNotEmpty);
+          final inferenceAvailable =
+              companionStore.inferenceBackend != LlmBackendType.disabled;
+          await _tapText(tester, tr(inferenceAvailable ? 'Chat' : 'FAQs'));
+
+          if (!inferenceAvailable) {
+            expect(find.text(tr('Frequently asked questions')), findsOneWidget);
+            final query = find.byKey(const ValueKey('faq-search-field'));
+            expect(query, findsOneWidget);
+
+            final isVietnamese = companionStore.lang == AppLang.vi;
+            await tester.enterText(
+              query,
+              isVietnamese ? 'vài ngày' : 'missed days',
+            );
+            await tester.pumpAndSettle();
+
+            final question = find.text(
+              isVietnamese
+                  ? 'Tôi bỏ lỡ vài ngày thuốc'
+                  : 'I missed a few days of my pills',
+            );
+            expect(question, findsOneWidget);
+            await tester.tap(question);
+            await tester.pumpAndSettle();
+            expect(
+              find.textContaining(
+                isVietnamese
+                    ? 'Nếu bạn đã bỏ lỡ nhiều ngày'
+                    : 'If you missed several days, restart taking 1 pill daily',
+              ),
+              findsOneWidget,
+            );
+
+            expect(companionStore.llm, isNull);
+            expect(companionStore.rag, isNull);
+            expect(companionStore.modelDownloadStatus, isNull);
+            expect(companionStore.modelDownloadError, isNull);
+            expect(companionStore.isDownloadingModel, isFalse);
+          } else {
+            expect(find.text(tr('Chat: Gaâmtachi')), findsOneWidget);
+            await _waitForPetChatReady(tester, companionStore);
+
+            final previousMessageCount = companionStore.petChat.length;
+            await tester.enterText(_petChatInput(), 'Hello');
+            await tester.tap(find.byTooltip('Send'));
+            await tester.pump();
+            expect(companionStore.petPendingAnswer, isNotNull);
+            await companionStore.petPendingAnswer!.timeout(
+              const Duration(minutes: 5),
+            );
+            await tester.pump(const Duration(milliseconds: 100));
+
+            expect(
+              companionStore.petChat.length,
+              greaterThan(previousMessageCount),
+            );
+            expect(companionStore.petChat.last.who, 'pet');
+            expect(companionStore.petChat.last.text, isNotEmpty);
+          }
+        } finally {
+          await companionStore.flush();
+          companionStore.dispose();
+        }
       },
+      timeout: const Timeout(Duration(minutes: 30)),
     );
 
     testWidgets(
@@ -617,13 +713,12 @@ void main() {
       },
     );
 
-    testWidgets(
-      'Feature 8 (Backup & Privacy): Backup screen renders',
-      (tester) async {
-        await _launch(tester, store, route: R.backup);
-        expect(find.text('Backup'), findsWidgets);
-      },
-    );
+    testWidgets('Feature 8 (Backup & Privacy): Backup screen renders', (
+      tester,
+    ) async {
+      await _launch(tester, store, route: R.backup);
+      expect(find.text('Backup'), findsWidgets);
+    });
 
     testWidgets(
       'Feature 8 (Localization): Language switching toggles app language',
@@ -650,7 +745,8 @@ void main() {
 
         // AND entering a health word like "PrEP" as the pet's name
         final nameField = find.byWidgetPredicate(
-          (w) => w is TextField && w.decoration?.labelText == 'Your pet\'s name',
+          (w) =>
+              w is TextField && w.decoration?.labelText == 'Your pet\'s name',
         );
         expect(nameField, findsOneWidget);
         await tester.enterText(nameField, 'PrEP');
@@ -779,12 +875,17 @@ void main() {
         expect(store.widgetMood, 'happy');
 
         // AND the display record contains only allowed fields
-        final schemaVersion =
-            await HomeWidget.getWidgetData<int>('widget_schema_version');
+        final schemaVersion = await HomeWidget.getWidgetData<int>(
+          'widget_schema_version',
+        );
         final locale = await HomeWidget.getWidgetData<String>('widget_locale');
-        final species = await HomeWidget.getWidgetData<String>('widget_species');
+        final species = await HomeWidget.getWidgetData<String>(
+          'widget_species',
+        );
         final mood = await HomeWidget.getWidgetData<String>('widget_mood');
-        final phraseId = await HomeWidget.getWidgetData<int>('widget_phrase_id');
+        final phraseId = await HomeWidget.getWidgetData<int>(
+          'widget_phrase_id',
+        );
 
         expect(schemaVersion, 1);
         expect(locale, 'en');
@@ -832,7 +933,7 @@ void main() {
 
         // WHEN the user logs the dose
         await _tapText(tester, 'I took it');
-        expect(find.text('Dose logged'), findsOneWidget);
+        expect(find.text('Dose logged, a bit late'), findsOneWidget);
 
         // THEN mood returns to happy
         expect(store.homeState, HomeState.doseDue);
@@ -853,7 +954,7 @@ void main() {
         await store.setWidgetEnabled(true);
 
         // WHEN a full day is missed
-        store.advance(const Duration(hours: 34));
+        store.advance(const Duration(hours: 38));
         await tester.pumpAndSettle();
 
         // THEN home shows day missed and widget mood is waiting
@@ -941,34 +1042,35 @@ void main() {
       },
     );
 
-    testWidgets(
-      'Feature 10 (Widget): Disable widget clears display record',
-      (tester) async {
-        // GIVEN widget enabled with a valid display record
-        await _launch(tester, store);
-        await _completeOnboarding(tester);
-        await _tapText(tester, 'Set up my PrEP');
-        await _tapText(tester, 'A pill every day');
-        await _tapText(tester, 'Continue');
-        await _enterField(tester, 'Pills in the bottle', '30');
-        await _tapText(tester, 'Save and start');
-        await store.setWidgetEnabled(true);
+    testWidgets('Feature 10 (Widget): Disable widget clears display record', (
+      tester,
+    ) async {
+      // GIVEN widget enabled with a valid display record
+      await _launch(tester, store);
+      await _completeOnboarding(tester);
+      await _tapText(tester, 'Set up my PrEP');
+      await _tapText(tester, 'A pill every day');
+      await _tapText(tester, 'Continue');
+      await _enterField(tester, 'Pills in the bottle', '30');
+      await _tapText(tester, 'Save and start');
+      await store.setWidgetEnabled(true);
 
-        var schemaVersion =
-            await HomeWidget.getWidgetData<int>('widget_schema_version');
-        expect(schemaVersion, 1);
+      var schemaVersion = await HomeWidget.getWidgetData<int>(
+        'widget_schema_version',
+      );
+      expect(schemaVersion, 1);
 
-        // WHEN disabling the widget
-        await store.setWidgetEnabled(false);
-        await tester.pumpAndSettle();
+      // WHEN disabling the widget
+      await store.setWidgetEnabled(false);
+      await tester.pumpAndSettle();
 
-        // THEN display record is cleared
-        expect(store.widgetEnabled, isFalse);
-        schemaVersion =
-            await HomeWidget.getWidgetData<int>('widget_schema_version');
-        expect(schemaVersion, 0);
-      },
-    );
+      // THEN display record is cleared
+      expect(store.widgetEnabled, isFalse);
+      schemaVersion = await HomeWidget.getWidgetData<int>(
+        'widget_schema_version',
+      );
+      expect(schemaVersion, 0);
+    });
 
     testWidgets(
       'Feature 10 (Widget): Privacy boundary — no health data in display record',
@@ -983,12 +1085,17 @@ void main() {
         await _tapText(tester, 'Home');
 
         // WHEN reading the display record
-        final schemaVersion =
-            await HomeWidget.getWidgetData<int>('widget_schema_version');
+        final schemaVersion = await HomeWidget.getWidgetData<int>(
+          'widget_schema_version',
+        );
         final locale = await HomeWidget.getWidgetData<String>('widget_locale');
-        final species = await HomeWidget.getWidgetData<String>('widget_species');
+        final species = await HomeWidget.getWidgetData<String>(
+          'widget_species',
+        );
         final mood = await HomeWidget.getWidgetData<String>('widget_mood');
-        final phraseId = await HomeWidget.getWidgetData<int>('widget_phrase_id');
+        final phraseId = await HomeWidget.getWidgetData<int>(
+          'widget_phrase_id',
+        );
 
         // THEN only allowed fields are present with valid values
         expect(schemaVersion, 1);
@@ -1005,6 +1112,26 @@ void main() {
         // notification text, or medical data.
       },
     );
+  });
+
+  testWidgets('default app opens Welcome and continues into onboarding', (
+    tester,
+  ) async {
+    final store = _newStore();
+    try {
+      await tester.pumpWidget(GaamtachiApp(store: store));
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+
+      expect(find.text('Meet Gaâmtachi, your pet companion.'), findsOneWidget);
+      await _tapText(tester, 'Continue without signing in');
+      expect(find.text('Choose your companion'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await store.flush();
+      store.dispose();
+      L10n.lang = AppLang.en;
+      L10n.petName = L10n.defaultPetName;
+    }
   });
 
   // ===========================================================================

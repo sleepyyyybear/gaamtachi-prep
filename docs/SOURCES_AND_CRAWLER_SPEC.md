@@ -423,14 +423,15 @@ no links, and only visits allowed hosts.
 ### 4.1 Commands
 
 ```text
-advisor discover <site> <urls-file>
-advisor crawl <urls-file> <raw-dir>
-advisor triage <raw-dir> <review-dir>
+gamatachi-pipeline discover <site> --out-file <urls-file> [--max-urls N]
+gamatachi-pipeline crawl --seed-file <urls-file> --out-dir <raw-dir>
+gamatachi-pipeline triage --input-dir <raw-dir> --out-dir <review-dir> [--bert-threshold N]
 ```
 
-`discover` lists URLs from the site's own sitemaps. `crawl` fetches the listed pages and writes raw
-files. `triage` filters and cleans raw pages into review drafts. None of them ingests into MySQL or
-Qdrant.
+The Python `data-pipeline` CLI owns all three stages. `discover` lists URLs from the site's own
+sitemaps, and a human trims that file before `crawl` fetches only the selected pages. Crawl writes
+quarantined Markdown `.raw` files; `triage` filters them into separate review drafts. None of these
+commands ingests or exports to MySQL, Qdrant, or mobile distributors.
 
 ### 4.2 Configuration
 
@@ -443,8 +444,8 @@ Qdrant.
 | `CRAWL_SKIP_WORDS` | empty | Extra lower-case title words that mark a page as news. |
 | `CRAWL_MAX_URLS` | `500` | `1..5000`; most addresses `discover` lists. |
 
-`DefaultHosts` stays the current curated list. Add hosts only after checking the address and its
-reuse terms.
+The Python collector keeps the current curated default-host list. Add hosts only after checking the
+address and its reuse terms.
 
 ### 4.3 Politeness and safety
 
@@ -469,8 +470,8 @@ reuse terms.
 
 ### 4.5 Crawl raw output
 
-Change raw output from `.md` to `.raw` so `advisor ingest` cannot accidentally read it. The loader
-only reads `.md` and `.txt`, so `.raw` is ignored by design.
+Raw output uses `.raw` so `advisor ingest` cannot accidentally read it. The Go loader only reads
+`.md` and `.txt`, so `.raw` is ignored by design. It also rejects review drafts before ingestion.
 
 Write `<raw-dir>/<host>-<path>.raw` with:
 
@@ -517,8 +518,9 @@ medical page.
 
 ### 4.7 Triage
 
-`advisor triage <raw-dir> <review-dir>` reads `*.raw` and writes review drafts to `review-dir`.
-It must not write into the ingest directory.
+`gamatachi-pipeline triage --input-dir <raw-dir> --out-dir <review-dir>` reads Markdown and legacy
+JSON `*.raw` files and writes review drafts to `review-dir`. The output directory must be separate
+from the raw input and must not be used as an ingest directory.
 
 Cascade:
 
@@ -533,8 +535,9 @@ Cascade:
 If the Python/BERT environment is unavailable, keep only confident classical passes and leave the
 gray zone unapproved. Do not auto-approve gray-zone documents.
 
-Triage output is a review draft, not approved corpus content. Write one `.md` per approved draft
-with a corpus-compatible header, but leave `doc_type` and `license` for the reviewer:
+Triage output is a review draft, not approved corpus content. Write one `.md` per accepted candidate
+with a corpus-compatible header. Set `doc_type: education` by default, keep
+`permission_status: pending`, and mark the license for review:
 
 ```markdown
 ---
@@ -544,22 +547,25 @@ language: vi
 source: https://example.vn/benh/sot-xuat-huyet
 doc_type: education
 license: REVIEW REQUIRED
+permission_status: pending
 ---
 ...
 ```
 
 The reviewer must:
 
-- set `doc_type` to `education` for hospital/patient pages, or `guideline` only for official
+- confirm `doc_type` is `education` for hospital/patient pages, or set `guideline` only for official
   Ministry of Health/WHO guidance;
 - set `license` to the actual terms;
+- change `permission_status` from `pending` to `cleared` only after permission and evidence are
+  confirmed;
 - remove dose tables unless a guideline supports them;
 - record the source and reviewer in `corpus-books/SOURCES.md`;
 - move the approved file to `corpus-crawl-approved/` and then run `advisor ingest`.
 
-The loader must reject `license: REVIEW REQUIRED` with a clear error, so a triage draft cannot be
-ingested by accident. `advisor ingest` must never point at `corpus-crawl/` or
-`corpus-crawl-review/`.
+The loader must reject `license: REVIEW REQUIRED` and any explicit permission status other than
+`cleared`, so a triage draft cannot be ingested by accident. `advisor ingest` must never point at
+`corpus-crawl/` or `corpus-crawl-review/`.
 
 ### 4.8 Crawler tests
 
@@ -586,11 +592,11 @@ Add or update tests for:
 5. `pubmed`: write `doc_type: research`; add the search/article disk cache, stale-if-error
    behavior, cache-only mode, report counters, and tests.
 6. `tool/book2corpus.py` and `requirements-book.txt`: converter, `--check`, manifests, Makefile.
-7. `webcrawl`: raw `.raw` output, language metadata, header, tests.
-8. `classifier`: triage reads `.raw`, writes review drafts, requires metadata review.
-9. Docs: `docs/BOOK_CANDIDATES.md`, `corpus-books/SOURCES.md`, README updates.
-10. Verification: `go vet ./...`, `go test ./...`, `go run ./cmd/seedcheck`, converter smoke test,
-    one small crawl/triage run, and one manual ingest into a test database.
+7. `data-pipeline`: bounded discovery, reviewed URL lists, safe crawl output, and triage drafts.
+8. Add corpus-parser rejection for review-required and pending drafts; verify raw isolation.
+9. Remove the Go crawler/classifier commands and packages; update Python/backend usage docs.
+10. Verification: Python tests, `go vet ./...`, `go test ./...`, `go run ./cmd/seedcheck`, converter
+    smoke test, and one manual ingest of explicitly approved files into a test database.
 
 ## 6. Acceptance criteria
 
@@ -599,6 +605,10 @@ Add or update tests for:
 - A book-only question can be answered from background passages, with the prompt caution and a
   clinic/hotline deferral when the background does not support a safe answer.
 - A document without `doc_type` still behaves as a guideline.
+- Python `discover`, `crawl`, and `triage` are separate reviewable stages; crawl fetches only the
+  manually selected URL list and writes quarantined Markdown `.raw` files.
+- `corpus.Parse` rejects `license: REVIEW REQUIRED` and any explicit `permission_status` other than
+  `cleared`.
 - `advisor ingest` ignores `.raw` crawl files.
 - No raw book or generated book text is committed to git.
 - No Tier A source is ingested before `permission_status` is `cleared`.

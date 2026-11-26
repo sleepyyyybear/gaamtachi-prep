@@ -1,32 +1,117 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
+import io
 import json
 import logging
 import os
-import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+import tarfile
+import tempfile
+from typing import List, Optional
 
 from ..models import Chunk, DocType, Document
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_E5_MODEL = "intfloat/multilingual-e5-small"
+DEFAULT_EMBEDDING_MODEL = "google/embeddinggemma-2"
+EMBEDDING_DIMS = 768
+ZVEC_COLLECTION_NAME = "knowledge_corpus.zvec"
+ZVEC_METADATA_NAME = "knowledge_corpus.bundle.json"
+
+
+def format_embedding_document(title: str, heading: str, content: str) -> str:
+    title = title.strip() or "none"
+    text = "\n".join(part.strip() for part in (heading, content) if part.strip())
+    return f"title: {title} | text: {text}"
+
+
+def package_zvec_bundle(collection_dir: Path, bundle_path: Path) -> Path:
+    """Packages a Zvec collection as a reproducible Flutter asset archive."""
+    collection_dir = collection_dir.resolve()
+    bundle_path = bundle_path.resolve()
+    if not collection_dir.is_dir() or not (collection_dir / "manifest.3").is_file():
+        raise ValueError(f"Not a complete Zvec collection: {collection_dir}")
+
+    bundle_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        prefix=f".{bundle_path.name}.", suffix=".tmp", dir=bundle_path.parent, delete=False
+    ) as temporary:
+        temporary_path = Path(temporary.name)
+
+    try:
+        with temporary_path.open("wb") as raw:
+            with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as compressed:
+                with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as archive:
+                    root = tarfile.TarInfo(ZVEC_COLLECTION_NAME)
+                    root.type = tarfile.DIRTYPE
+                    root.mode = 0o755
+                    root.mtime = 0
+                    archive.addfile(root)
+
+                    metadata = json.dumps(
+                        {
+                            "embedding_model_id": DEFAULT_EMBEDDING_MODEL,
+                            "embedding_dims": EMBEDDING_DIMS,
+                            "format_version": 1,
+                        },
+                        sort_keys=True,
+                    ).encode("utf-8")
+                    metadata_info = tarfile.TarInfo(ZVEC_METADATA_NAME)
+                    metadata_info.type = tarfile.REGTYPE
+                    metadata_info.mode = 0o644
+                    metadata_info.mtime = 0
+                    metadata_info.size = len(metadata)
+                    archive.addfile(metadata_info, io.BytesIO(metadata))
+
+                    for path in sorted(collection_dir.rglob("*"), key=lambda item: item.as_posix()):
+                        if path.name.startswith("._") or path.name == ".DS_Store":
+                            continue
+                        if path.is_symlink():
+                            raise ValueError(f"Zvec collections cannot contain symlinks: {path}")
+                        relative = path.relative_to(collection_dir).as_posix()
+                        info = tarfile.TarInfo(f"{ZVEC_COLLECTION_NAME}/{relative}")
+                        info.mtime = 0
+                        info.uid = 0
+                        info.gid = 0
+                        info.uname = ""
+                        info.gname = ""
+                        if path.is_dir():
+                            info.type = tarfile.DIRTYPE
+                            info.mode = 0o755
+                            archive.addfile(info)
+                        elif path.is_file():
+                            info.type = tarfile.REGTYPE
+                            info.mode = 0o644
+                            info.size = path.stat().st_size
+                            with path.open("rb") as source:
+                                archive.addfile(info, source)
+                        else:
+                            raise ValueError(f"Unsupported Zvec collection entry: {path}")
+        os.replace(temporary_path, bundle_path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+    digest = hashlib.sha256(bundle_path.read_bytes()).hexdigest()
+    checksum_path = bundle_path.with_name(f"{bundle_path.name}.sha256")
+    checksum_path.write_text(f"{digest}\n", encoding="ascii")
+    return bundle_path
 
 
 class MobileZvecDistributor:
     """Precomputes offline RAG knowledge base for mobile Flutter app into Zvec.
 
     Produces knowledge_corpus.zvec with:
-    - 384-dimensional dense E5 vector embeddings (HNSW indexed)
+    - 768-dimensional dense EmbeddingGemma 2 vector embeddings (HNSW indexed)
     - Full-text BM25 index on content
     - Scalar metadata fields (title, source, heading, category, doc_id)
     """
 
     def __init__(
         self,
-        model_name: str = DEFAULT_E5_MODEL,
+        model_name: str = DEFAULT_EMBEDDING_MODEL,
         device: Optional[str] = None,
         max_chunk_chars: int = 1500,
         chunk_overlap: int = 150,
@@ -35,55 +120,42 @@ class MobileZvecDistributor:
         self.device = device
         self.max_chunk_chars = max_chunk_chars
         self.chunk_overlap = chunk_overlap
-        self._tokenizer = None
         self._model = None
 
     def _ensure_embedding_model(self):
         if self._model is not None:
             return
-        import torch
-        from transformers import AutoModel, AutoTokenizer
+        try:
+            import torch
+            from sentence_transformers import SentenceTransformer
+        except ImportError as exc:
+            raise RuntimeError(
+                "EmbeddingGemma 2 mobile export requires PyTorch 2.4+, Transformers 5.19+, "
+                "and Sentence Transformers 6.1+; macOS Intel must use a supported build host."
+            ) from exc
 
         if not self.device:
             self.device = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
 
         logger.info("Loading embedding model %s on %s...", self.model_name, self.device)
-        self._tokenizer = AutoTokenizer.from_pretrained(self.model_name)
-        self._model = AutoModel.from_pretrained(self.model_name).to(self.device)
-        self._model.eval()
+        self._model = SentenceTransformer(
+            self.model_name,
+            device=self.device,
+            config_kwargs={"vision_config": None, "audio_config": None},
+        )
+        self._model.max_seq_length = 512
 
     def embed_texts(self, texts: List[str], batch_size: int = 32) -> List[List[float]]:
-        """Generates normalized 384-dim E5 embeddings with 'passage: ' prefix."""
-        import torch
-
+        """Generates normalized EmbeddingGemma 2 document embeddings."""
         self._ensure_embedding_model()
-        all_embeddings = []
-
-        # E5 requires 'passage: ' prefix for corpus documents
-        prefixed_texts = [f"passage: {t.strip()}" for t in texts]
-
-        for i in range(0, len(prefixed_texts), batch_size):
-            batch = prefixed_texts[i : i + batch_size]
-            encoded = self._tokenizer(
-                batch,
-                padding=True,
-                truncation=True,
-                max_length=512,
-                return_tensors="pt",
-            ).to(self.device)
-
-            with torch.no_grad():
-                outputs = self._model(**encoded)
-                # Mean pooling
-                mask = encoded["attention_mask"].unsqueeze(-1).expand(outputs.last_hidden_state.size()).float()
-                sum_embeddings = torch.sum(outputs.last_hidden_state * mask, dim=1)
-                sum_mask = torch.clamp(mask.sum(dim=1), min=1e-9)
-                mean_pooled = sum_embeddings / sum_mask
-                # Normalize L2
-                normalized = torch.nn.functional.normalize(mean_pooled, p=2, dim=1)
-                all_embeddings.extend(normalized.cpu().tolist())
-
-        return all_embeddings
+        embeddings = self._model.encode(
+            texts,
+            batch_size=batch_size,
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+            show_progress_bar=False,
+        )
+        return embeddings.tolist()
 
     def chunk_document(self, doc: Document) -> List[Chunk]:
         """Heading-aware chunking preserving hierarchy and metadata."""
@@ -166,31 +238,46 @@ class MobileZvecDistributor:
         chunks: List[Chunk],
         out_collection_path: Path,
         embeddings: Optional[List[List[float]]] = None,
-        source_dir: Optional[Path] = None,
     ) -> Path:
         """Builds native Zvec collection directory with HNSW vector + BM25 FTS index."""
         try:
             import zvec
-        except ImportError:
-            logger.info("zvec python package not found in current environment; falling back to native Dart Zvec seeder.")
-            return self._build_via_dart_runner(source_dir or Path("data/curated"), out_collection_path)
+        except ImportError as exc:
+            raise RuntimeError(
+                "Building the mobile bundle requires the Python zvec package; install data-pipeline requirements."
+            ) from exc
 
         if embeddings is None:
-            texts = [f"{c.heading}\n{c.content}" for c in chunks]
+            texts = [format_embedding_document(c.title, c.heading, c.content) for c in chunks]
             embeddings = self.embed_texts(texts)
+
+        if len(embeddings) != len(chunks) or any(
+            len(embedding) != EMBEDDING_DIMS for embedding in embeddings
+        ):
+            raise ValueError(f"Expected {len(chunks)} embeddings with {EMBEDDING_DIMS} dimensions")
 
         out_collection_path.parent.mkdir(parents=True, exist_ok=True)
 
         # Define Schema matching Flutter ZvecRagKnowledgeService expectations:
-        # - VectorSchema('embedding', 384, indexParams: HnswIndexParams())
-        # - FieldSchema('content', DataType.string, indexParams: FtsIndexParams())
+        # - A 768-dimensional FP32 embedding with an HNSW index
+        # - Full-text indexing on content
         # - Scalar fields: title, source, heading, category, doc_id
         schema = zvec.CollectionSchema(
+            name="knowledge_corpus",
             vectors=[
-                zvec.VectorSchema("embedding", 384, index_params=zvec.HnswIndexParams())
+                zvec.VectorSchema(
+                    "embedding",
+                    data_type=zvec.DataType.VECTOR_FP32,
+                    dimension=EMBEDDING_DIMS,
+                    index_param=zvec.HnswIndexParam(),
+                )
             ],
             fields=[
-                zvec.FieldSchema("content", zvec.DataType.STRING, index_params=zvec.FtsIndexParams()),
+                zvec.FieldSchema(
+                    "content",
+                    zvec.DataType.STRING,
+                    index_param=zvec.FtsIndexParam(),
+                ),
                 zvec.FieldSchema("title", zvec.DataType.STRING),
                 zvec.FieldSchema("source", zvec.DataType.STRING),
                 zvec.FieldSchema("heading", zvec.DataType.STRING),
@@ -199,11 +286,11 @@ class MobileZvecDistributor:
             ],
         )
 
-        collection = zvec.Collection.create(str(out_collection_path), schema)
+        collection = zvec.create_and_open(str(out_collection_path), schema)
         try:
             for idx, (chunk, emb) in enumerate(zip(chunks, embeddings)):
                 doc = zvec.Doc(
-                    pk=str(idx + 1),
+                    id=str(idx + 1),
                     vectors={"embedding": emb},
                     fields={
                         "content": chunk.content,
@@ -221,43 +308,5 @@ class MobileZvecDistributor:
             collection.close()
 
         logger.info("Successfully built Zvec collection at %s with %d chunks", out_collection_path, len(chunks))
-        return out_collection_path
-
-    def _build_via_dart_runner(self, input_dir: Path, out_collection_path: Path) -> Path:
-        """Invokes native Dart Zvec seeder tool (flutter/tool/seed_zvec_corpus.dart)."""
-        import shutil
-        import subprocess
-
-        workspace_root = Path(__file__).resolve().parents[3]
-        dart_tool = workspace_root / "flutter" / "tool" / "seed_zvec_corpus.dart"
-        if not dart_tool.exists():
-            raise FileNotFoundError(f"Dart seed tool not found at {dart_tool}")
-
-        dart_bin = shutil.which("dart") or "/Users/leo/flutter/bin/dart"
-        env = dict(os.environ)
-
-        if "ZVEC_LIBRARY_PATH" not in env:
-            home = Path.home()
-            pub_cache_candidates = (
-                list(home.glob(".pub-cache/hosted/pub.dev/zvec-*/build/zvec-sdk/osx-amd64/lib/libzvec_c_api.dylib"))
-                + list(home.glob(".pub-cache/hosted/pub.dev/zvec-*/build/zvec-sdk/osx-arm64/lib/libzvec_c_api.dylib"))
-            )
-            if pub_cache_candidates:
-                env["ZVEC_LIBRARY_PATH"] = str(pub_cache_candidates[0])
-
-        cmd = [
-            dart_bin,
-            "run",
-            str(dart_tool),
-            "--input",
-            str(input_dir.resolve()),
-            "--out",
-            str(out_collection_path.resolve()),
-        ]
-        logger.info("Executing native Dart Zvec runner: %s", " ".join(cmd))
-        res = subprocess.run(cmd, cwd=str(workspace_root / "flutter"), env=env, capture_output=True, text=True)
-        if res.returncode != 0:
-            raise RuntimeError(f"Native Dart Zvec seeder failed with exit code {res.returncode}:\n{res.stderr}\n{res.stdout}")
-        logger.info("Native Dart Zvec seeder succeeded:\n%s", res.stdout)
         return out_collection_path
 

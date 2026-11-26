@@ -2,6 +2,7 @@ import '../models/local_llm_engine.dart';
 import 'advisor_gateway.dart';
 import 'advisor_guard.dart';
 import 'advisor_redactor.dart';
+import 'llm_trace.dart';
 import 'rag_knowledge_service.dart';
 
 /// On-device implementation of [StagedAdvisorGateway].
@@ -19,6 +20,7 @@ class EdgeAdvisorGateway implements StagedAdvisorGateway {
     this.rag,
     this.redactor = const AdvisorRedactor(),
     this.guard = const AdvisorGuard(),
+    this.trace = const LlmTrace(),
     this.minClinicalRelevanceScore = 0.70,
   });
 
@@ -26,6 +28,7 @@ class EdgeAdvisorGateway implements StagedAdvisorGateway {
   final RagKnowledgeService? rag;
   final AdvisorRedactor redactor;
   final AdvisorGuard guard;
+  final LlmTrace trace;
   final double minClinicalRelevanceScore;
 
   static String clinicalDeferralMessage(String? lang) {
@@ -53,8 +56,7 @@ class EdgeAdvisorGateway implements StagedAdvisorGateway {
   Future<AdvisorReply> ask({
     required String question,
     required Map<String, Object?> summary,
-  }) =>
-      askStaged(question: question, summary: summary);
+  }) => askStaged(question: question, summary: summary);
 
   @override
   Future<AdvisorReply> askStaged({
@@ -62,30 +64,49 @@ class EdgeAdvisorGateway implements StagedAdvisorGateway {
     required Map<String, Object?> summary,
     void Function(String stage)? onStage,
   }) async {
+    final traceId = trace.start(backend: llm.backendType.name, mode: 'pending');
     if (!llm.isLoaded) {
+      trace.event(traceId, 'request.unavailable', {
+        'reason': 'model_not_loaded',
+      });
       throw const AdvisorUnavailable('offline');
+    }
+
+    void reportStage(String stage) {
+      trace.event(traceId, 'stage', {'name': stage});
+      onStage?.call(stage);
     }
 
     final lang = summary['language'] as String?;
 
     // Stage 1: Understanding & Redaction
-    onStage?.call('understanding');
+    reportStage('understanding');
     final redacted = redactor.redact(question).text;
     final isClinical = RagKnowledgeService.isClinicalQuery(redacted);
+    trace.event(traceId, 'request.classified', {
+      'mode': isClinical ? 'clinical' : 'companion',
+      'inputChars': redacted.length,
+    });
 
     if (isClinical) {
       // Stage 2: Searching & Ranking
-      onStage?.call('searching');
+      reportStage('searching');
       final ragService = rag;
       final chunks = ragService != null
           ? await ragService.search(query: redacted, topK: 3)
           : const <RagChunk>[];
 
-      onStage?.call('ranking');
+      reportStage('ranking');
 
       // Zero-hallucination Clinical Deferral policy:
       // If evidence is missing or confidence is below threshold, defer immediately.
       if (chunks.isEmpty || chunks.first.score < minClinicalRelevanceScore) {
+        trace.event(traceId, 'request.deferred', {
+          'reason': 'insufficient_evidence',
+          'matchCount': chunks.length,
+          'topScore': chunks.isEmpty ? null : chunks.first.score,
+        });
+        trace.event(traceId, 'request.complete', {'result': 'deferred'});
         return AdvisorReply(
           clinicalDeferralMessage(lang),
           clinicalDeferralCitation(lang),
@@ -93,7 +114,7 @@ class EdgeAdvisorGateway implements StagedAdvisorGateway {
       }
 
       // Stage 3: Grounded Clinical Writing
-      onStage?.call('writing');
+      reportStage('writing');
       final contextText = RagKnowledgeService.formatContext(chunks);
       final systemPrompt = '''
 You are Gaâmtachi, a caring, respectful on-device health companion for PrEP/PEP adherence.
@@ -102,7 +123,8 @@ If the excerpts do not contain the answer, say you do not know and advise visiti
 Never guess, invent medical dosages, or include URLs, external links, or phone numbers.
 ''';
 
-      final userPrompt = '''
+      final userPrompt =
+          '''
 $contextText
 
 User Question: $redacted
@@ -114,31 +136,30 @@ Regimen: ${summary['regimen'] ?? 'PrEP'}
         LlmChatMessage.user(userPrompt),
       ];
 
-      final rawOutput = await llm.complete(
+      final rawOutput = await _completeWithTrace(
+        traceId,
         messages,
-        params: const LlmGenerationParams(
-          maxTokens: 512,
-          temperature: 0.2,
-        ),
+        const LlmGenerationParams(maxTokens: 512, temperature: 0.2),
       );
 
       // Stage 4: Output Safety Checking
-      onStage?.call('checking');
-      final citations = chunks
-          .map((c) {
-            final h = c.heading.trim();
-            final version = h.length > 60 ? '${h.substring(0, 57)}…' : h;
-            final t = c.title.trim();
-            final title = t.length > 120 ? '${t.substring(0, 117)}…' : t;
-            return AdvisorCitation(title, version);
-          })
-          .toList();
+      reportStage('checking');
+      final citations = chunks.map((c) {
+        final h = c.heading.trim();
+        final version = h.length > 60 ? '${h.substring(0, 57)}…' : h;
+        final t = c.title.trim();
+        final title = t.length > 120 ? '${t.substring(0, 117)}…' : t;
+        return AdvisorCitation(title, version);
+      }).toList();
 
       final problem = guard.problem(rawOutput, citations);
       if (problem != null) {
+        trace.event(traceId, 'output.rejected', {'reason': problem});
         if (problem == 'profanity') {
+          trace.event(traceId, 'request.complete', {'result': 'rejected'});
           throw const AdvisorUnavailable('badAnswer');
         }
+        trace.event(traceId, 'request.complete', {'result': 'deferred'});
         return AdvisorReply(
           clinicalDeferralMessage(lang),
           clinicalDeferralCitation(lang),
@@ -151,13 +172,18 @@ Regimen: ${summary['regimen'] ?? 'PrEP'}
           .where((s) => s.isNotEmpty)
           .join(' · ');
 
+      trace.event(traceId, 'output.accepted', {
+        'outputChars': rawOutput.trim().length,
+        'citationCount': citations.length,
+      });
+      trace.event(traceId, 'request.complete', {'result': 'answered'});
       return AdvisorReply(
         rawOutput.trim(),
         citationStr.isNotEmpty ? citationStr : clinicalDeferralCitation(lang),
       );
     } else {
       // Conversational / Companion Mode
-      onStage?.call('writing');
+      reportStage('writing');
       final systemPrompt = '''
 You are Gaâmtachi, a friendly, encouraging companion pet.
 Chat warmly, give encouragement, or answer general non-medical questions.
@@ -165,7 +191,8 @@ Do not give clinical prescriptions or medical diagnoses.
 Keep your answers concise, kind, and supportive.
 ''';
 
-      final userPrompt = '''
+      final userPrompt =
+          '''
 User message: $redacted
 Companion streak: ${summary['streak'] ?? 0} days
 ''';
@@ -175,22 +202,23 @@ Companion streak: ${summary['streak'] ?? 0} days
         LlmChatMessage.user(userPrompt),
       ];
 
-      final rawOutput = await llm.complete(
+      final rawOutput = await _completeWithTrace(
+        traceId,
         messages,
-        params: const LlmGenerationParams(
-          maxTokens: 256,
-          temperature: 0.7,
-        ),
+        const LlmGenerationParams(maxTokens: 256, temperature: 0.7),
       );
 
       // Output Safety Checking for non-clinical mode (citations not required)
-      onStage?.call('checking');
+      reportStage('checking');
       const nonClinicalGuard = AdvisorGuard(requireCitations: false);
       final problem = nonClinicalGuard.problem(rawOutput, const []);
       if (problem != null) {
+        trace.event(traceId, 'output.rejected', {'reason': problem});
         if (problem == 'profanity') {
+          trace.event(traceId, 'request.complete', {'result': 'rejected'});
           throw const AdvisorUnavailable('badAnswer');
         }
+        trace.event(traceId, 'request.complete', {'result': 'fallback'});
         return AdvisorReply(
           lang == 'en'
               ? 'I am always here to support your health journey! Reach out whenever you need.'
@@ -199,7 +227,32 @@ Companion streak: ${summary['streak'] ?? 0} days
         );
       }
 
+      trace.event(traceId, 'output.accepted', {
+        'outputChars': rawOutput.trim().length,
+        'citationCount': 0,
+      });
+      trace.event(traceId, 'request.complete', {'result': 'answered'});
       return AdvisorReply(rawOutput.trim(), companionCitation(lang));
+    }
+  }
+
+  Future<String> _completeWithTrace(
+    String traceId,
+    List<LlmChatMessage> messages,
+    LlmGenerationParams params,
+  ) async {
+    trace.prompt(traceId, messages, params);
+    trace.event(traceId, 'generation.start');
+    final stopwatch = Stopwatch()..start();
+    try {
+      final output = await llm.complete(messages, params: params);
+      stopwatch.stop();
+      trace.output(traceId, output, durationMs: stopwatch.elapsedMilliseconds);
+      return output;
+    } catch (error) {
+      stopwatch.stop();
+      trace.failure(traceId, 'generation', error);
+      rethrow;
     }
   }
 }

@@ -10,8 +10,8 @@ import 'backup_provider.dart';
 /// to the same name gets `serverRecordChanged`, which the Swift side reports as `name_taken`.
 ///
 /// Methods and replies:
-///   list()                      -> List<String>
-///   read(name)                  -> Uint8List or null
+///   `list()`                      -> `List<String>`
+///   `read(name)`                  -> `Uint8List` or null
 ///   write(name, bytes, overwrite) -> null, or PlatformException code `name_taken`
 ///   delete(name)                -> null
 /// Error codes: `no_account` (not signed in to iCloud), `quota` (iCloud full), `network`.
