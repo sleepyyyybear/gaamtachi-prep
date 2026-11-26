@@ -2,11 +2,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:gaamtachi/content/faq_data.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
+import 'package:gaamtachi/ui/kit.dart';
 import 'package:gaamtachi/ui/screens/faq.dart';
 
 Widget faqHost(AppLang language) => LangScope(
   lang: language,
-  child: MaterialApp(home: FaqScreen()),
+  child: MaterialApp(
+    home: WScaffold(
+      title: 'Frequently asked questions',
+      children: const [FaqContent()],
+    ),
+  ),
 );
 
 Finder faqQuestion(String question) => find.descendant(

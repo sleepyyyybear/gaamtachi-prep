@@ -442,10 +442,37 @@ class WChips extends StatelessWidget {
 }
 
 class WTabs extends StatelessWidget {
-  const WTabs(this.labels, {super.key, this.index = 0, this.routes = const <String?>[]});
+  const WTabs(this.labels,
+      {super.key,
+      this.index = 0,
+      this.routes = const <String?>[],
+      this.icons = const <IconData>[]});
   final List<String> labels;
   final int index;
   final List<String?> routes;
+  final List<IconData> icons;
+
+  Widget _label(BuildContext context, int i) {
+    final hasIcon = i < icons.length;
+    final label = Text(
+      context.tr(labels[i]),
+      maxLines: 1,
+      softWrap: false,
+      style: hasIcon ? const TextStyle(fontSize: 13) : null,
+    );
+    if (!hasIcon) {
+      return FittedBox(fit: BoxFit.scaleDown, child: label);
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icons[i], size: 18),
+        const SizedBox(height: 2),
+        label,
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Row(
         children: [
@@ -455,15 +482,21 @@ class WTabs extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 3),
                 child: i == index
                     ? FilledButton(
-                        style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+                        style: FilledButton.styleFrom(
+                          minimumSize: Size(0, icons.isEmpty ? 44 : 52),
+                          padding: icons.isEmpty ? null : EdgeInsets.zero,
+                        ),
                         onPressed: () {},
-                        child: Text(context.tr(labels[i])))
+                        child: _label(context, i))
                     : OutlinedButton(
-                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: Size(0, icons.isEmpty ? 44 : 52),
+                          padding: icons.isEmpty ? null : EdgeInsets.zero,
+                        ),
                         onPressed: i < routes.length && routes[i] != null
                             ? () => Navigator.of(context).pushNamed(routes[i]!)
                             : null,
-                        child: Text(context.tr(labels[i])),
+                        child: _label(context, i),
                       ),
               ),
             ),

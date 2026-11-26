@@ -46,6 +46,10 @@ internal/pubmed        PubMed (NCBI E-utilities) search + fetch → review files
 
 ## Run
 
+After approving documents in `data-pipeline/data/curated`, run `gamatachi-pipeline seed-all` from
+`data-pipeline/` to export them to `backend-go/corpus-markdown/`. The `make ingest` target loads that
+generated corpus; it does not ingest review-draft data.
+
 ```
 cp .env.example .env     # fill keys; IDENTITY_HMAC_KEY = openssl rand -base64 32
 go mod tidy              # first time: resolves dependencies, writes go.sum
@@ -64,8 +68,6 @@ make up initdb migrate ingest run
 It is safe to run again. Names are validated before they go into a statement (MySQL takes no placeholders for identifiers) and the password is sent as an argument, never inside the SQL text or the logs. After that, `advisor migrate` (each deploy) applies new migrations and creates the Qdrant collection. Keep `DATABASE_ADMIN_URL` out of the running service's environment.
 
 MySQL notes: all times are UTC (`time_zone` is set to `+00:00` on every connection); the monthly cap is one `INSERT ... ON DUPLICATE KEY UPDATE` whose `IF()` stops at the cap, and `RowsAffected` = 0 means the cap was reached (the DSN must keep `clientFoundRows` off, which `store.ParseDSN` forces); document titles compare exactly (`utf8mb4_bin`) so Vietnamese titles that differ only by a mark stay separate. `VALUES()` in the upserts also works on MariaDB 10.5+.
-
-`corpus-sample/` is a placeholder, not clinical content. Real guideline files need clinical review (OPEN-6).
 
 ## PubMed integration (research abstracts for the Advisor)
 

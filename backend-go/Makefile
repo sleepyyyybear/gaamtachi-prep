@@ -7,7 +7,7 @@ build:   ; docker compose -f deploy/docker-compose.yml build
 logs:    ; docker compose -f deploy/docker-compose.yml logs -f app
 initdb:  ; go run ./cmd/advisor initdb
 migrate: ; go run ./cmd/advisor migrate
-ingest:  ; go run ./cmd/advisor ingest ./corpus-sample
+ingest:  ; go run ./cmd/advisor ingest ./corpus-markdown
 seed-check: ; go run ./cmd/seedcheck   # dry run in memory: no database or keys needed
 seed:    ; go run ./cmd/advisor seed   # built-in starter knowledge (internal/seed/content)
 run:     ; go run ./cmd/advisor serve

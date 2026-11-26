@@ -2,9 +2,18 @@
 import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
+import '../../models/device_profile.dart';
 import '../../store/app_store.dart';
 import '../kit.dart';
+import 'faq.dart';
 import 'model_setup.dart';
+
+const _featureTabIcons = <IconData>[
+  Icons.home_outlined,
+  Icons.chat_bubble_outline,
+  Icons.storefront_outlined,
+  Icons.card_giftcard,
+];
 
 /// Chat: Gaâmtachi
 class AskScreen extends StatefulWidget {
@@ -45,8 +54,10 @@ class _AskScreenState extends State<AskScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final faqOnly = store.inferenceBackend == LlmBackendType.disabled;
     return WScaffold(
-      title: 'Chat: Gaâmtachi',
+      title: faqOnly ? 'Frequently asked questions' : 'Chat: Gaâmtachi',
       nav: 1,
       help: true,
       bottom: _ready ? [WInputBar('Ask Gaâmtachi…', channel: 'pet')] : const [],
@@ -55,13 +66,16 @@ class _AskScreenState extends State<AskScreen> {
           ['Room', 'Chat', 'Shop', 'Rewards'],
           index: 1,
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
+          icons: _featureTabIcons,
         ),
         WTabs(
-          ['Gaâmtachi', 'AI Advisor'],
+          [faqOnly ? 'FAQs' : 'Gaâmtachi', 'AI Advisor'],
           index: 0,
           routes: [R.ask, R.advisorChat],
         ),
-        if (_ready)
+        if (faqOnly)
+          const FaqContent()
+        else if (_ready)
           WChatLive('pet')
         else
           ModelSetupPanel(
@@ -114,6 +128,7 @@ class AskListeningScreen extends StatelessWidget {
           ['Room', 'Chat', 'Shop', 'Rewards'],
           index: 1,
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
+          icons: _featureTabIcons,
         ),
         WTabs(
           ['Gaâmtachi', 'AI Advisor'],
@@ -162,6 +177,7 @@ class AskOfflineScreen extends StatelessWidget {
           ['Room', 'Chat', 'Shop', 'Rewards'],
           index: 1,
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
+          icons: _featureTabIcons,
         ),
         WTabs(
           ['Gaâmtachi', 'AI Advisor'],
@@ -253,6 +269,7 @@ class AdvisorChatScreen extends StatelessWidget {
           ['Room', 'Chat', 'Shop', 'Rewards'],
           index: 1,
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
+          icons: _featureTabIcons,
         ),
         WTabs(
           ['Gaâmtachi', 'AI Advisor'],
@@ -306,6 +323,7 @@ class AdvisorOfflineScreen extends StatelessWidget {
           ['Room', 'Chat', 'Shop', 'Rewards'],
           index: 1,
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
+          icons: _featureTabIcons,
         ),
         WTabs(
           ['Gaâmtachi', 'AI Advisor'],

@@ -12,6 +12,7 @@ import 'package:gaamtachi/domain/projection.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/models/device_profile.dart';
 import 'package:gaamtachi/store/app_store.dart';
+import 'package:gaamtachi/ui/kit.dart';
 
 final _testNow = DateTime(2026, 10, 23, 20, 5);
 
@@ -193,6 +194,54 @@ Finder _petChatInput() => find.byWidgetPredicate(
       widget.decoration?.hintText == tr('Ask Gaâmtachi…'),
 );
 
+void _expectFeatureTabs(WidgetTester tester) {
+  final tabs = find.ancestor(
+    of: find.text('Room'),
+    matching: find.byType(WTabs),
+  );
+  expect(tabs, findsOneWidget);
+
+  const expected = <(String, IconData)>[
+    ('Room', Icons.home_outlined),
+    ('Chat', Icons.chat_bubble_outline),
+    ('Shop', Icons.storefront_outlined),
+    ('Rewards', Icons.card_giftcard),
+  ];
+  for (final (label, icon) in expected) {
+    final labelFinder = find.descendant(of: tabs, matching: find.text(label));
+    expect(labelFinder, findsOneWidget);
+    expect(
+      tester.widget<Text>(labelFinder).maxLines,
+      1,
+      reason: '$label tab label should remain on one line',
+    );
+    expect(
+      tester.widget<Text>(labelFinder).softWrap,
+      isFalse,
+      reason: '$label tab label should not wrap',
+    );
+    expect(
+      find.descendant(of: tabs, matching: find.byIcon(icon)),
+      findsOneWidget,
+      reason: '$label tab should show its icon',
+    );
+  }
+
+  final buttons = find.descendant(
+    of: tabs,
+    matching: find.byWidgetPredicate(
+      (widget) => widget is FilledButton || widget is OutlinedButton,
+    ),
+  );
+  expect(buttons, findsNWidgets(4));
+  final sizes = List.generate(4, (i) => tester.getSize(buttons.at(i)));
+  expect(
+    sizes.every((size) => size == sizes.first),
+    isTrue,
+    reason: 'Feature tab buttons should have equal dimensions',
+  );
+}
+
 Future<void> _waitForPetChatReady(WidgetTester tester, AppStore store) async {
   if (!store.supportsDeviceModelSetup) {
     fail(
@@ -300,8 +349,16 @@ void main() {
         await _tapText(tester, 'I took it');
         expect(find.text('Dose logged'), findsOneWidget);
 
-        // AND a mood check-in is submitted
+        // AND a mood check-in is submitted with a selected face emoji emotion
         await _tapText(tester, 'Mood check-in');
+        for (final emoji in ['😣', '😔', '😐', '🙂', '😄']) {
+          expect(find.text(emoji), findsOneWidget);
+        }
+        await _tapText(tester, '😄');
+        expect(
+          find.text('Love that for you — let\'s celebrate the good energy!'),
+          findsOneWidget,
+        );
         await _tapText(tester, 'Done, +2 coins');
 
         // THEN pills decrement, streak/coins advance, and events are recorded
@@ -310,6 +367,10 @@ void main() {
         expect(store.p.together, 1);
         _assertEventLogged(store, EventType.doseTaken);
         _assertEventLogged(store, EventType.moodCheckedIn);
+        final checkinEvent = store.log.lastWhere(
+          (e) => e.type == EventType.moodCheckedIn,
+        );
+        expect(checkinEvent.payload['mood'], 'great');
 
         // AND low-supply warning can be refilled
         await _tapBottomNav(tester, 'Home');
@@ -622,10 +683,16 @@ void main() {
 
           final inferenceAvailable =
               companionStore.inferenceBackend != LlmBackendType.disabled;
-          await _tapText(tester, tr(inferenceAvailable ? 'Chat' : 'FAQs'));
+          await _tapText(tester, tr('Chat'));
+          _expectFeatureTabs(tester);
 
           if (!inferenceAvailable) {
-            expect(find.text(tr('Frequently asked questions')), findsOneWidget);
+            final faqTitle = find.descendant(
+              of: find.byType(AppBar),
+              matching: find.text(tr('Frequently asked questions')),
+            );
+            expect(faqTitle, findsOneWidget);
+            expect(find.text(tr('AI Advisor')), findsOneWidget);
             final query = find.byKey(const ValueKey('faq-search-field'));
             expect(query, findsOneWidget);
 
@@ -653,6 +720,12 @@ void main() {
               findsOneWidget,
             );
 
+            await _tapText(tester, tr('AI Advisor'));
+            expect(find.text(tr('Chat: AI Advisor')), findsOneWidget);
+            await tester.tap(find.byType(BackButton));
+            await tester.pumpAndSettle(const Duration(milliseconds: 100));
+            expect(faqTitle, findsOneWidget);
+
             expect(companionStore.llm, isNull);
             expect(companionStore.rag, isNull);
             expect(companionStore.modelDownloadStatus, isNull);
@@ -660,6 +733,11 @@ void main() {
             expect(companionStore.isDownloadingModel, isFalse);
           } else {
             expect(find.text(tr('Chat: Gaâmtachi')), findsOneWidget);
+            expect(find.text(tr('AI Advisor')), findsOneWidget);
+            await _tapText(tester, tr('AI Advisor'));
+            expect(find.text(tr('Chat: AI Advisor')), findsOneWidget);
+            await tester.tap(find.byType(BackButton));
+            await tester.pumpAndSettle(const Duration(milliseconds: 100));
             await _waitForPetChatReady(tester, companionStore);
 
             final previousMessageCount = companionStore.petChat.length;
@@ -696,6 +774,50 @@ void main() {
           find.text('Sensitive things are never brought up unless you do.'),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'Feature 7 (Mood Check-In): Face emojis represent each emotion and all emotions are selectable',
+      (tester) async {
+        await _launch(tester, store, route: R.checkin);
+
+        const expected = <(String, String, String)>[
+          (
+            '😣',
+            'Rough',
+            'Rough days are a lot to carry. I\'m right here with you.',
+          ),
+          (
+            '😔',
+            'Low',
+            'That sounds like a heavy day, and I\'m glad you stopped by.',
+          ),
+          ('😐', 'Okay', 'Steady is good. Thanks for checking in with me.'),
+          ('🙂', 'Good', 'Glad to hear today is feeling good!'),
+          (
+            '😄',
+            'Great',
+            'Love that for you — let\'s celebrate the good energy!',
+          ),
+        ];
+
+        for (final (emoji, label, _) in expected) {
+          expect(find.text(emoji), findsOneWidget);
+          expect(find.text(label), findsOneWidget);
+        }
+
+        for (final (emoji, _, reply) in expected.reversed) {
+          await _tapText(tester, emoji);
+          expect(find.text(reply), findsOneWidget);
+        }
+
+        await _tapText(tester, 'Done, +2 coins');
+        _assertEventLogged(store, EventType.moodCheckedIn);
+        final event = store.log.lastWhere(
+          (e) => e.type == EventType.moodCheckedIn,
+        );
+        expect(event.payload['mood'], 'rough');
       },
     );
 
@@ -810,6 +932,11 @@ void main() {
 
         // WHEN visiting Pet Room
         await _tapBottomNav(tester, 'Gaâmtachi');
+        expect(find.text('Gaâmtachi\'s room'), findsOneWidget);
+        _expectFeatureTabs(tester);
+        await _tapText(tester, 'Chat');
+        _expectFeatureTabs(tester);
+        await _tapText(tester, 'Room');
         expect(find.text('Gaâmtachi\'s room'), findsOneWidget);
 
         // THEN care actions (Feed, Play, Cuddle) are unmetered and free

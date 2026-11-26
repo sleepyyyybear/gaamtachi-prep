@@ -2,7 +2,8 @@
 **Behavior-Driven Verification Suite for Clinical Integrity, Discretion & Adherence**
 
 *November 2026 · QA, Clinical Verification & System Architecture*  
-*Target: Flutter Integration Test Suite (`/flutter/integration_test/journeys/`)*  
+*Target: Flutter Integration Test Suite (`/flutter/integration_test/app_e2e_test.dart`)*
+
 *References:*
 - `Gaâmtachi — Revised Architecture & Product Specification.md` (Oct 16, 2026)
 - `Gaâmtachi — Product Overview for Investors.md` (Oct 18, 2026)
@@ -510,14 +511,37 @@ Feature: Emotional Check-In & Reflective Memory
 
   Scenario: Daily check-in extracts structured labels and discards raw text
     Given Duc opens the mood check-in flow
-    When Duc selects the "Anxious" face (score 2/5)
+    Then all five mood options are displayed with their corresponding face emojis:
+      | Emoji | Label | Mood Key |
+      | 😣    | Rough | rough    |
+      | 😔    | Low   | low      |
+      | 😐    | Okay  | okay     |
+      | 🙂    | Good  | good     |
+      | 😄    | Great | great    |
+    When Duc selects the "Low" face "😔" (or any other emotion face)
     And Duc types: "Bụng hơi cồn cào sau khi uống thuốc và sợ người nhà thấy lọ thuốc"
-    Then the local parser extracts mood label "anxious"
+    Then the local parser extracts mood label "low"
     And the local parser extracts theme labels "side_effects" and "disclosure_fear"
     And the raw entered text string is permanently discarded from memory
     And the pet replies with sympathetic comfort from the vetted phrase library
     And a memory record is saved containing tags ["side_effects", "disclosure_fear"]
-    And the event log records a "moodCheckin" event
+    And the event log records a "moodCheckedIn" event with the selected mood
+
+  Scenario Outline: Every mood emotion is selectable and updates the pet response
+    Given Duc opens the mood check-in flow
+    When Duc taps the <emoji> (<label>) mood option
+    Then the <label> option becomes selected
+    And the pet displays a matching mood and reply <reply>
+    When Duc taps "Done, +2 coins"
+    Then the event log records a "moodCheckedIn" event with mood <mood_key>
+
+    Examples:
+      | emoji | label   | mood_key | reply                                                            |
+      | "😣"  | "Rough" | "rough"  | "Rough days are a lot to carry. I'm right here with you."        |
+      | "😔"  | "Low"   | "low"    | "That sounds like a heavy day, and I'm glad you stopped by."     |
+      | "😐"  | "Okay"  | "okay"   | "Steady is good. Thanks for checking in with me."                |
+      | "🙂"  | "Good"  | "good"   | "Glad to hear today is feeling good!"                            |
+      | "😄"  | "Great" | "great"  | "Love that for you — let's celebrate the good energy!"           |
 
   Scenario: Five low-mood days out of seven triggers gentle support card
     Given Duc has logged 4 low-mood check-ins over the previous 6 days
@@ -689,6 +713,14 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     Then the pet expresses warmth with zero coin cost
     And the user's coin balance remains unchanged
 
+  Scenario: Companion feature tabs remain balanced and icon-labeled
+    Given the user opens Gaâmtachi's Room on a supported phone viewport
+    Then the feature navigation shows "Room", "Chat", "Shop", and "Rewards"
+    And each tab displays its matching icon above a readable, single-line label
+    And all four tabs have equal width and height
+    When the user selects "Chat"
+    Then the Chat screen opens without changing the feature-tab layout
+
   Scenario: Completing daily pet engagement routines awards coins once per day
     Given user has 20 coins
     When user completes the daily mood check-in
@@ -731,6 +763,10 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     When the user opens "Gaâmtachi's room"
     Then the feature tab is labeled "Chat"
     When the user opens Chat
+    Then the companion Chat screen shows the "Gaâmtachi" and "AI Advisor" tabs
+    When the user selects "AI Advisor"
+    Then the AI Advisor screen opens
+    When the user returns to Chat
     Then normal setup verifies the knowledge bundle and loads provisioned models or provisions missing models
     And Chat history and input remain gated until model and knowledge readiness checks pass
     And the pet conversation becomes available only after setup succeeds
@@ -740,18 +776,23 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     Then the pet persona humbly responds: "I don't know that one yet. Let's check with a doctor or clinic."
     And the pet provides a direct shortcut to the clinic directory
 
-  Scenario: Disabled inference opens a separate searchable FAQ screen
+  Scenario: Disabled inference replaces only the Pet Chat tab with searchable FAQs
     Given the device's resolved inference backend is disabled
     When the user opens "Gaâmtachi's room"
-    Then the feature tab is labeled "FAQs" instead of "Chat"
-    When the user opens FAQs
-    Then a separate FAQ screen lists reviewed questions and answers in the app language
+    Then the feature tab is labeled "Chat"
+    When the user opens Chat
+    Then the companion Chat screen shows the "FAQs" and "AI Advisor" tabs
+    And reviewed questions and answers appear in the app language within the companion screen
     And FAQ questions begin collapsed
     And a search textbox is available
     When the user searches for "missed days"
     Then a matching reviewed question is shown
     When the user expands that question
     Then its answer is displayed
+    When the user selects "AI Advisor"
+    Then the AI Advisor screen opens
+    When the user returns to Chat
+    Then the FAQs tab and its content are still available
     And no model verification, download, or loading is started
 ```
 

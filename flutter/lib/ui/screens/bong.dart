@@ -2,13 +2,18 @@
 import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
-import '../../models/device_profile.dart';
 import '../kit.dart';
 
-WTabs _featureTabs(bool chatEligible, int index) => WTabs(
-  ['Room', chatEligible ? 'Chat' : 'FAQs', 'Shop', 'Rewards'],
+WTabs _featureTabs(int index) => WTabs(
+  ['Room', 'Chat', 'Shop', 'Rewards'],
   index: index,
-  routes: [R.petRoom, chatEligible ? R.ask : R.faq, R.shop, R.rewards],
+  icons: const [
+    Icons.home_outlined,
+    Icons.chat_bubble_outline,
+    Icons.storefront_outlined,
+    Icons.card_giftcard,
+  ],
+  routes: [R.petRoom, R.ask, R.shop, R.rewards],
 );
 
 /// Gaâmtachi's room
@@ -18,18 +23,28 @@ class PetRoomScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    final chatEligible = s.inferenceBackend != LlmBackendType.disabled;
     return WScaffold(
       title: 'Gaâmtachi\'s room',
       nav: 1,
       children: [
-        _featureTabs(chatEligible, 0),
+        _featureTabs(0),
         WCoin(tr('{coins} coins', {'coins': s.coins}), to: R.rewards),
         WPet(label: 'Gaâmtachi in the room', size: 180, mood: WPetMood.calm),
         WRow('Feed', sub: 'Free, as much as you like'),
         WRow('Play', sub: 'Free'),
         WRow('Cuddle', sub: 'Free'),
-        WCard(children: [WH('Today with Gaâmtachi'), WRow('Mood check-in', sub: '+2 coins, once a day', to: R.checkin), WRow('Learning card', sub: '+2 coins, once a day', to: R.learnCard), WRow('Catch the stars', sub: 'Just for fun, no coins', to: R.miniGame)]),
+        WCard(
+          children: [
+            WH('Today with Gaâmtachi'),
+            WRow('Mood check-in', sub: '+2 coins, once a day', to: R.checkin),
+            WRow('Learning card', sub: '+2 coins, once a day', to: R.learnCard),
+            WRow(
+              'Catch the stars',
+              sub: 'Just for fun, no coins',
+              to: R.miniGame,
+            ),
+          ],
+        ),
         WBtn('Dress up', to: R.shop),
       ],
     );
@@ -43,15 +58,18 @@ class ShopScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    final chatEligible = s.inferenceBackend != LlmBackendType.disabled;
     return WScaffold(
       title: 'Gaâmtachi shop',
       nav: 1,
       children: [
-        _featureTabs(chatEligible, 2),
+        _featureTabs(2),
         WPet(label: 'Gaâmtachi, dressed up', size: 120, mood: WPetMood.calm),
         WCoin(tr('{coins} coins', {'coins': s.coins}), to: R.rewards),
-        WChips(['Outfits', 'Rooms', 'Toys', 'Voices'], selected: 0, draft: 'shopTab'),
+        WChips(
+          ['Outfits', 'Rooms', 'Toys', 'Voices'],
+          selected: 0,
+          draft: 'shopTab',
+        ),
         WShopGrid(),
         WShopCard(),
         WNote('Not enough coins? No rush. See how coins work.', tone: 'info'),
@@ -69,16 +87,28 @@ class RewardsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    final chatEligible = s.inferenceBackend != LlmBackendType.disabled;
     return WScaffold(
       title: 'Rewards',
       nav: 1,
       children: [
-        _featureTabs(chatEligible, 3),
-        WCard(tone: 'warn', children: [WS('Coin balance'), WH(tr('{coins} coins', {'coins': s.coins}))]),
+        _featureTabs(3),
+        WCard(
+          tone: 'warn',
+          children: [
+            WS('Coin balance'),
+            WH(tr('{coins} coins', {'coins': s.coins})),
+          ],
+        ),
         WCard(children: [WS('Recent'), WRecentCoins()]),
-        WBar('Progress to the 50-day gift', s.together / 50, trail: tr('{together} of 50', {'together': s.together})),
-        WRow('Streak freezes', sub: tr('{freezes} left this month', {'freezes': s.freezes})),
+        WBar(
+          'Progress to the 50-day gift',
+          s.together / 50,
+          trail: tr('{together} of 50', {'together': s.together}),
+        ),
+        WRow(
+          'Streak freezes',
+          sub: tr('{freezes} left this month', {'freezes': s.freezes}),
+        ),
         WRow('How coins work', to: R.earnCoins),
         WRow('Milestones', to: R.journey),
       ],
@@ -100,7 +130,10 @@ class EarnCoinsScreen extends StatelessWidget {
         WRow('Small', sub: 'Honest skip, check-in, learning card (once a day)'),
         WRow('Bonus', sub: 'Health tasks: HIV test, refill, clinic visit'),
         WRow('Capped monthly', sub: '2-1-1 missions'),
-        WNote('Coins never go down. Nothing health-related can be bought.', tone: 'good'),
+        WNote(
+          'Coins never go down. Nothing health-related can be bought.',
+          tone: 'good',
+        ),
         WS('[Amounts to be tuned]'),
       ],
     );
@@ -141,9 +174,25 @@ class MilestoneScreen extends StatelessWidget {
       children: [
         WPet(label: 'Gaâmtachi with a gift', size: 140, mood: WPetMood.happy),
         WH('A gift for you'),
-        WP(tr('We\'ve been together {giftDays} days.', {'giftDays': s.giftDays})),
-        WCard(tone: 'warn', children: [WH('Golden collar'), WP('A free cosmetic gift + 1 streak freeze')]),
-        WBtn('Open the gift', to: null, primary: true, act: (c) { StoreScope.of(c).openGift(); return kStay; }),
+        WP(
+          tr('We\'ve been together {giftDays} days.', {'giftDays': s.giftDays}),
+        ),
+        WCard(
+          tone: 'warn',
+          children: [
+            WH('Golden collar'),
+            WP('A free cosmetic gift + 1 streak freeze'),
+          ],
+        ),
+        WBtn(
+          'Open the gift',
+          to: null,
+          primary: true,
+          act: (c) {
+            StoreScope.of(c).openGift();
+            return kStay;
+          },
+        ),
         WBtn('Back to Gaâmtachi\'s room', to: R.petRoom),
       ],
     );
@@ -159,9 +208,7 @@ class LearnCardScreen extends StatelessWidget {
     return WScaffold(
       title: 'Learning card',
       nav: 1,
-      children: [
-        WLearningCard(),
-      ],
+      children: [WLearningCard()],
     );
   }
 }

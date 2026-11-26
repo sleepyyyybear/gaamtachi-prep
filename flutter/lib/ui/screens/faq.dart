@@ -5,14 +5,14 @@ import '../../content/faq_entry.dart';
 import '../../l10n/l10n.dart';
 import '../kit.dart';
 
-class FaqScreen extends StatefulWidget {
-  const FaqScreen({super.key});
+class FaqContent extends StatefulWidget {
+  const FaqContent({super.key});
 
   @override
-  State<FaqScreen> createState() => _FaqScreenState();
+  State<FaqContent> createState() => _FaqContentState();
 }
 
-class _FaqScreenState extends State<FaqScreen> {
+class _FaqContentState extends State<FaqContent> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
 
@@ -39,9 +39,8 @@ class _FaqScreenState extends State<FaqScreen> {
         .where((entry) => entry.reviewed && _matches(entry, language, _query))
         .toList();
 
-    return WScaffold(
-      title: 'Frequently asked questions',
-      nav: 1,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         TextField(
           key: const ValueKey('faq-search-field'),

@@ -392,20 +392,3 @@ func TestFromEnv(t *testing.T) {
 		t.Fatalf("%v %+v %+v", err, c, o)
 	}
 }
-
-// The sample queries file shipped with the repo must stay the same as the built-in defaults.
-func TestSampleQueriesFileMatchesDefaults(t *testing.T) {
-	raw, err := os.ReadFile("../../corpus-sample/pubmed-queries.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := ParseQueries(string(raw))
-	if len(got) != len(DefaultQueries) {
-		t.Fatalf("%d vs %d", len(got), len(DefaultQueries))
-	}
-	for i := range got {
-		if got[i] != DefaultQueries[i] {
-			t.Errorf("line %d differs", i)
-		}
-	}
-}

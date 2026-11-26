@@ -15,7 +15,6 @@ import '../ui/screens/schedule.dart';
 import '../ui/screens/mission.dart';
 import '../ui/screens/help_safety.dart';
 import '../ui/screens/chat.dart';
-import '../ui/screens/faq.dart';
 import '../ui/screens/bong.dart';
 import '../ui/screens/settings.dart';
 
@@ -176,7 +175,6 @@ class _GaamtachiAppState extends State<GaamtachiApp>
           R.clinicList: (_) => const ClinicListScreen(),
           R.pinSettings: (_) => const PinSettingsScreen(),
           R.ask: (_) => const AskScreen(),
-          R.faq: (_) => const FaqScreen(),
           R.askListening: (_) => const AskListeningScreen(),
           R.askOffline: (_) => const AskOfflineScreen(),
           R.advisorConsent: (_) => const AdvisorConsentScreen(),

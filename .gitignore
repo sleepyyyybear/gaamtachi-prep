@@ -4,7 +4,6 @@ backend-go/corpus-md/**
 backend-go/corpus-crawl.tar.gz
 backend-go/corpus-markdown.tar.gz
 backend-go/.venv/**
-backend-go/corpus-clean/**
 backend-go/corpus-books/raw/**
 backend-go/corpus-books/en/**
 backend-go/corpus-books/vi/**
