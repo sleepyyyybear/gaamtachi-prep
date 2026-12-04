@@ -90,8 +90,10 @@ Options:
   --help                        Show this help
 
 Set OPENAI_API_URL to the shared API base URI (for example, https://host/v1),
-OPENAI_CHAT_MODEL and OPENAI_EMBEDDING_MODEL to deployed model IDs, and
-OPENAI_API_KEY when the endpoint requires bearer authentication.
+and OPENAI_API_KEY when the endpoint requires bearer authentication.
+OPENAI_CHAT_MODEL defaults to the endpoint model ID Qwen3.5-0.8B-IQ4_NL
+(without the .gguf file extension), and OPENAI_EMBEDDING_MODEL defaults to
+embeddinggemma-2-UD-Q4_K_XL; set either variable when the endpoint uses another ID.
 The Zvec macOS library is located from the package SDK cache automatically;
 set ZVEC_LIBRARY_PATH to override it.
 ''';
@@ -453,9 +455,6 @@ Future<void> _runEvaluation(
         } else if (!capturingRag.searchWasCalled) {
           answerStatus = 'companion';
         }
-      } on AdvisorUnavailable catch (error) {
-        if (error.reason != 'badAnswer') rethrow;
-        answerStatus = 'rejected';
       } on TimeoutException catch (error) {
         answerStatus = 'error';
         evaluationError = error.toString();

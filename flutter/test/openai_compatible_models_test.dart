@@ -9,17 +9,37 @@ import '../tool/evaluation/openai_compatible_models.dart';
 
 void main() {
   group('OpenAiCompatibleModelConfig', () {
-    test('requires URL and separate deployment model IDs', () {
+    test('requires URL and defaults embedding model to the app model', () {
       expect(
         () => OpenAiCompatibleModelConfig.fromEnvironment(const {}),
         throwsStateError,
       );
-      expect(
-        () => OpenAiCompatibleModelConfig.fromEnvironment({
-          'OPENAI_API_URL': 'https://endpoint.test/v1',
-        }),
-        throwsStateError,
-      );
+      final config = OpenAiCompatibleModelConfig.fromEnvironment({
+        'OPENAI_API_URL': 'https://endpoint.test/v1',
+      });
+      expect(config.embeddingModelId, 'embeddinggemma-2-UD-Q4_K_XL');
+    });
+
+    test('defaults chat model to the app model and accepts overrides', () {
+      final defaults = OpenAiCompatibleModelConfig.fromEnvironment({
+        'OPENAI_API_URL': 'https://endpoint.test/v1',
+      });
+      expect(defaults.chatModelId, 'Qwen3.5-0.8B-IQ4_NL');
+      expect(defaults.embeddingModelId, 'embeddinggemma-2-UD-Q4_K_XL');
+
+      final configured = OpenAiCompatibleModelConfig.fromEnvironment({
+        'OPENAI_API_URL': 'https://endpoint.test/v1',
+        'OPENAI_CHAT_MODEL': 'qwen-router-alias',
+        'OPENAI_EMBEDDING_MODEL': 'embedding-router-alias',
+      });
+      expect(configured.chatModelId, 'qwen-router-alias');
+      expect(configured.embeddingModelId, 'embedding-router-alias');
+
+      final ggufConfigured = OpenAiCompatibleModelConfig.fromEnvironment({
+        'OPENAI_API_URL': 'https://endpoint.test/v1',
+        'OPENAI_CHAT_MODEL': 'Qwen3.5-0.8B-IQ4_NL.gguf',
+      });
+      expect(ggufConfigured.chatModelId, 'Qwen3.5-0.8B-IQ4_NL');
     });
 
     test('validates URL and accepts optional bearer credentials', () {
@@ -92,6 +112,7 @@ void main() {
         expect(payload['min_p'], 0.0);
         expect(payload['presence_penalty'], 1.5);
         expect(payload['seed'], 42);
+        expect(payload['chat_template_kwargs'], {'enable_thinking': false});
         expect(payload['stop'], ['END']);
         await _respond(request, {
           'choices': [

@@ -95,7 +95,13 @@ class LlamaCppEngine implements LocalLlmEngine {
     );
 
     // Yield completion chunk
-    final text = await engine.create(llamaMessages, params: genParams).text();
+    final text = await engine
+        .create(
+          llamaMessages,
+          params: genParams,
+          enableThinking: params.enableThinking,
+        )
+        .text();
     yield text;
   }
 
@@ -120,7 +126,13 @@ class LlamaCppEngine implements LocalLlmEngine {
       seed: params.seed,
     );
 
-    return await engine.create(llamaMessages, params: genParams).text();
+    return await engine
+        .create(
+          llamaMessages,
+          params: genParams,
+          enableThinking: params.enableThinking,
+        )
+        .text();
   }
 
   @override

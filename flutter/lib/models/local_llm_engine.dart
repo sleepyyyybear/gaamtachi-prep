@@ -37,6 +37,7 @@ class LlmGenerationParams {
     this.minP = 0.0,
     this.presencePenalty = 1.5,
     this.seed = 42,
+    this.enableThinking = false,
     this.stopSequences = const [],
   });
 
@@ -47,6 +48,7 @@ class LlmGenerationParams {
   final double minP;
   final double presencePenalty;
   final int seed;
+  final bool enableThinking;
   final List<String> stopSequences;
 
   Map<String, dynamic> toJson() => {
@@ -57,6 +59,7 @@ class LlmGenerationParams {
     'min_p': minP,
     'presence_penalty': presencePenalty,
     'seed': seed,
+    'enable_thinking': enableThinking,
     'stop_sequences': stopSequences,
   };
 }

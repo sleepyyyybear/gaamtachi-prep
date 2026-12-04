@@ -1,15 +1,15 @@
 # Local AI alpha gate
 
-The on-device Gaâmtachi chat stack is an alpha feature and is disabled by default. Public builds must not define `LOCAL_AI_ALPHA=true`.
+The on-device Gaâmtachi Chat stack is alpha-only and disabled by default. Public builds must not define `LOCAL_AI_ALPHA=true`.
 
 ## What the flag controls
 
-`LOCAL_AI_ALPHA` is a compile-time Dart flag declared in `flutter/lib/models/device_profile.dart` and defaults to `false`:
+`kLocalAiAlphaEnabled` in `flutter/lib/models/device_profile.dart` is defined by the compile-time Dart flag `LOCAL_AI_ALPHA`, using `bool.fromEnvironment('LOCAL_AI_ALPHA', defaultValue: false)`:
 
-- Default builds skip loading the local chat embedding, LLM and RAG models; the optional semantic safety-net path remains independent.
-- Local setup and provisioning are unavailable, and the Chat screen uses the reviewed FAQ fallback, even on hardware that supports local inference.
-- The hardware capability profiler is unchanged. The flag does not control FAQ content or the separate, opt-in remote AI Advisor.
-- Alpha builds that explicitly set the flag can use the existing local chat and setup flow on supported devices.
+- Default builds skip loading the local Chat embedding, LLM and RAG models. Local setup and provisioning are disabled, and `AskScreen` shows reviewed FAQs in the existing Chat slot, even on hardware that supports inference.
+- The compile-time flag is necessary but not sufficient for local Chat: `DeviceProfiler.resolveBackend` resolves device capability independently, and a disabled inference backend keeps the FAQ fallback active.
+- In an opted-in alpha build with a supported backend, opening Chat starts the existing model setup flow. `AppStore` requires the model manifest, bundle installer and installed-state check; previously provisioned models can be loaded, while missing models are provisioned and verified.
+- The optional semantic safety-net path, FAQ content and separately opted-in remote AI Advisor are independent of this flag.
 
 This is a build-time behavior gate, not code stripping or a security boundary; the local AI implementation remains in the application binary. See the [revised architecture and product specification](Gaa%CC%82mtachi%20%E2%80%94%20Revised%20Architecture%20%26%20Product%20Specification.md) and [Flutter README](../flutter/README.md#feature-36-the-models-plugged-in-qwen3-model2vec-and-gliner).
 

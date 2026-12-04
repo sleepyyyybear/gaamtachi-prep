@@ -1,6 +1,15 @@
 /// The app never calls an AI vendor directly. It talks to a thin gateway we
 /// control: checks consent, strips identifiers, retrieves cited guideline text,
 /// routes to the vendor, logs events and errors but never message text.
+class AdvisorCitation {
+  const AdvisorCitation(this.title, this.version);
+  final String title;
+  final String version;
+
+  @override
+  String toString() => version.isEmpty ? title : '$title · $version';
+}
+
 class AdvisorReply {
   const AdvisorReply(this.text, this.citation);
   final String text;

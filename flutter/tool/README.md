@@ -11,24 +11,29 @@ timings; this evaluates inference settings and does not fine-tune model weights.
 - Flutter/Dart dependencies installed with `flutter pub get`.
 - One OpenAI-compatible endpoint exposing `/chat/completions` and `/embeddings`
   under a shared API base URI.
-- Chat and embedding model IDs deployed on that endpoint. The embedding model
-  must return vectors matching the bundled index's 768-dimensional contract.
+- The app's Qwen chat model and EmbeddingGemma 2 deployed on that endpoint;
+  set `OPENAI_CHAT_MODEL` or `OPENAI_EMBEDDING_MODEL` if the server uses
+  different aliases. Embeddings must match the bundled index's 768-dimensional
+  contract.
 - On macOS, the CLI resolves the Zvec native library from its package SDK cache;
   set `ZVEC_LIBRARY_PATH` to override that lookup.
 
 Set the endpoint configuration in your shell. `OPENAI_API_URL` is the API
 version root (for example `https://host.example/v1`); trailing slashes are
 normalized. `OPENAI_API_KEY` is optional and is sent only as a bearer token; it
-is never written to the report. Model IDs are required and kept separate
-because chat and embeddings may be served by different deployments on the same
-endpoint.
+is never written to the report. `OPENAI_CHAT_MODEL` defaults to the endpoint
+model ID `Qwen3.5-0.8B-IQ4_NL` (without the `.gguf` file extension), and
+`OPENAI_EMBEDDING_MODEL` defaults to `embeddinggemma-2-UD-Q4_K_XL`. Set either
+variable if your endpoint uses a different deployment alias. Chat and
+embeddings may be served by different deployments on the same endpoint.
 
 ```sh
 flutter pub get
 export OPENAI_API_URL="https://host.example/v1"
-export OPENAI_CHAT_MODEL="your-qwen-deployment"
-export OPENAI_EMBEDDING_MODEL="your-embeddinggemma-deployment"
 export OPENAI_API_KEY="your-api-key" # omit if the endpoint does not require auth
+# Optional when the endpoint uses IDs different from the app's bundled models:
+# export OPENAI_CHAT_MODEL="your-qwen-deployment"
+# export OPENAI_EMBEDDING_MODEL="your-embeddinggemma-deployment"
 ```
 
 ### llama.cpp server compatibility
@@ -36,9 +41,11 @@ export OPENAI_API_KEY="your-api-key" # omit if the endpoint does not require aut
 `llama-server` exposes OpenAI-compatible `/v1/chat/completions` and
 `/v1/embeddings` routes. This evaluator sends `max_tokens`, `temperature`,
 `top_p`, `presence_penalty`, and the configured deterministic `seed`; it also
-sends `top_k` and `min_p`, which llama.cpp supports as sampler extensions but
-which are not portable OpenAI API fields. Other providers may reject the
-llama.cpp-specific fields.
+sends `top_k`, `min_p`, and `chat_template_kwargs: {"enable_thinking": false}`.
+The first two are llama.cpp sampler extensions; the template setting disables
+Qwen-style reasoning for the request so it does not consume the answer token
+limit. These are not portable OpenAI API fields, and other providers may reject
+them.
 
 For EmbeddingGemma, make sure its model preset enables `embedding = true` and
 uses the pooling mode required by that model (not `none`); verify that it returns
@@ -70,8 +77,10 @@ for the current routes, router mode, and model-specific options.
 
 Use the retrieval-only CLI to evaluate the existing hybrid Zvec search without
 chat inference. It needs `OPENAI_API_URL` and `OPENAI_EMBEDDING_MODEL` (plus
-`OPENAI_API_KEY` if required); `OPENAI_CHAT_MODEL` is not used. Label dataset
-queries with `relevant_ids` to calculate precision/recall and ranking metrics.
+`OPENAI_API_KEY` if required); unlike the full RAG evaluator, this command does
+not default `OPENAI_EMBEDDING_MODEL`. `OPENAI_CHAT_MODEL` is not used. Label
+dataset queries with `relevant_ids` to calculate precision/recall and ranking
+metrics.
 
 ```sh
 dart run tool/evaluation/evaluate_zvec_retrieval.dart \
@@ -145,7 +154,8 @@ The report includes the model names and settings, per-query route/status,
 retrieved passage IDs and scores, generated answer and citations, retrieval and
 end-to-end latency, and metrics for labeled queries. The answer phrase check is
 a simple case-insensitive substring heuristic, not a semantic or clinical
-quality score; review answers and citations manually. Endpoint, network, and
+quality score; review answers and citations manually because generated content
+is not screened by a client-side answer guard. Endpoint, network, and
 request-timeout errors are recorded per query, and evaluation continues so later
 cases and the report are preserved.
 

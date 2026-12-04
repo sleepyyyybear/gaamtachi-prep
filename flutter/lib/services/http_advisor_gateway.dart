@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'advisor_gateway.dart';
-import 'advisor_guard.dart';
 
 /// Talks to our own gateway (never to an AI vendor).
 ///
@@ -17,9 +16,9 @@ import 'advisor_guard.dart';
 ///
 /// The request is `{ "schema": 1, "question": "...", "summary": { ... } }`. The question is
 /// already redacted by the app. Only progress is streamed: the answer arrives once, after the
-/// server's output guard accepted it, and the app's own [AdvisorGuard] checks it again before
-/// anything is shown. Failures become [AdvisorUnavailable] so the app can say something kind and
-/// never shows a half answer.
+/// server responds. The app validates the response shape but does not screen generated answer
+/// content. Failures become [AdvisorUnavailable] so the app can say something kind and never shows
+/// a half answer.
 class HttpAdvisorGateway implements StagedAdvisorGateway {
   HttpAdvisorGateway({
     required this.baseUrl,
@@ -27,7 +26,6 @@ class HttpAdvisorGateway implements StagedAdvisorGateway {
     this.onUnauthorized,
     http.Client? client,
     this.timeout = const Duration(seconds: 25),
-    this.guard = const AdvisorGuard(),
   }) : _http = client ?? http.Client();
 
   final Uri baseUrl;
@@ -37,7 +35,6 @@ class HttpAdvisorGateway implements StagedAdvisorGateway {
   final Future<void> Function()? onUnauthorized;
   final http.Client _http;
   final Duration timeout;
-  final AdvisorGuard guard;
 
   Uri _url(String tail) =>
       baseUrl.replace(path: '${baseUrl.path.replaceAll(RegExp(r'/+$'), '')}/v1/advisor/$tail');
@@ -47,7 +44,7 @@ class HttpAdvisorGateway implements StagedAdvisorGateway {
   Future<AdvisorReply> ask({required String question, required Map<String, Object?> summary}) =>
       _run(question, summary, (body, headers) => _plain(body, headers));
 
-  /// The streaming call: progress events, then the one guarded answer.
+  /// The streaming call: progress events, then the answer.
   @override
   Future<AdvisorReply> askStaged({
     required String question,
@@ -188,7 +185,6 @@ class HttpAdvisorGateway implements StagedAdvisorGateway {
     } on FormatException {
       throw const AdvisorUnavailable('badAnswer');
     }
-    if (guard.problem(answer, citations) != null) throw const AdvisorUnavailable('badAnswer');
     return AdvisorReply(answer, citations.map((c) => c.toString()).join('; '));
   }
 }

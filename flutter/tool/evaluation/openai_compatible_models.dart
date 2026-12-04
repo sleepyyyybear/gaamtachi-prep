@@ -18,6 +18,9 @@ class OpenAiCompatibleException implements Exception {
 }
 
 class OpenAiCompatibleModelConfig {
+  static const defaultChatModelId = 'Qwen3.5-0.8B-IQ4_NL';
+  static const defaultEmbeddingModelId = 'embeddinggemma-2-UD-Q4_K_XL';
+
   const OpenAiCompatibleModelConfig({
     required this.baseUrl,
     required this.chatModelId,
@@ -43,10 +46,21 @@ class OpenAiCompatibleModelConfig {
 
     final baseUrl = requiredValue('OPENAI_API_URL');
     OpenAiCompatibleEndpoint.validateBaseUrl(baseUrl);
+    final configuredChatModel = environment['OPENAI_CHAT_MODEL']?.trim();
+    final configuredEmbeddingModel = environment['OPENAI_EMBEDDING_MODEL']
+        ?.trim();
     return OpenAiCompatibleModelConfig(
       baseUrl: baseUrl,
-      chatModelId: requiredValue('OPENAI_CHAT_MODEL'),
-      embeddingModelId: requiredValue('OPENAI_EMBEDDING_MODEL'),
+      chatModelId: configuredChatModel == null || configuredChatModel.isEmpty
+          ? defaultChatModelId
+          : configuredChatModel.replaceFirst(
+              RegExp(r'\.gguf$', caseSensitive: false),
+              '',
+            ),
+      embeddingModelId:
+          configuredEmbeddingModel == null || configuredEmbeddingModel.isEmpty
+          ? defaultEmbeddingModelId
+          : configuredEmbeddingModel,
       apiKey: environment['OPENAI_API_KEY']?.trim(),
     );
   }
@@ -201,6 +215,7 @@ class OpenAiCompatibleLlmEngine implements LocalLlmEngine {
       'top_p': params.topP,
       'presence_penalty': params.presencePenalty,
       'seed': params.seed,
+      'chat_template_kwargs': {'enable_thinking': false},
       'top_k': params.topK,
       'min_p': params.minP,
       if (params.stopSequences.isNotEmpty) 'stop': params.stopSequences,

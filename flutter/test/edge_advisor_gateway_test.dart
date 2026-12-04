@@ -144,7 +144,6 @@ void main() {
           'searching',
           'ranking',
           'writing',
-          'checking',
         ]);
         expect(rag.lastQuery, contains('PrEP'));
         expect(
@@ -157,6 +156,43 @@ void main() {
           llm.capturedMessages.first.last.text,
           contains('Hướng dẫn PrEP Quốc Gia'),
         );
+        expect(
+          llm.capturedMessages.first.first.text,
+          contains('1–3 short sentences'),
+        );
+        expect(
+          llm.capturedMessages.first.first.text,
+          contains('cute, warm, caring pet-companion voice'),
+        );
+      },
+    );
+
+    test(
+      'returns generated content without client-side content screening',
+      () async {
+        final llm = MockLocalLlmEngine(
+          completeResponse: 'Please visit https://example.com for help.',
+        );
+        final rag = MockRagKnowledgeService(
+          results: const [
+            RagChunk(
+              id: 1,
+              title: 'PrEP guidance',
+              source: 'guide.md',
+              heading: 'Overview',
+              content: 'PrEP guidance.',
+              score: 0.9,
+            ),
+          ],
+        );
+        final gateway = EdgeAdvisorGateway(llm: llm, rag: rag);
+
+        final reply = await gateway.ask(
+          question: 'What is PrEP?',
+          summary: {'language': 'en'},
+        );
+
+        expect(reply.text, 'Please visit https://example.com for help.');
       },
     );
 
@@ -243,14 +279,14 @@ void main() {
         expect(llm.capturedMessages, isEmpty);
         expect(
           reply.text,
-          contains('Mình chưa tìm thấy hướng dẫn y khoa chính xác'),
+          EdgeAdvisorGateway.clinicalDeferralMessage('vi'),
         );
         expect(reply.citation, 'Hướng dẫn y tế Gaâmtachi');
       },
     );
 
     test(
-      'conversational non-medical query skips RAG and routes to companion persona',
+      'conversational query searches RAG and defers without evidence',
       () async {
         final llm = MockLocalLlmEngine(
           completeResponse:
@@ -267,15 +303,14 @@ void main() {
           onStage: stages.add,
         );
 
-        // RAG search & ranking were skipped
-        expect(stages, ['understanding', 'writing', 'checking']);
-        expect(rag.lastQuery, isNull);
-        expect(reply.text, contains('Hôm nay trời rất đẹp'));
-        expect(reply.citation, 'Gaâmtachi Bạn Đồng Hành');
+        expect(stages, ['understanding', 'searching', 'ranking']);
+        expect(rag.lastQuery, 'Kể cho mình một câu chuyện vui được không?');
         expect(
-          llm.capturedMessages.first.first.text,
-          contains('friendly, encouraging companion pet'),
+          reply.text,
+          EdgeAdvisorGateway.clinicalDeferralMessage('vi'),
         );
+        expect(reply.citation, 'Hướng dẫn y tế Gaâmtachi');
+        expect(llm.capturedMessages, isEmpty);
       },
     );
 
@@ -285,6 +320,18 @@ void main() {
         final lines = <String>[];
         final gateway = EdgeAdvisorGateway(
           llm: MockLocalLlmEngine(completeResponse: 'private generated reply'),
+          rag: MockRagKnowledgeService(
+            results: const [
+              RagChunk(
+                id: 1,
+                title: 'PrEP guidance',
+                source: 'guide.md',
+                heading: 'Overview',
+                content: 'PrEP guidance.',
+                score: 0.9,
+              ),
+            ],
+          ),
           trace: LlmTrace(writer: lines.add, includeContent: false),
         );
 
@@ -341,7 +388,7 @@ void main() {
     );
 
     test(
-      'toxic or profane model output is intercepted and throws badAnswer',
+      'content matched by the former profanity filter is returned',
       () async {
         final llm = MockLocalLlmEngine(
           completeResponse: 'You are a bitch and a fool.',
@@ -349,19 +396,26 @@ void main() {
 
         final gateway = EdgeAdvisorGateway(
           llm: llm,
-          rag: MockRagKnowledgeService(),
-        );
-
-        expect(
-          () => gateway.ask(question: 'Kể chuyện vui đi', summary: {}),
-          throwsA(
-            isA<AdvisorUnavailable>().having(
-              (e) => e.reason,
-              'reason',
-              'badAnswer',
-            ),
+          rag: MockRagKnowledgeService(
+            results: const [
+              RagChunk(
+                id: 1,
+                title: 'PrEP guidance',
+                source: 'guide.md',
+                heading: 'Overview',
+                content: 'PrEP guidance.',
+                score: 0.9,
+              ),
+            ],
           ),
         );
+
+        final reply = await gateway.ask(
+          question: 'Kể chuyện vui đi',
+          summary: {},
+        );
+
+        expect(reply.text, 'You are a bitch and a fool.');
       },
     );
 
@@ -380,7 +434,7 @@ void main() {
 
         expect(
           reply.text,
-          contains("I couldn't find verified medical guidelines"),
+          EdgeAdvisorGateway.clinicalDeferralMessage('en'),
         );
         expect(reply.citation, 'Gaâmtachi Medical Guidelines');
       },

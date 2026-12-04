@@ -70,10 +70,11 @@ void main() {
     await expectLater(_ask(_gateway(c)), throwsA(isA<AdvisorUnavailable>().having((x) => x.reason, 'reason', 'offline')));
   });
 
-  test('an answer the app guard refuses is not shown', () async {
+  test('generated answer content is returned without client-side screening', () async {
     final c = MockClient.streaming((_, _) async => _sse(
         'event: answer\ndata: {"answer":"See https://example.com","citations":[{"title":"Guide"}]}\n\n'));
-    await expectLater(_ask(_gateway(c)), throwsA(isA<AdvisorUnavailable>().having((x) => x.reason, 'reason', 'badAnswer')));
+    final reply = await _ask(_gateway(c));
+    expect(reply.text, 'See https://example.com');
   });
 
   test('a server without the streaming route falls back to the plain call', () async {

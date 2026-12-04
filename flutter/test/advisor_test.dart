@@ -6,7 +6,6 @@ import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/services/advisor_gateway.dart';
-import 'package:gaamtachi/services/advisor_guard.dart';
 import 'package:gaamtachi/services/advisor_redactor.dart';
 import 'package:gaamtachi/services/http_advisor_gateway.dart';
 import 'package:gaamtachi/store/app_store.dart';
@@ -102,23 +101,6 @@ void main() {
     });
   });
 
-  group('guard', () {
-    const g = AdvisorGuard();
-    const src = [AdvisorCitation('WHO', '2025')];
-    test('a normal answer passes', () => expect(g.problem('Take it when you remember.', src), isNull));
-    test('refuses empty, long, unsourced, linked or numbered answers', () {
-      expect(g.problem('  ', src), isNotNull);
-      expect(g.problem('x' * 1300, src), isNotNull);
-      expect(g.problem('Fine.', const []), isNotNull);
-      expect(g.problem('See https://example.com', src), isNotNull);
-      expect(g.problem('See clinic.com for more', src), isNotNull);
-      expect(g.problem('[here](x)', src), isNotNull);
-      expect(g.problem('Call 028 1234 5678 now', src), isNotNull);
-      expect(g.problem('Fine.', const [AdvisorCitation('', '1')]), isNotNull);
-    });
-    test('small numbers are fine', () => expect(g.problem('It works best within 72 hours.', src), isNull));
-  });
-
   group('http gateway', () {
     test('sends only the question and summary, with the token, to the right place', () async {
       late http.Request seen;
@@ -199,21 +181,25 @@ void main() {
       expect(await reasonOf(gw(slow, timeout: const Duration(milliseconds: 20)).ask(question: 'q', summary: {})), 'offline');
     });
 
-    test('a bad answer is never passed on', () async {
-      final bad = <http.Response>[
+    test('malformed response bodies are rejected', () async {
+      final malformed = <http.Response>[
         http.Response('not json', 200),
         http.Response('[]', 200),
         http.Response(jsonEncode({'answer': 5, 'citations': []}), 200),
         http.Response(jsonEncode({'answer': 'x'}), 200),
-        ok(citations: <Object>[]),
-        ok(answer: 'Visit https://evil.example'),
-        ok(answer: 'Call 0912345678'),
-        ok(answer: ''),
-        ok(citations: [{'title': 5}]),
+        http.Response(jsonEncode({'answer': 'x', 'citations': 'invalid'}), 200),
       ];
-      for (final r in bad) {
+      for (final r in malformed) {
         final c = MockClient((_) async => r);
         expect(await reasonOf(gw(c).ask(question: 'q', summary: {})), 'badAnswer', reason: r.body);
+      }
+    });
+
+    test('well-formed generated content is not screened by the app', () async {
+      for (final answer in ['Visit https://example.com', 'Call 0912345678', '']) {
+        final c = MockClient((_) async => ok(answer: answer, citations: <Object>[]));
+        final reply = await gw(c).ask(question: 'q', summary: {});
+        expect(reply.text, answer);
       }
     });
   });

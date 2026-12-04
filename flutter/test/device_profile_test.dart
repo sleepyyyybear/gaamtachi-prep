@@ -275,6 +275,11 @@ void main() {
       expect(params.toJson()['top_p'], 0.8);
       expect(params.toJson()['min_p'], 0.0);
       expect(params.toJson()['presence_penalty'], 1.5);
+      expect(const LlmGenerationParams().toJson()['enable_thinking'], isFalse);
+      expect(
+        const LlmGenerationParams(enableThinking: true).toJson()['enable_thinking'],
+        isTrue,
+      );
       expect(const LlmGenerationParams().toJson()['temperature'], 0.7);
     });
 

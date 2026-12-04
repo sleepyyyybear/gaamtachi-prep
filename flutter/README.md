@@ -94,6 +94,15 @@ cd ios && pod install && cd ..
 3. If running for the first time with a free account, trust the certificate on the device:
    *Settings > General > VPN & Device Management > Developer App > Trust*.
 
+#### Build and install a release app on a connected iPhone
+Use the device ID shown by `flutter devices`. The signing team and provisioning setup from the Xcode steps above must be configured first.
+
+```bash
+flutter devices
+flutter build ios --release
+flutter install --release -d <ios-device-id>
+```
+
 #### Build release IPA for TestFlight / Distribution
 ```bash
 flutter build ipa --release
@@ -479,7 +488,7 @@ Tested here against hand-made copies of the usual generated files (Groovy and Ko
 
 ## Feature 15: the AI Advisor connection
 
-Code: `lib/services/http_advisor_gateway.dart`, `advisor_redactor.dart`, `advisor_guard.dart`, `sendAdvisor` and `advisorQuestionsLeft` in `AppStore`.
+Code: `lib/services/http_advisor_gateway.dart`, `advisor_redactor.dart`, `sendAdvisor` and `advisorQuestionsLeft` in `AppStore`.
 
 The app talks only to our own gateway, never to an AI vendor. Before this the Advisor was a stub that always returned a placeholder.
 
@@ -491,21 +500,21 @@ POST {baseUrl}/v1/advisor/ask        Authorization: Bearer <token>   (optional f
 -> 200 { "answer": "...", "citations": [ { "title": "WHO PrEP guideline", "version": "2025" } ] }
    401/403 consent or auth   429 monthly cap   400/422 question refused   5xx server
 ```
-The gateway should check consent again, add retrieved guideline text, call the model, and log events and errors without message text. The app does not trust the answer (below).
+The gateway should check consent again, add retrieved guideline text, call the model, and log events and errors without message text. The app validates the response structure but does not screen generated answer content; see [the output-guard removal note](../docs/advisor_output_guard.md).
 
 **On the phone, in order:**
 1. The safety router checks the text first. A red-flag message never leaves the phone and opens the right Help topic.
 2. Consent, internet, and questions left this month are checked (30 a month, a placeholder).
 3. The question is **redacted**: phone numbers and long digit runs, emails, links, @handles, full dates, and any name the app knows (the pill nickname, the alias, clinic names; whole words of 3+ letters only). Ordinary numbers such as "72 hours" and "2-1-1" stay. Cut to 500 characters. The person's own message stays as typed in the chat.
 4. Sent with a small summary only: streak, regimen name, language. Never the dose log, journal or events.
-5. The answer is checked by `AdvisorGuard` before it is shown: not empty, at most 1200 characters, at least one named source, no links and no phone numbers (clinic numbers come only from the signed clinic list). If it fails, the person sees "I could not give a safe answer to that. Please ask your clinic." and nothing of the answer.
+5. The app checks the response structure, then displays the generated answer and its citations without a client-side content guard. The upstream model/gateway is responsible for answer safety; this does not establish that the answer is medically correct.
 6. The reply shows as "AI: … · Source: …". While waiting there is a "Thinking…" line; a second question is ignored until the first finishes.
 
 **Failures are kind and cost nothing**: offline or slow (25 s), cap reached, refused, server trouble, bad answer, each with its own line in English and Vietnamese. Only questions that really reached the server count against the monthly limit (a rejected answer does count, as it was used). The chat event records the length, rule, and `sent: true/false`, never the text.
 
 **What changed on screen**: the consent card now says exactly what is removed ("phone numbers, emails and links") and asks people not to type their name or where they live, because the app cannot spot a name it has never seen. "Questions left this month" shows the real number.
 
-- **Checked**: `test/advisor_test.dart` (redaction, guard, every status code, timeout, bad bodies, request shape and token, store flow, quota and month rollover, busy re-entry, event contents, Vietnamese). Please run the tests; nothing is compiled. The redaction rules were also run in a Python port.
+- **Checked**: `test/advisor_test.dart` (redaction, every status code, timeout, malformed bodies, request shape and token, store flow, quota and month rollover, busy re-entry, event contents, Vietnamese). Please run the tests; nothing is compiled. The redaction rules were also run in a Python port.
 - **Not done**:
   - The gateway itself and the real URL (`lib/main.dart` has a placeholder), and the auth token (no provider yet; a per-install token from the secure store is the natural choice).
   - Streaming answers.
