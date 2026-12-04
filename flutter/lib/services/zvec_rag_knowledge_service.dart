@@ -1,9 +1,58 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:path/path.dart' as p;
 import 'package:zvec/zvec.dart';
 
 import 'embedding_model.dart';
 import 'rag_knowledge_service.dart';
+import 'zvec_index_alignment.dart';
+
+Future<String> _readNativeZvecLog(String directory) async {
+  try {
+    final entries = await Directory(
+      directory,
+    ).list(followLinks: false).toList();
+    final logFiles = entries
+        .whereType<File>()
+        .where((file) => p.basename(file.path).toLowerCase().startsWith('zvec'))
+        .toList();
+    if (logFiles.isEmpty) {
+      final names = entries.take(30).map((entry) => p.basename(entry.path));
+      return 'No Zvec-prefixed log file found. Directory entries: ${names.join(', ')}';
+    }
+
+    File? latestLog;
+    DateTime? latestModified;
+    for (final file in logFiles) {
+      final modified = await file.lastModified();
+      if (latestModified == null || modified.isAfter(latestModified)) {
+        latestLog = file;
+        latestModified = modified;
+      }
+    }
+
+    final fileSize = await latestLog!.length();
+    const maxTailBytes = 32 * 1024;
+    final tailSize = fileSize < maxTailBytes ? fileSize : maxTailBytes;
+    final handle = await latestLog.open();
+    late final String tail;
+    try {
+      await handle.setPosition(fileSize - tailSize);
+      tail = utf8.decode(await handle.read(tailSize));
+    } finally {
+      await handle.close();
+    }
+
+    final truncationNote = fileSize > tailSize
+        ? ' (last $tailSize of $fileSize bytes)'
+        : '';
+    return 'Native Zvec log ${p.basename(latestLog.path)}$truncationNote:\n$tail';
+  } catch (error) {
+    return 'Unable to read native Zvec log from $directory: $error';
+  }
+}
 
 /// High-performance on-device hybrid RAG knowledge retriever powered by Zvec.
 ///
@@ -13,7 +62,11 @@ import 'rag_knowledge_service.dart';
 /// 3. Score Fusion: Reciprocal Rank Fusion (RrfRerank) in native code.
 /// 4. Memory Safety: Explicitly disposes all native FFI allocations.
 class ZvecRagKnowledgeService implements RagKnowledgeService {
-  ZvecRagKnowledgeService._(this._collection, this._options, this._embeddingModel);
+  ZvecRagKnowledgeService._(
+    this._collection,
+    this._options,
+    this._embeddingModel,
+  );
 
   final Collection _collection;
   final CollectionOptions? _options;
@@ -27,15 +80,70 @@ class ZvecRagKnowledgeService implements RagKnowledgeService {
     required EmbeddingModel embeddingModel,
     bool enableMmap = true,
   }) async {
+    await verifyZvecIndexAlignment(Directory(collectionPath));
+    final logDirectory = p.dirname(collectionPath);
+    var fileLoggingConfigured = false;
     if (!Zvec.isInitialized) {
-      Zvec.initialize();
+      final config = ConfigData()
+        ..setLogConfig(
+          LogConfig.file(
+            level: LogLevel.debug,
+            directory: logDirectory,
+            basename: 'zvec',
+            fileSizeMb: 129,
+            overdueDays: 1,
+          ),
+        );
+      Zvec.initialize(config);
+      fileLoggingConfigured = true;
+      stderr.writeln('[zvec] native debug log directory: $logDirectory');
+    } else {
+      stderr.writeln(
+        '[zvec] initialization skipped; library was already initialized, '
+        'so file logging was not configured by this open',
+      );
     }
 
-    final options = CollectionOptions()
-      ..readOnly = true
-      ..enableMmap = enableMmap;
+    CollectionOptions buildOptions({
+      required bool readOnly,
+      required bool mmap,
+    }) => CollectionOptions()
+      ..readOnly = readOnly
+      ..enableMmap = mmap;
 
-    final collection = Collection.open(collectionPath, options);
+    var options = buildOptions(readOnly: true, mmap: enableMmap);
+    Collection collection;
+    try {
+      collection = Collection.open(collectionPath, options);
+    } on ZvecException catch (error) {
+      stderr.writeln(
+        '[zvec] open failed (readOnly=true, mmap=$enableMmap): $error',
+      );
+      options.destroy();
+      options = buildOptions(readOnly: true, mmap: false);
+      try {
+        collection = Collection.open(collectionPath, options);
+      } on ZvecException catch (error) {
+        stderr.writeln(
+          '[zvec] open failed (readOnly=true, mmap=false): $error',
+        );
+        options.destroy();
+        options = buildOptions(readOnly: false, mmap: false);
+        try {
+          collection = Collection.open(collectionPath, options);
+        } on ZvecException catch (error) {
+          stderr.writeln(
+            '[zvec] open failed (readOnly=false, mmap=false): $error',
+          );
+          options.destroy();
+          final loggingStatus = fileLoggingConfigured
+              ? 'Native Zvec log directory: $logDirectory (basename: zvec).'
+              : 'Native file logging was not configured because Zvec was already initialized.';
+          final nativeLog = await _readNativeZvecLog(logDirectory);
+          throw StateError('$error $loggingStatus\n$nativeLog');
+        }
+      }
+    }
     return ZvecRagKnowledgeService._(collection, options, embeddingModel);
   }
 
@@ -124,11 +232,58 @@ class ZvecRagKnowledgeService implements RagKnowledgeService {
   }
 
   static const _stopWords = {
-    'tôi', 'bạn', 'có', 'không', 'thể', 'nào', 'thì', 'và', 'là', 'ở', 'trong',
-    'như', 'giờ', 'này', 'nên', 'hãy', 'sau', 'khi', 'hơn', 'để', 'gì', 'được',
-    'một', 'vài', 'những', 'các', 'cho', 'với', 'về', 'ra', 'vào', 'bị', 'do',
-    'thấy', 'hơi', 'nhẹ', 'cần', 'tốt', 'hôm', 'qua', 'vừa', 'lúc', 'hay',
-    'thức', 'bụng', 'with', 'or', 'when', 'better', 'the', 'how', 'to',
+    'tôi',
+    'bạn',
+    'có',
+    'không',
+    'thể',
+    'nào',
+    'thì',
+    'và',
+    'là',
+    'ở',
+    'trong',
+    'như',
+    'giờ',
+    'này',
+    'nên',
+    'hãy',
+    'sau',
+    'khi',
+    'hơn',
+    'để',
+    'gì',
+    'được',
+    'một',
+    'vài',
+    'những',
+    'các',
+    'cho',
+    'với',
+    'về',
+    'ra',
+    'vào',
+    'bị',
+    'do',
+    'thấy',
+    'hơi',
+    'nhẹ',
+    'cần',
+    'tốt',
+    'hôm',
+    'qua',
+    'vừa',
+    'lúc',
+    'hay',
+    'thức',
+    'bụng',
+    'with',
+    'or',
+    'when',
+    'better',
+    'the',
+    'how',
+    'to',
   };
 
   static const _bilingualSynonyms = {
@@ -168,7 +323,11 @@ class ZvecRagKnowledgeService implements RagKnowledgeService {
     }
 
     final words = qLower
-        .split(RegExp(r'[^a-z0-9àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]+'))
+        .split(
+          RegExp(
+            r'[^a-z0-9àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứữựỳýỷỹỵđ]+',
+          ),
+        )
         .where((w) => w.length >= 2 && !_stopWords.contains(w))
         .toList();
 

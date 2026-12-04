@@ -126,7 +126,11 @@ class _WStarGameState extends State<WStarGame> with WidgetsBindingObserver, Sing
       children: [
         Text(context.tr('Stars caught: {n}', {'n': _field.caught}),
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: WColors.deep)),
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: WColors.selectedInkFor(context),
+            )),
         const SizedBox(height: 8),
         SizedBox(
           height: 340,
@@ -139,7 +143,8 @@ class _WStarGameState extends State<WStarGame> with WidgetsBindingObserver, Sing
               onTapDown: (d) => _field.moveBong(d.localPosition.dx / w),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                    color: WColors.mint, borderRadius: BorderRadius.circular(WRadius.row)),
+                    color: WColors.goodSurfaceFor(context),
+                    borderRadius: BorderRadius.circular(WRadius.row)),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(WRadius.row),
                   child: Stack(

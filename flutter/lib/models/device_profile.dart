@@ -1,14 +1,12 @@
 import 'dart:io' show File, Platform;
 
+const bool kLocalAiAlphaEnabled = bool.fromEnvironment(
+  'LOCAL_AI_ALPHA',
+  defaultValue: false,
+);
+
 /// High-level device platform kind.
-enum DevicePlatformKind {
-  ios,
-  android,
-  macos,
-  linux,
-  windows,
-  other,
-}
+enum DevicePlatformKind { ios, android, macos, linux, windows, other }
 
 /// On-device LLM execution backend.
 enum LlmBackendType {
@@ -93,12 +91,18 @@ class DeviceProfile {
       return false;
     }
     if (platform == DevicePlatformKind.ios && socModel != null) {
-      final aMatch = RegExp(r'\bA(\d+)\b', caseSensitive: false).firstMatch(socModel!);
+      final aMatch = RegExp(
+        r'\bA(\d+)\b',
+        caseSensitive: false,
+      ).firstMatch(socModel!);
       if (aMatch != null) {
         final gen = int.tryParse(aMatch.group(1)!);
         if (gen != null && gen < minAppleASeriesForLlm) return false;
       }
-      final iphoneMatch = RegExp(r'\biPhone(\d+),', caseSensitive: false).firstMatch(socModel!);
+      final iphoneMatch = RegExp(
+        r'\biPhone(\d+),',
+        caseSensitive: false,
+      ).firstMatch(socModel!);
       if (iphoneMatch != null) {
         final major = int.tryParse(iphoneMatch.group(1)!);
         if (major != null && major < minIphoneMajorForLlm) return false;
@@ -133,8 +137,11 @@ class DeviceProfiler {
 
     switch (profile.platform) {
       case DevicePlatformKind.ios:
-        if (profile.hasNeuralEngine && profile.totalMemoryMb >= DeviceProfile.minMemoryForNativeMb) {
-          return preferEfficiency ? LlmBackendType.coreMl : LlmBackendType.mlxSwift;
+        if (profile.hasNeuralEngine &&
+            profile.totalMemoryMb >= DeviceProfile.minMemoryForNativeMb) {
+          return preferEfficiency
+              ? LlmBackendType.coreMl
+              : LlmBackendType.mlxSwift;
         }
         return LlmBackendType.llamaCpp;
 
@@ -183,11 +190,16 @@ class DeviceProfiler {
     return DeviceProfile(
       platform: platform,
       totalMemoryMb: totalMemoryMb,
-      hasNeuralEngine: hasNeuralEngine ??
-          (platform == DevicePlatformKind.ios || platform == DevicePlatformKind.macos),
+      hasNeuralEngine:
+          hasNeuralEngine ??
+          (platform == DevicePlatformKind.ios ||
+              platform == DevicePlatformKind.macos),
       hasNpu: hasNpu ?? (platform == DevicePlatformKind.android),
-      hasArmDotProd: hasArmDotProd ??
-          (platform == DevicePlatformKind.android ? _detectAndroidDotProd() : true),
+      hasArmDotProd:
+          hasArmDotProd ??
+          (platform == DevicePlatformKind.android
+              ? _detectAndroidDotProd()
+              : true),
     );
   }
 

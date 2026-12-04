@@ -12,7 +12,7 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     PYTHONUNBUFFERED=1
 
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y libgomp1 \
+    && apt-get install --no-install-recommends -y build-essential git libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gaamtachi/models/device_profile.dart';
 import 'package:gaamtachi/models/model_loader.dart';
 import 'package:gaamtachi/models/model_runner.dart';
 import 'package:gaamtachi/services/embedding_model.dart';
+import 'package:gaamtachi/services/semantic_safety_net.dart';
 
 class FakeRunner implements ModelRunner {
   FakeRunner(this.respond);
@@ -28,10 +30,7 @@ class FakeRunner implements ModelRunner {
 }
 
 class FakeEmbeddingModel implements EmbeddingModel {
-  FakeEmbeddingModel({
-    this.id = 'google/embeddinggemma-2',
-    this.dims = 768,
-  });
+  FakeEmbeddingModel({this.id = 'google/embeddinggemma-2', this.dims = 768});
 
   @override
   final String id;
@@ -39,7 +38,8 @@ class FakeEmbeddingModel implements EmbeddingModel {
   final int dims;
 
   @override
-  Future<List<double>?> embed(String text) async => List<double>.filled(dims, 0.1);
+  Future<List<double>?> embed(String text) async =>
+      List<double>.filled(dims, 0.1);
 }
 
 void main() {
@@ -57,9 +57,9 @@ void main() {
         },
         'sha256': {'embeddinggemma.gguf': await fileSha256(modelFile)},
       };
-      await File('${dir.path}/manifest.json').writeAsString(
-        jsonEncode(manifest),
-      );
+      await File(
+        '${dir.path}/manifest.json',
+      ).writeAsString(jsonEncode(manifest));
 
       final models = await loadModels(
         dir: dir,
@@ -71,95 +71,174 @@ void main() {
       );
 
       expect(
-        models.report.notes,
-        contains(
+        models.report.notes.contains(
           'embedding (embeddinggemma2) failed to load: Bad state: GGUF backend unavailable',
         ),
+        kLocalAiAlphaEnabled,
       );
     });
 
-    test('cosine loader refuses reference vectors from another model or dimension', () async {
-      final dir = await Directory.systemTemp.createTemp('model_test_');
-      addTearDown(() => dir.delete(recursive: true));
-      final files = {
-        for (final name in ['model.gguf', 'vectors.json'])
-          name: File('${dir.path}/$name'),
-      };
-      await files['vectors.json']!.writeAsString(jsonEncode({
-        'model': 'different-model@revision',
-        'dims': 256,
-        'thresholds': {'crisis': 0.6},
-        'vectors': {
-          'crisis': [List<double>.filled(256, 0)]
-        },
-      }));
+    test(
+      'cosine loader refuses reference vectors from another model or dimension',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('model_test_');
+        addTearDown(() => dir.delete(recursive: true));
+        final files = {
+          for (final name in ['model.gguf', 'vectors.json'])
+            name: File('${dir.path}/$name'),
+        };
+        await files['vectors.json']!.writeAsString(
+          jsonEncode({
+            'model': 'different-model@revision',
+            'dims': 256,
+            'thresholds': {'crisis': 0.6},
+            'vectors': {
+              'crisis': [List<double>.filled(256, 0)],
+            },
+          }),
+        );
 
-      final spec = ModelSpec(
-        kind: 'cosine',
-        runtime: 'gguf',
-        files: const {
-          'model': 'model.gguf',
-          'vectors': 'vectors.json',
-        },
-      );
-      var runnerOpened = false;
-      final report = ModelReport();
-      final build = ModelBuild(
-        spec,
-        (role) async => files[spec.files[role]],
-        (file, spec) async {
-          runnerOpened = true;
-          return FakeRunner((_) => {});
-        },
-        report,
-      );
+        final spec = ModelSpec(
+          kind: 'cosine',
+          runtime: 'gguf',
+          files: const {'model': 'model.gguf', 'vectors': 'vectors.json'},
+        );
+        var runnerOpened = false;
+        final report = ModelReport();
+        final build = ModelBuild(
+          spec,
+          (role) async => files[spec.files[role]],
+          (file, spec) async {
+            runnerOpened = true;
+            return FakeRunner((_) => {});
+          },
+          report,
+        );
 
-      final net = await kSafetyNetBuilders['cosine']!(build);
-      expect(net, isNull);
-      expect(runnerOpened, isFalse);
-      expect(report.notes,
-          contains('reference vectors were made with a different model: off'));
-    });
+        final net = await kSafetyNetBuilders['cosine']!(build);
+        expect(net, isNull);
+        expect(runnerOpened, isFalse);
+        expect(
+          report.notes,
+          contains('reference vectors were made with a different model: off'),
+        );
+      },
+    );
 
-    test('cosine loader loads successfully when model and dims match', () async {
-      final dir = await Directory.systemTemp.createTemp('model_test_');
-      addTearDown(() => dir.delete(recursive: true));
-      final files = {
-        for (final name in ['model.gguf', 'vectors.json'])
-          name: File('${dir.path}/$name'),
-      };
-      await files['vectors.json']!.writeAsString(jsonEncode({
-        'model': 'google/embeddinggemma-2',
-        'dims': 768,
-        'thresholds': {'crisis': 0.6},
-        'vectors': {
-          'crisis': [List<double>.filled(768, 0.1)]
-        },
-      }));
-      await files['model.gguf']!.writeAsString('fake-gguf-content');
+    test(
+      'cosine loader loads successfully when model and dims match',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('model_test_');
+        addTearDown(() => dir.delete(recursive: true));
+        final files = {
+          for (final name in ['model.gguf', 'vectors.json'])
+            name: File('${dir.path}/$name'),
+        };
+        await files['vectors.json']!.writeAsString(
+          jsonEncode({
+            'model': 'google/embeddinggemma-2',
+            'dims': 768,
+            'thresholds': {'crisis': 0.6},
+            'vectors': {
+              'crisis': [List<double>.filled(768, 0.1)],
+            },
+          }),
+        );
+        await files['model.gguf']!.writeAsString('fake-gguf-content');
 
-      final spec = ModelSpec(
-        kind: 'cosine',
-        runtime: 'gguf',
-        files: const {
-          'model': 'model.gguf',
-          'vectors': 'vectors.json',
-        },
-      );
-      final report = ModelReport();
-      final build = ModelBuild(
-        spec,
-        (role) async => files[spec.files[role]],
-        (file, spec) async => FakeRunner((_) => {}),
-        report,
-        openEmbedding: (f, {required modelId, required dims}) async =>
-            FakeEmbeddingModel(id: modelId, dims: dims),
-      );
+        final spec = ModelSpec(
+          kind: 'cosine',
+          runtime: 'gguf',
+          files: const {'model': 'model.gguf', 'vectors': 'vectors.json'},
+        );
+        final report = ModelReport();
+        final build = ModelBuild(
+          spec,
+          (role) async => files[spec.files[role]],
+          (file, spec) async => FakeRunner((_) => {}),
+          report,
+          openEmbedding: (f, {required modelId, required dims}) async =>
+              FakeEmbeddingModel(id: modelId, dims: dims),
+        );
 
-      final net = await kSafetyNetBuilders['cosine']!(build);
-      expect(net, isNotNull);
-      expect(report.notes, isEmpty);
-    });
+        final net = await kSafetyNetBuilders['cosine']!(build);
+        expect(net, isNotNull);
+        expect(report.notes, isEmpty);
+      },
+    );
+
+    test(
+      'local chat models are alpha-gated while safety net remains available',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('model_test_');
+        addTearDown(() => dir.delete(recursive: true));
+        final embeddingFile = File('${dir.path}/embedding.gguf');
+        await embeddingFile.writeAsBytes([1, 2, 3]);
+        await File('${dir.path}/manifest.json').writeAsString(
+          jsonEncode({
+            'safety_net': {
+              'kind': 'test-safety',
+              'runtime': 'tflite',
+              'files': <String, String>{},
+            },
+            'embedding': {
+              'kind': 'embeddinggemma2',
+              'runtime': 'gguf',
+              'files': {'model': 'embedding.gguf'},
+            },
+            'llm': {
+              'kind': 'test-llm',
+              'runtime': 'gguf',
+              'files': {'model': 'llm.gguf'},
+            },
+            'rag': {
+              'kind': 'zvec',
+              'runtime': 'zvec',
+              'files': {'collection': 'knowledge.zvec'},
+            },
+            'sha256': {'embedding.gguf': await fileSha256(embeddingFile)},
+          }),
+        );
+
+        var safetyNetBuilt = false;
+        var embeddingOpened = false;
+        final models = await loadModels(
+          dir: dir,
+          manifestSha256: null,
+          allowUnpinnedManifest: true,
+          deviceProfile: const DeviceProfile(
+            platform: DevicePlatformKind.linux,
+            totalMemoryMb: 1024,
+          ),
+          safetyBuilders: {
+            'test-safety': (_) async {
+              safetyNetBuilt = true;
+              return const NoSemanticSafetyNet();
+            },
+          },
+          openEmbedding: (file, {required modelId, required dims}) async {
+            embeddingOpened = true;
+            return FakeEmbeddingModel(id: modelId, dims: dims);
+          },
+        );
+
+        expect(safetyNetBuilt, isTrue);
+        expect(models.report.semanticOn, isTrue);
+        expect(embeddingOpened, kLocalAiAlphaEnabled);
+        expect(
+          models.report.notes.contains('llm.gguf: missing'),
+          kLocalAiAlphaEnabled,
+        );
+        expect(
+          models.report.notes.contains(
+            'rag (zvec): collection directory missing',
+          ),
+          kLocalAiAlphaEnabled,
+        );
+        expect(models.llm, isNull);
+        expect(models.rag, isNull);
+      },
+    );
 
     test('reportJson serializes semantic and llm fields correctly', () {
       final report = ModelReport()

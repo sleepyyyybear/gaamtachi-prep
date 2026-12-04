@@ -775,16 +775,18 @@ Nothing logged on a phone is lost just because it signed out.
 - **Also fixed:** `lib/l10n/vi.dart` was stale (it was not regenerated after the Feature 32 to 34 strings). It is regenerated now. Always run `python3 tool/check_l10n.py --write` after adding strings.
 - **Tests:** `test/single_device_test.dart` ("last upload before signing out", store tests).
 
-## Feature 36: the models plugged in (Qwen3 Model2Vec and GLiNER)
+## Feature 36: the models plugged in (Qwen3 and EmbeddingGemma 2)
 
-The second safety net and the names-and-places finder now have real model code behind them. Nothing runs until the model files are provisioned and `kManifestSha256` is set; until then both stay off.
+The second safety net and the names-and-places finder now have real model code behind them. The optional safety-net loader remains independent; local on-device chat model paths (embedding, LLM and RAG) are additionally disabled by default behind `LOCAL_AI_ALPHA`. Models run only when the required files are provisioned and verified.
+
+**Local chat alpha gate:** public builds must omit `LOCAL_AI_ALPHA=true`; the default is off, so chat uses FAQs and local setup/provisioning controls are hidden. Alpha builds can explicitly opt in with `flutter run --dart-define=LOCAL_AI_ALPHA=true` or `flutter build appbundle --dart-define=LOCAL_AI_ALPHA=true`. The hardware capability profiler, optional semantic safety-net loader, FAQ content and remote AI Advisor are independent of this gate. See [`../docs/local_ai_alpha.md`](../docs/local_ai_alpha.md) for the full release and test guidance.
 
 **Code (`lib/models/`)**
 - `llama_embedding_model.dart`: provides 768-dimensional dense embeddings with `google/embeddinggemma-2` in GGUF via `llamadart`, using EmbeddingGemma's search-query prompt and native mean-pooling/L2 normalization.
 - `model_runner.dart` (`ModelRunner`, `ModelTensor`): shared tensor and model runner interfaces for on-device inference without ONNX runtime dependencies.
 - `device_profile.dart` and `llm_engine_factory.dart`: device hardware profiling (RAM, SoC, Neural Engine/NPU) and execution routing (native Core ML / MLX Swift / LiteRT-LM with automatic fallback to `llama.cpp` GGUF).
 - `llama_cpp_engine.dart`: unified `LocalLlmEngine` implementation running Qwen 3.5 GGUF via `llamadart`.
-- `model_loader.dart`: reads `<app support>/models/`, reads `manifest.json`, checks it against `kManifestSha256` and every file against the hashes in the manifest (a file not listed, or with a different hash, is NOT loaded), builds what is valid (`safety_net` and optional `llm`) and leaves the rest off. Never throws. `main.dart` calls it after the first screen and `AppStore.useModels` switches the checks on when it returns.
+- `model_loader.dart`: reads `<app support>/models/`, reads `manifest.json`, checks it against `kManifestSha256` and every file against the hashes in the manifest (a file not listed, or with a different hash, is NOT loaded), builds what is valid (`safety_net` and, in alpha builds, optional embedding, `llm` and `rag`) and leaves the rest off. Never throws. `main.dart` calls it after the first screen and `AppStore.useModels` switches the checks on when it returns.
 - `tool/export_models.py`: prepares the manifest and reference vectors with `google/embeddinggemma-2`.
 - Tests: `test/device_profile_test.dart`, `test/llama_embedding_model_test.dart`, and `test/model_integration_test.dart` cover device profiling, streaming/batch generation, embedding normalization, and manifest loading with fakes.
 
@@ -856,7 +858,13 @@ For desktop smoke runs, provide the downloaded model path directly with
 **Removed:** password, salt, Argon2id, backup login, server chain hash, server-side one-active-phone checks, change-password screen, the "signed out by another phone" dialog, `HttpBackupClient`, and their tests.
 
 **Before release**
-- Fill `kGoogleServerClientId` and `kAdvisorBaseUrl` in `app/backup_wiring.dart`; list the same Google client ids and the iOS bundle id in the backend config.
+- **Configure Google OAuth before testing Google Sign-In.** Use the IDs from the app's Google Cloud project; they are public client identifiers, not client secrets.
+  1. Create a **Web application** OAuth client. Replace `kGoogleServerClientId` in `lib/app/backup_wiring.dart` with this ID; it is passed as `serverClientId` and must be accepted by the backend in `GOOGLE_CLIENT_IDS`.
+  2. Create an **iOS** OAuth client for bundle ID `com.gaamtachi.gaamtachi`. Add its client ID as `GIDClientID` in `ios/Runner/Info.plist`, and register the reversed client ID as a URL scheme in `CFBundleURLTypes` so Google can return to the app.
+  3. Create an **Android** OAuth client for application ID `com.gaamtachi.gaamtachi` and the SHA-1 fingerprints of the signing certificates used for debug and release builds.
+  4. Configure the backend `GOOGLE_CLIENT_IDS` to accept the Google client IDs used for sign-in, and configure its Apple audience separately if Apple Sign-In is enabled. Never put an OAuth client secret in the app.
+- Current status: `kGoogleServerClientId` is still a placeholder, and the iOS Google client ID and callback URL scheme are not configured. Google Sign-In will not work until the applicable steps above are complete.
+- Fill `kAdvisorBaseUrl` in `lib/app/backup_wiring.dart`.
 - Check the calls in `google_identity.dart` (google_sign_in 7.x), `apple_identity.dart` (sign_in_with_apple), `drive_backup_provider.dart` against a real account, and the Swift and Kotlin files on real phones. In particular: silent Drive tokens in the background job, CloudKit listing (needs the `BackupFile` record type queryable by `recordName`), Block Store restore.
 - Apple review: Sign in with Apple is offered beside Google on iPhones, sign-in is optional, and data can be deleted in the app. Whether Apple treats Google as a "primary account" login is still Apple's call (backend spec OPEN-10).
 - Legal advice for Vietnam (backend spec OPEN-12): a cloud provider learns that the person uses the app, and Advisor questions go to a server and a model provider abroad.

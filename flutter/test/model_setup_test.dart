@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
+import 'package:gaamtachi/models/device_profile.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
 import 'package:gaamtachi/ui/screens/model_setup.dart';
@@ -69,7 +70,7 @@ void main() {
     expect(find.text('Your device is ready.'), findsOneWidget);
     expect(setupReady, isTrue);
     store.dispose();
-  });
+  }, skip: !kLocalAiAlphaEnabled);
 
   testWidgets('localizes the setup page in Vietnamese', (tester) async {
     final store = AppStore(
@@ -104,7 +105,55 @@ void main() {
     expect(find.text('Thiết bị của bạn đã sẵn sàng.'), findsOneWidget);
     expect(find.text('Tiếp tục'), findsNothing);
     store.dispose();
-  });
+  }, skip: !kLocalAiAlphaEnabled);
+
+  testWidgets('shows generic localized setup and download progress', (
+    tester,
+  ) async {
+    final bundleSetup = Completer<void>();
+    final modelSetup = Completer<bool>();
+    final store = AppStore(
+      seedDemo: false,
+      modelManifestJson: '{}',
+      installModelBundle: () async {},
+      isModelBundleInstalled: () async => true,
+    );
+    store.setLanguage(AppLang.vi);
+
+    await tester.pumpWidget(
+      setupHost(
+        store,
+        ModelSetupPanel(
+          installBundle: (_) => bundleSetup.future,
+          prepareModels: (_) {
+            store.isDownloadingModel = true;
+            store.modelDownloadProgress = 0.4;
+            store.modelDownloadStatus = 'Downloading language models…';
+            store.notifyListeners();
+            return modelSetup.future;
+          },
+          verifyModels: (_) async => true,
+        ),
+        lang: AppLang.vi,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Đang thiết lập gói kiến thức…'), findsOneWidget);
+
+    bundleSetup.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Đang tải các mô hình ngôn ngữ…'), findsOneWidget);
+    expect(find.textContaining('.gguf'), findsNothing);
+
+    modelSetup.complete(true);
+    await tester.pump();
+    await tester.pump();
+    store.dispose();
+  }, skip: !kLocalAiAlphaEnabled);
 
   testWidgets('shows retry and does not continue when model setup fails', (
     tester,
@@ -131,7 +180,7 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
     expect(find.text('Continue'), findsNothing);
     store.dispose();
-  });
+  }, skip: !kLocalAiAlphaEnabled);
 
   testWidgets(
     'does not download models if the bundle fails compatibility checks',
@@ -164,6 +213,7 @@ void main() {
       expect(find.text('Continue'), findsNothing);
       store.dispose();
     },
+    skip: !kLocalAiAlphaEnabled,
   );
 
   testWidgets('shows an unavailable state without setup support', (
@@ -194,6 +244,42 @@ void main() {
     expect(find.text('Try again'), findsNothing);
     store.dispose();
   });
+
+  testWidgets('default build does not start directly opened model setup', (
+    tester,
+  ) async {
+    var bundleInstalled = false;
+    var modelsPrepared = false;
+    final store = AppStore(
+      seedDemo: false,
+      modelManifestJson: '{}',
+      installModelBundle: () async {},
+      isModelBundleInstalled: () async => true,
+    );
+    await tester.pumpWidget(
+      setupHost(
+        store,
+        ModelSetupPanel(
+          installBundle: (_) async => bundleInstalled = true,
+          prepareModels: (_) async {
+            modelsPrepared = true;
+            return true;
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(bundleInstalled, isFalse);
+    expect(modelsPrepared, isFalse);
+    expect(
+      find.text('On-device Gaâmtachi chat is not available in this build.'),
+      findsOneWidget,
+    );
+    expect(find.text('Download and verify the language models'), findsNothing);
+    store.dispose();
+  }, skip: kLocalAiAlphaEnabled);
 
   testWidgets('guest sign-in continues to onboarding without model setup', (
     tester,

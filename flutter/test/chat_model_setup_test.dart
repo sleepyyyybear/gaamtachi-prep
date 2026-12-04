@@ -9,6 +9,7 @@ import 'package:gaamtachi/services/rag_knowledge_service.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
 import 'package:gaamtachi/ui/screens/chat.dart';
+import 'package:gaamtachi/ui/screens/faq.dart';
 
 Widget host(AppStore store, Widget child) => StoreScope(
   store: store,
@@ -20,6 +21,11 @@ Widget host(AppStore store, Widget child) => StoreScope(
 
 AppStore setupStore() => AppStore(
   seedDemo: false,
+  deviceProfile: const DeviceProfile(
+    platform: DevicePlatformKind.linux,
+    totalMemoryMb: 8192,
+    hasArmDotProd: true,
+  ),
   modelManifestJson: '{}',
   installModelBundle: () async {},
   isModelBundleInstalled: () async => true,
@@ -112,7 +118,7 @@ void main() {
     expect(find.byType(WInputBar), findsOneWidget);
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
     store.dispose();
-  });
+  }, skip: !kLocalAiAlphaEnabled);
 
   testWidgets('keeps chat gated after failure and reveals it after retry', (
     tester,
@@ -147,7 +153,7 @@ void main() {
     expect(find.byType(WChatLive), findsOneWidget);
     expect(find.byType(WInputBar), findsOneWidget);
     store.dispose();
-  });
+  }, skip: !kLocalAiAlphaEnabled);
 
   testWidgets('loads already provisioned models without downloading again', (
     tester,
@@ -164,7 +170,7 @@ void main() {
     expect(find.byType(WChatLive), findsOneWidget);
     expect(find.byType(WInputBar), findsOneWidget);
     store.dispose();
-  });
+  }, skip: !kLocalAiAlphaEnabled);
 
   testWidgets('unsupported builds do not attempt setup or expose chat', (
     tester,
@@ -187,15 +193,18 @@ void main() {
     await tester.pump();
 
     expect(setupAttempted, isFalse);
-    expect(
-      find.text('On-device Gaâmtachi chat is not available in this build.'),
-      findsOneWidget,
-    );
+    if (kLocalAiAlphaEnabled) {
+      expect(
+        find.text('On-device Gaâmtachi chat is not available in this build.'),
+        findsOneWidget,
+      );
+    } else {
+      expect(find.byType(FaqContent), findsOneWidget);
+    }
     expect(find.byType(WChatLive), findsNothing);
     expect(find.byType(WInputBar), findsNothing);
     store.dispose();
   });
-
 }
 
 class _ProvisionedStore extends AppStore {

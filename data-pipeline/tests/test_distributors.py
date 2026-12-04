@@ -1,12 +1,16 @@
 import hashlib
 import json
+import math
+import os
 import sqlite3
 import tarfile
 import tempfile
 import unittest
+from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
+from pipeline.cli import cmd_export_mobile
 from pipeline.distributors.backend_corpus import BackendCorpusDistributor
 from pipeline.distributors.mobile_zvec import (
     MobileZvecDistributor,
@@ -20,6 +24,7 @@ from pipeline.distributors.sqlite_corpus import (
     tokenize_sparse,
 )
 from pipeline.models import Chunk, DocType, Document, PermissionStatus
+from pipeline.portable_zvec import ensure_portable_zvec_writer
 
 
 class TestDistributors(unittest.TestCase):
@@ -66,23 +71,110 @@ class TestDistributors(unittest.TestCase):
         self.assertEqual(chunks[1].heading, "Đối tượng sử dụng")
 
     def test_mobile_zvec_collection_builds_with_installed_api(self):
+        ensure_portable_zvec_writer(Path(__file__).resolve().parents[1])
         with tempfile.TemporaryDirectory() as tmp_dir:
             collection = Path(tmp_dir) / "knowledge_corpus.zvec"
-            chunk = Chunk(
-                id="mobile_test_c0",
-                doc_id="mobile_test",
-                chunk_index=0,
-                title="PrEP Guideline",
-                source="CDC",
-                heading="Indications",
-                content="PrEP is recommended for people at increased risk of HIV.",
-            )
+            chunks = [
+                Chunk(
+                    id=f"mobile_test_c{idx}",
+                    doc_id=f"mobile_test_{idx}",
+                    chunk_index=0,
+                    title=f"PrEP Guideline {idx}",
+                    source="CDC",
+                    heading="Indications",
+                    content=f"PrEP is recommended for people at increased risk of HIV, guide {idx}.",
+                )
+                for idx in range(2)
+            ]
 
             MobileZvecDistributor().build_zvec_collection(
-                [chunk], collection, embeddings=[[0.1] * 768]
+                chunks, collection, embeddings=[[0.1] * 768, [0.2] * 768]
             )
 
+            import zvec
+
             self.assertTrue((collection / "manifest.3").is_file())
+            reopened = zvec.open(str(collection), zvec.CollectionOption(read_only=True))
+            try:
+                hits = reopened.query(
+                    zvec.Query(
+                        field_name="content",
+                        fts=zvec.Fts(match_string="PrEP"),
+                    ),
+                    topk=2,
+                )
+                self.assertEqual(len(hits), 2)
+                self.assertTrue(
+                    all(math.isfinite(hit.score) and hit.score > 0 for hit in hits)
+                )
+            finally:
+                reopened.close()
+
+    def test_mobile_export_runs_flutter_checker_on_extracted_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            input_dir = root / "input"
+            input_dir.mkdir()
+            (input_dir / "guide.md").write_text(
+                "# PrEP Guide\n\nPrEP is recommended for people at increased risk of HIV.",
+                encoding="utf-8",
+            )
+            bundle = root / "knowledge_corpus.zvec.bundle"
+            args = Namespace(input_dir=str(input_dir), out_file=str(bundle))
+
+            def validate_extracted_bundle(collection_path, flutter_root, version):
+                self.assertTrue(collection_path.is_dir())
+                self.assertTrue((collection_path / "manifest.3").is_file())
+                self.assertEqual(version, "0.8.0")
+                self.assertTrue(bundle.is_file())
+
+            with (
+                patch("pipeline.cli.assert_zvec_version_consistency", return_value="0.8.0"),
+                patch(
+                    "pipeline.cli.validate_collection_with_flutter",
+                    side_effect=validate_extracted_bundle,
+                ) as flutter_check,
+                patch.object(
+                    MobileZvecDistributor,
+                    "embed_texts",
+                    return_value=[[0.1] * 768],
+                ),
+            ):
+                cmd_export_mobile(args)
+
+            flutter_check.assert_called_once()
+            self.assertTrue(bundle.with_name(bundle.name + ".sha256").is_file())
+
+    def test_mobile_export_can_defer_flutter_check_to_run_wrapper(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            input_dir = root / "input"
+            input_dir.mkdir()
+            (input_dir / "guide.md").write_text(
+                "# PrEP Guide\n\nPrEP is recommended for people at increased risk of HIV.",
+                encoding="utf-8",
+            )
+            args = Namespace(
+                input_dir=str(input_dir),
+                out_file=str(root / "knowledge_corpus.zvec.bundle"),
+            )
+
+            with (
+                patch.dict(os.environ, {"PIPELINE_SKIP_FLUTTER_ZVEC_CHECK": "1"}),
+                patch(
+                    "pipeline.cli.assert_zvec_version_consistency",
+                    return_value="0.8.0",
+                ),
+                patch("pipeline.cli.validate_collection_with_flutter") as flutter_check,
+                patch.object(
+                    MobileZvecDistributor,
+                    "embed_texts",
+                    return_value=[[0.1] * 768],
+                ),
+            ):
+                cmd_export_mobile(args)
+
+            flutter_check.assert_not_called()
 
     def test_mobile_zvec_bundle_is_reproducible_and_excludes_macos_sidecars(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -92,6 +184,9 @@ class TestDistributors(unittest.TestCase):
             (collection / "0").mkdir()
             (collection / "manifest.3").write_text("zvec manifest", encoding="utf-8")
             (collection / "0" / "scalar.0.ipc").write_bytes(b"scalar data")
+            (collection / "0" / "embedding.index.4.proxima").write_bytes(
+                bytes(16 * 1024)
+            )
             (collection / "._metadata").write_bytes(b"macOS sidecar")
 
             bundle = root / "knowledge_corpus.zvec.bundle"

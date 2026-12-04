@@ -49,14 +49,10 @@ class ModelVerificationException implements Exception {
 /// or a compatible CDN, verifying SHA-256 checksums, and preparing them for
 /// [loadModels].
 class ModelDownloadService {
-  ModelDownloadService({
-    http.Client? client,
-    this.defaultRepo = 'gaamtachi/models',
-    this.defaultBranch = 'main',
-  }) : _client = client ?? http.Client();
+  ModelDownloadService({http.Client? client, this.defaultBranch = 'main'})
+    : _client = client ?? http.Client();
 
   final http.Client _client;
-  final String defaultRepo;
   final String defaultBranch;
 
   /// Builds a standard direct-download URL for Hugging Face.
@@ -181,8 +177,20 @@ class ModelDownloadService {
     void Function(ModelDownloadProgress progress)? onProgress,
   }) async {
     final dir = modelsDir ?? await modelDirectory();
-    final targetRepo = repo ?? defaultRepo;
     final targetBranch = branch ?? defaultBranch;
+
+    Uri urlFor(String fileName) {
+      if (repo == null || repo.isEmpty) {
+        throw StateError(
+          'A URL or Hugging Face repository is required for $fileName.',
+        );
+      }
+      return huggingFaceUrl(
+        repo: repo,
+        branch: targetBranch,
+        fileName: fileName,
+      );
+    }
 
     // 1. Download or load manifest.json
     final manifestFile = File(p.join(dir.path, manifestName));
@@ -192,11 +200,7 @@ class ModelDownloadService {
       final manifestUrlStr = customFileUrls?[manifestName];
       final manifestUri = manifestUrlStr != null
           ? Uri.parse(manifestUrlStr)
-          : huggingFaceUrl(
-              repo: targetRepo,
-              branch: targetBranch,
-              fileName: manifestName,
-            );
+          : urlFor(manifestName);
 
       await downloadFile(uri: manifestUri, destination: manifestFile);
     }
@@ -240,11 +244,7 @@ class ModelDownloadService {
       final fileUrlStr = customFileUrls?[fileName];
       final fileUri = fileUrlStr != null
           ? Uri.parse(fileUrlStr)
-          : huggingFaceUrl(
-              repo: targetRepo,
-              branch: targetBranch,
-              fileName: fileName,
-            );
+          : urlFor(fileName);
 
       await downloadFile(
         uri: fileUri,

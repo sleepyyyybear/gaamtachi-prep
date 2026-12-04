@@ -90,7 +90,12 @@ class _WCompanionPickerState extends State<WCompanionPicker> {
             decoration: BoxDecoration(
               color: Theme.of(context).cardColor,
               borderRadius: BorderRadius.circular(WRadius.row),
-              border: Border.all(color: on ? WColors.green : Colors.transparent, width: 3),
+              border: Border.all(
+                color: on
+                    ? WColors.accentFor(context)
+                    : Colors.transparent,
+                width: 3,
+              ),
             ),
             child: Column(
               children: [
@@ -100,7 +105,10 @@ class _WCompanionPickerState extends State<WCompanionPicker> {
                 Text(context.tr(sub), textAlign: TextAlign.center),
                 if (on)
                   Text(context.tr('Chosen'),
-                      style: const TextStyle(fontWeight: FontWeight.w800, color: WColors.green)),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: WColors.accentFor(context),
+                      )),
               ],
             ),
           ),

@@ -1,13 +1,46 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:gaamtachi/app/app.dart';
 import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/main.dart' as app_entry;
+import 'package:gaamtachi/models/device_profile.dart';
+import 'package:gaamtachi/services/model_download_service.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
+import 'package:gaamtachi/ui/screens/faq.dart';
 import 'package:gaamtachi/ui/screens/model_setup.dart';
 
 void main() {
+  test(
+    'default build blocks local provisioning and bundle installation',
+    () async {
+      final downloader = _ProvisioningProbe();
+      var bundleInstalls = 0;
+      final store = AppStore(
+        seedDemo: false,
+        modelManifestJson: '{}',
+        installModelBundle: () async => bundleInstalls++,
+        isModelBundleInstalled: () async => true,
+        modelDownloader: downloader,
+      );
+
+      expect(store.supportsDeviceModelSetup, isFalse);
+      expect(await store.checkModelsProvisioned(), isFalse);
+      await expectLater(
+        store.installBundledModelAssets(),
+        throwsA(isA<StateError>()),
+      );
+      expect(await store.downloadAndLoadModels(), isFalse);
+      expect(bundleInstalls, 0);
+      expect(downloader.provisionChecks, 0);
+      expect(downloader.provisionAttempts, 0);
+      store.dispose();
+    },
+    skip: kLocalAiAlphaEnabled,
+  );
+
   testWidgets(
     'account routing and app startup do not initialize local models',
     (tester) async {
@@ -55,10 +88,21 @@ void main() {
       expect(tester.widget<WInputBar>(find.byType(WInputBar)).enabled, isFalse);
       _expectNoModelInitialization(store);
 
+      await _pumpRoute(tester, store, R.ask);
+      expect(
+        find.byType(ModelSetupPanel),
+        kLocalAiAlphaEnabled ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.byType(FaqContent),
+        kLocalAiAlphaEnabled ? findsNothing : findsOneWidget,
+      );
+      _expectNoModelInitialization(store);
+
       await _pumpRoute(tester, store, R.performance);
       expect(
         find.text('Set up on-device AI in Gaâmtachi chat'),
-        findsOneWidget,
+        kLocalAiAlphaEnabled ? findsOneWidget : findsNothing,
       );
       _expectNoModelInitialization(store);
       store.dispose();
@@ -85,7 +129,15 @@ void _expectNoModelInitialization(_LazyStore store) {
 }
 
 class _LazyStore extends AppStore {
-  _LazyStore() : super(seedDemo: false);
+  _LazyStore()
+    : super(
+        seedDemo: false,
+        deviceProfile: const DeviceProfile(
+          platform: DevicePlatformKind.linux,
+          totalMemoryMb: 8192,
+          hasArmDotProd: true,
+        ),
+      );
 
   int setupChecks = 0;
   int provisionChecks = 0;
@@ -117,5 +169,32 @@ class _LazyStore extends AppStore {
   }) async {
     downloadAttempts++;
     return false;
+  }
+}
+
+class _ProvisioningProbe extends ModelDownloadService {
+  int provisionChecks = 0;
+  int provisionAttempts = 0;
+
+  @override
+  Future<bool> isProvisioned({
+    Directory? modelsDir,
+    String manifestName = 'manifest.json',
+  }) async {
+    provisionChecks++;
+    return true;
+  }
+
+  @override
+  Future<void> provisionModels({
+    Directory? modelsDir,
+    String? repo,
+    String? branch,
+    String manifestName = 'manifest.json',
+    String? manifestJson,
+    Map<String, String>? customFileUrls,
+    void Function(ModelDownloadProgress progress)? onProgress,
+  }) async {
+    provisionAttempts++;
   }
 }

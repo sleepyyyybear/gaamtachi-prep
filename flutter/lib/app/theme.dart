@@ -26,6 +26,33 @@ class WColors {
   static const Color darkQuiet = Color(0xFFBCD0C8);
   static const Color darkAccent = Color(0xFF7FE3C6);
   static const Color darkLine = Color(0xFF5E766C);
+  static const Color darkGood = Color(0xFF214A3C);
+  static const Color darkWarn = Color(0xFF493B1F);
+  static const Color darkWarnInk = Color(0xFFFFDEA1);
+  static const Color darkInfo = Color(0xFF283449);
+
+  static bool isDark(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark;
+  static Color inkFor(BuildContext context) =>
+      isDark(context) ? darkInk : ink;
+  static Color quietFor(BuildContext context) =>
+      isDark(context) ? darkQuiet : quiet;
+  static Color cardFor(BuildContext context) =>
+      isDark(context) ? darkCard : Colors.white;
+  static Color accentFor(BuildContext context) =>
+      isDark(context) ? darkAccent : green;
+  static Color selectedInkFor(BuildContext context) =>
+      isDark(context) ? darkAccent : deep;
+  static Color lineFor(BuildContext context) =>
+      isDark(context) ? darkLine : line;
+  static Color goodSurfaceFor(BuildContext context) =>
+      isDark(context) ? darkGood : mint;
+  static Color warnSurfaceFor(BuildContext context) =>
+      isDark(context) ? darkWarn : warn;
+  static Color warnInkFor(BuildContext context) =>
+      isDark(context) ? darkWarnInk : warnInk;
+  static Color infoSurfaceFor(BuildContext context) =>
+      isDark(context) ? darkInfo : info;
 }
 
 class WSpace {
@@ -91,7 +118,7 @@ ThemeData buildTheme({required bool dark}) {
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: dark ? WColors.darkCard : Colors.white,
-      indicatorColor: WColors.mint,
+      indicatorColor: dark ? WColors.darkAccent : WColors.mint,
       labelTextStyle: WidgetStatePropertyAll(
         GoogleFonts.nunito(fontSize: 14, fontWeight: FontWeight.w700),
       ),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaamtachi/content/help_topics.dart';
+import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/domain/setup_validation.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/l10n/vi.dart';
@@ -18,23 +19,34 @@ void main() {
       expect(tr('{n} pills left', {'n': 5}), '5 pills left');
     });
 
-    test('Vietnamese returns the line, fills in values, and falls back to English', () {
-      L10n.lang = AppLang.vi;
-      expect(tr('Saved'), 'Đã lưu');
-      expect(tr('{n} pills left', {'n': 5}), 'Còn 5 viên');
-      expect(tr('Some line nobody translated'), 'Some line nobody translated');
-      expect(tr('Some {x} line', {'x': 1}), 'Some 1 line');
-    });
+    test(
+      'Vietnamese returns the line, fills in values, and falls back to English',
+      () {
+        L10n.lang = AppLang.vi;
+        expect(tr('Saved'), 'Đã lưu');
+        expect(tr('{n} pills left', {'n': 5}), 'Còn 5 viên');
+        expect(
+          tr('Some line nobody translated'),
+          'Some line nobody translated',
+        );
+        expect(tr('Some {x} line', {'x': 1}), 'Some 1 line');
+      },
+    );
 
-    test('every line keeps the same {values} as its English key and is not empty', () {
-      final names = RegExp(r'\{\w+\}');
-      kVi.forEach((k, v) {
-        expect(v.trim().isNotEmpty, isTrue, reason: k);
-        expect(names.allMatches(v).map((m) => m[0]).toList()..sort(),
+    test(
+      'every line keeps the same {values} as its English key and is not empty',
+      () {
+        final names = RegExp(r'\{\w+\}');
+        kVi.forEach((k, v) {
+          expect(v.trim().isNotEmpty, isTrue, reason: k);
+          expect(
+            names.allMatches(v).map((m) => m[0]).toList()..sort(),
             names.allMatches(k).map((m) => m[0]).toList()..sort(),
-            reason: k);
-      });
-    });
+            reason: k,
+          );
+        });
+      },
+    );
 
     test('names of the languages and the pet are never translated', () {
       L10n.lang = AppLang.vi;
@@ -42,12 +54,25 @@ void main() {
       expect(tr('Tiếng Việt'), 'Tiếng Việt');
       expect(tr('Gaâmtachi'), 'Gaâmtachi');
     });
+
+    test('appearance labels are translated into Vietnamese', () {
+      L10n.lang = AppLang.vi;
+      expect(tr('Appearance'), 'Giao diện');
+      expect(tr('System'), 'Theo hệ thống');
+      expect(tr('Light'), 'Sáng');
+      expect(tr('Dark'), 'Tối');
+    });
   });
 
   group('safety wording exists in Vietnamese', () {
     test('every help topic line', () {
       for (final t in kHelpTopics) {
-        for (final line in [t.chip, t.title, t.body, if (t.next != null) t.next!]) {
+        for (final line in [
+          t.chip,
+          t.title,
+          t.body,
+          if (t.next != null) t.next!,
+        ]) {
           expect(kVi.containsKey(line), isTrue, reason: line);
         }
       }
@@ -68,6 +93,18 @@ void main() {
   });
 
   group('store', () {
+    test('appearance defaults to system and saves each selected mode', () {
+      final s = AppStore(seedDemo: false);
+      expect(s.appearanceMode, AppearanceMode.system);
+
+      for (final mode in AppearanceMode.values) {
+        s.setAppearanceMode(mode);
+        expect(s.appearanceMode, mode);
+        expect(s.log.last.type, EventType.settingChanged);
+        expect(s.log.last.payload, {'key': 'themeMode', 'value': mode.name});
+      }
+    });
+
     test('language is a saved setting; a new store starts in English', () {
       final s = AppStore(seedDemo: false);
       expect(s.lang, AppLang.en);
@@ -85,7 +122,10 @@ void main() {
       s.setLanguage(AppLang.en);
       s.useDeviceLanguage('vi');
       expect(s.lang, AppLang.en);
-      expect((AppStore(seedDemo: false)..useDeviceLanguage('fr')).lang, AppLang.en);
+      expect(
+        (AppStore(seedDemo: false)..useDeviceLanguage('fr')).lang,
+        AppLang.en,
+      );
     });
 
     test('messages and statuses follow the language', () {
@@ -122,9 +162,13 @@ void main() {
 
   group('widgets', () {
     Widget host(AppStore s, Widget child) => StoreScope(
-          store: s,
-          child: MaterialApp(home: Scaffold(body: LangScope(lang: L10n.lang, child: child))),
-        );
+      store: s,
+      child: MaterialApp(
+        home: Scaffold(
+          body: LangScope(lang: L10n.lang, child: child),
+        ),
+      ),
+    );
 
     testWidgets('a button shows the Vietnamese text', (t) async {
       final s = AppStore(seedDemo: false)..setLanguage(AppLang.vi);
@@ -139,6 +183,20 @@ void main() {
       await t.tap(find.text('Tiếng Việt'));
       await t.pump();
       expect(s.lang, AppLang.vi);
+    });
+
+    testWidgets('the appearance picker shows and updates the selected mode', (
+      t,
+    ) async {
+      final s = AppStore(seedDemo: false);
+      await t.pumpWidget(host(s, const WAppearancePicker()));
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+
+      await t.tap(find.text('Dark'));
+      await t.pump();
+
+      expect(s.appearanceMode, AppearanceMode.dark);
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
     });
   });
 }

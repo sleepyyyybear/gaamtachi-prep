@@ -19,5 +19,5 @@ dependencies:
   - pytest-mock
   - pip
   - pip:
-      - zvec
+      - zvec==0.8.0
       - -e .

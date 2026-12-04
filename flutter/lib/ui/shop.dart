@@ -55,7 +55,11 @@ class WShopGrid extends StatelessWidget {
                   color: Theme.of(context).cardColor,
                   borderRadius: BorderRadius.circular(WRadius.row),
                   border: Border.all(
-                      color: s.selectedItem == i.name ? WColors.green : Colors.transparent, width: 2),
+                      color: s.selectedItem == i.name
+                          ? WColors.accentFor(context)
+                          : Colors.transparent,
+                      width: 2,
+                    ),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -72,7 +76,11 @@ class WShopGrid extends StatelessWidget {
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                     s.p.owned.contains(i.name)
                         ? Row(mainAxisSize: MainAxisSize.min, children: [
-                            const Icon(Icons.check_circle, size: 14, color: WColors.green),
+                            Icon(
+                              Icons.check_circle,
+                              size: 14,
+                              color: WColors.accentFor(context),
+                            ),
                             const SizedBox(width: 4),
                             Text(context.tr(s.wearing.contains(i.name) ? 'Wearing' : 'Yours'),
                                 style: const TextStyle(fontSize: 12)),

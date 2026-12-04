@@ -9,7 +9,7 @@ import 'local_llm_engine.dart';
 /// [LocalLlmEngine] implementation powered by `llama.cpp` through `llamadart`.
 class LlamaCppEngine implements LocalLlmEngine {
   LlamaCppEngine({
-    this.contextSize = 1024,
+    this.contextSize = 2048,
     this.gpuLayers = 0,
     this.numberOfThreads = 2,
   });
@@ -87,7 +87,10 @@ class LlamaCppEngine implements LocalLlmEngine {
     final genParams = GenerationParams(
       maxTokens: params.maxTokens,
       temp: params.temperature,
+      topK: params.topK,
       topP: params.topP,
+      minP: params.minP,
+      presencePenalty: params.presencePenalty,
       seed: params.seed,
     );
 
@@ -110,7 +113,10 @@ class LlamaCppEngine implements LocalLlmEngine {
     final genParams = GenerationParams(
       maxTokens: params.maxTokens,
       temp: params.temperature,
+      topK: params.topK,
       topP: params.topP,
+      minP: params.minP,
+      presencePenalty: params.presencePenalty,
       seed: params.seed,
     );
 

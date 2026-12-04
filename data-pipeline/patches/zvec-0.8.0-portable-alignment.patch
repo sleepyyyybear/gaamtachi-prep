@@ -1,0 +1,21 @@
+diff --git a/src/core/framework/index_mapping.cc b/src/core/framework/index_mapping.cc
+--- a/src/core/framework/index_mapping.cc
++++ b/src/core/framework/index_mapping.cc
+@@ -37,6 +37,11 @@
+ static inline size_t CalcPageAlignedSize(size_t size, bool huge_size) {
+   size_t page_size = ailego::MemoryHelper::PageSize();
+   if (huge_size) {
+     page_size = ailego::MemoryHelper::HugePageSize();
+   }
++  // Portable indexes must open on hosts with 16 KiB VM pages.
++  constexpr size_t kPortablePageSize = 16 * 1024;
++  if (page_size < kPortablePageSize) {
++    page_size = kPortablePageSize;
++  }
+   return (size + page_size - 1) / page_size * page_size;
+diff --git a/python/zvec/portable_index_alignment.py b/python/zvec/portable_index_alignment.py
+new file mode 100644
+--- /dev/null
++++ b/python/zvec/portable_index_alignment.py
+@@ -0,0 +1,1 @@
++PORTABLE_INDEX_ALIGNMENT_BYTES = 16 * 1024

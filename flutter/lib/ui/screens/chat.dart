@@ -43,6 +43,7 @@ class _AskScreenState extends State<AskScreen> {
     _initialized = true;
     final store = StoreScope.of(context);
     _ready =
+        kLocalAiAlphaEnabled &&
         store.supportsDeviceModelSetup &&
         store.llm?.isLoaded == true &&
         store.rag != null;
@@ -55,7 +56,9 @@ class _AskScreenState extends State<AskScreen> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    final faqOnly = store.inferenceBackend == LlmBackendType.disabled;
+    final faqOnly =
+        !kLocalAiAlphaEnabled ||
+        store.inferenceBackend == LlmBackendType.disabled;
     return WScaffold(
       title: faqOnly ? 'Frequently asked questions' : 'Chat: Gaâmtachi',
       nav: 1,
@@ -109,7 +112,8 @@ class AskListeningScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    final hasModel = s.llm?.isLoaded == true && s.rag != null;
+    final hasModel =
+        kLocalAiAlphaEnabled && s.llm?.isLoaded == true && s.rag != null;
 
     return WScaffold(
       title: 'Chat: Gaâmtachi, listening',
@@ -158,7 +162,8 @@ class AskOfflineScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    final hasModel = s.llm?.isLoaded == true && s.rag != null;
+    final hasModel =
+        kLocalAiAlphaEnabled && s.llm?.isLoaded == true && s.rag != null;
 
     return WScaffold(
       title: 'Chat: Gaâmtachi (offline)',

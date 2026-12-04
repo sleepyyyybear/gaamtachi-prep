@@ -17,7 +17,7 @@ A virtual pet reflects the user's adherence. A clinical engine, kept separate fr
 - The app supports three regimens: daily, event-driven 2-1-1 and injectables.
 - Optional Google or Apple sign-in, a backup key held only by the person, and silent encrypted backup into their own cloud are added.
 - AI runs as a cascade, with deterministic paths first and cloud last. The pet speaks from written phrases when no local model runs.
-- The Chat tab is shown only when the device has an available inference backend; otherwise that tab slot opens a separate searchable FAQ screen. Model setup is deferred until an eligible user opens Chat.
+- Local Chat is available only in explicitly opted-in alpha builds and on devices with a supported inference backend; default/public builds show the separate searchable FAQ screen. Model setup is deferred until an eligible alpha user opens Chat. See [the local AI alpha gate](local_ai_alpha.md).
 - Playdates are deferred. The cloud Advisor is consent-based and goes through a gateway we control.
 - The legal basis is updated to Vietnam's 2026 personal data law (section 12).
 
@@ -193,7 +193,7 @@ Signing in with Google or Apple is optional. Progress is backed up automatically
 - Changes queue offline and retry. Each chunk is authenticated and chained to the previous one, so a server that withholds or reorders data is detected.
 - Silent does not mean hidden. Settings shows a quiet "last backed up" status, a switch to turn backup off and a way to delete it. If no backup succeeds for several days, the app warns inside the app, never by push.
 
-**Restore.** Log in, download, decrypt, replay the events and rebuild streaks, coins and mood. If the phone already holds local data, the two sets merge by event ID, with the rule of one dose per slot: keep the earliest and ignore duplicates. After a restore the app re-creates local reminders and asks for notification and health-data permissions again. Model verification, provisioning and loading are deferred until an eligible user opens Chat.
+**Restore.** Log in, download, decrypt, replay the events and rebuild streaks, coins and mood. If the phone already holds local data, the two sets merge by event ID, with the rule of one dose per slot: keep the earliest and ignore duplicates. After a restore the app re-creates local reminders and asks for notification and health-data permissions again. In alpha builds with `LOCAL_AI_ALPHA=true`, model verification, provisioning and loading are deferred until an eligible user opens Chat; default/public builds do not start local chat setup.
 
 **Devices.** A second phone can restore safely because events merge. A “Use this phone” notice shows that only one phone writes the backup at a time. Logging out keeps the encrypted local data on the phone, so a user who never backed up can still restore the latest local snapshot by signing in again, and the app merges it with the cloud backup by event ID. Erasing local data is a separate, deliberate choice, and the app PIN still protects whatever stays on the phone. There is no device list: reminders are local to each phone, and a lost phone stays protected by its app PIN.
 
@@ -221,6 +221,8 @@ The local models are modest, so the app treats them as proposers inside a cascad
 | Platform speech recognition and voices | Voice in and out | First choice over a bundled model, to save memory. Vietnamese quality to be tested |
 
 Gemini Nano and Apple's on-device model remain optional replacements for Qwen on flagship phones, and stay off until tested.
+
+**Release gate.** The local chat embedding, LLM and RAG stack is alpha-only and disabled unless the build explicitly defines `LOCAL_AI_ALPHA=true`. Hardware capability profiling remains independent. Default/public builds use the FAQ fallback and do not expose local setup or provisioning; the optional semantic safety net and remote AI Advisor are not controlled by this flag. Build and release instructions are in [local_ai_alpha.md](local_ai_alpha.md).
 
 ### Edge AI & RAG Operational Workflow
 
@@ -274,8 +276,8 @@ A message falls through the deterministic guardrails first; if clear, it routes 
 - **Minimum device requirements for on-device LLM chat:**
   - *iOS:* iPhone 12 (`Apple A14 Bionic` / `iPhone13,*`) or newer with `>= 3800 MB` RAM (4 GB devices use `llama.cpp`; devices with `>= 6144 MB` RAM and Apple Neural Engine use Core ML or MLX Swift).
   - *Android:* `>= 6144 MB` (6 GB) RAM and ARMv8.2+ `dotprod` (`asimddp`, 2021+ midrange) (6 GB+ devices use `llama.cpp`; devices with NPU and `>= 7500 MB` RAM use LiteRT-LM).
-  - If the resolved inference backend is disabled, the Chat tab slot in Room, Shop and Rewards becomes FAQs. The user can browse reviewed, localized questions and answers on a separate screen; this does not initialize or provision models.
-- **Memory and execution footprint:** Local models and the knowledge bundle are not checked, provisioned or loaded during app startup or onboarding. An eligible user opening Chat triggers bundle verification and model setup; already provisioned models are loaded then, while missing models are downloaded and verified. Conversation controls remain gated until model and knowledge readiness checks pass.
+  - If `LOCAL_AI_ALPHA` is off or the resolved inference backend is disabled, the Chat tab slot in Room, Shop and Rewards becomes FAQs. The user can browse reviewed, localized questions and answers on a separate screen; this does not initialize or provision local chat models.
+- **Memory and execution footprint:** Local chat models and the knowledge bundle are not checked, provisioned or loaded during app startup or onboarding. In an opted-in alpha build, an eligible user opening Chat triggers bundle verification and model setup; already provisioned models are loaded then, while missing models are downloaded and verified. Conversation controls remain gated until model and knowledge readiness checks pass.
 - **App Store / Google Play distribution & Hugging Face runtime downloader:**
   - *Store Binary Constraints:* Base application bundles are kept lean (< 40 MB) to comply with Google Play's 200 MB base AAB limit and Apple's 200 MB cellular download warning threshold.
   - *Model Delivery Architecture:* Model weights (`Qwen3.5-0.8B-IQ4_NL.gguf`, `qwen3_model2vec.onnx`, and `knowledge_corpus.zvec`) are not bundled inside the store installer. Instead, they are provisioned post-install by downloading directly from public Hugging Face repository endpoints (`https://huggingface.co/{owner}/{repo}/resolve/main/{filename}`) over HTTPS, with future CDN fallback (e.g. Cloudflare R2).

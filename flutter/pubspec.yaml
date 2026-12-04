@@ -35,7 +35,7 @@ dependencies:
   archive: ^4.7.1
   llamadart: ^0.20.1
   llamadart_llama_cpp_flutter: ^0.20.1
-  zvec: ^0.8.0
+  zvec: 0.8.0
 dev_dependencies:
   crypto: ^3.0.3
   flutter_test:

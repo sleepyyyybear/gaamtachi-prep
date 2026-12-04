@@ -156,3 +156,21 @@ archive includes the embedding model ID and dimensions so Flutter can reject an 
 incompatible vectors. Flutter bundles, verifies, and extracts these artifacts at runtime; it does
 not build or seed the Zvec collection. Rebuild the bundle whenever the curated corpus or embedding
 model changes; the previous E5/384 bundle is rejected by the app's metadata check.
+
+Mobile export builds the pinned Zvec 0.8.0 writer with a 16 KiB minimum HNSW segment alignment so
+the bundle opens on iOS devices with 16 KiB pages as well as 4 KiB hosts. To patch and build the
+writer separately before exporting, activate the pipeline Conda environment and run this from
+`data-pipeline/`:
+
+```bash
+conda activate gamatachi-data-pipeline-intel
+python -m pipeline.portable_zvec
+```
+
+The command fetches the pinned Zvec source, initializes its submodules, applies
+`patches/zvec-0.8.0-portable-alignment.patch`, builds it, and installs it into the active Python
+environment. It is safe to rerun: the patched source and build are cached under
+`.zvec-portable-build/`. The first run needs `git` and a C++ build toolchain and may take a while;
+mobile export invokes the same patch/build helper automatically. The pipeline rejects generated
+or packaged HNSW indexes that are not 16 KiB-aligned, and Flutter repeats that check before opening
+the collection.

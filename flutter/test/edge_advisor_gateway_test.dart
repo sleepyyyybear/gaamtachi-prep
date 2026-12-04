@@ -18,6 +18,7 @@ class MockLocalLlmEngine implements LocalLlmEngine {
   bool loaded;
   String completeResponse;
   final List<List<LlmChatMessage>> capturedMessages = [];
+  LlmGenerationParams? lastParams;
 
   @override
   LlmBackendType get backendType => LlmBackendType.mlxSwift;
@@ -39,6 +40,7 @@ class MockLocalLlmEngine implements LocalLlmEngine {
     LlmGenerationParams params = const LlmGenerationParams(),
   }) async {
     capturedMessages.add(messages);
+    lastParams = params;
     return completeResponse;
   }
 
@@ -64,6 +66,9 @@ class MockRagKnowledgeService implements RagKnowledgeService {
 
   List<RagChunk> results;
   String? lastQuery;
+  int? lastTopK;
+  int? lastCandidateLimit;
+  double? lastMinScore;
 
   @override
   Future<List<RagChunk>> search({
@@ -74,6 +79,9 @@ class MockRagKnowledgeService implements RagKnowledgeService {
     String? categoryFilter,
   }) async {
     lastQuery = query;
+    lastTopK = topK;
+    lastCandidateLimit = candidateLimit;
+    lastMinScore = minScore;
     return results;
   }
 
@@ -149,6 +157,55 @@ void main() {
           llm.capturedMessages.first.last.text,
           contains('Hướng dẫn PrEP Quốc Gia'),
         );
+      },
+    );
+
+    test(
+      'forwards configurable retrieval and clinical generation settings',
+      () async {
+        final llm = MockLocalLlmEngine(
+          completeResponse: 'Take PrEP daily and contact a clinic if unsure.',
+        );
+        final rag = MockRagKnowledgeService(
+          results: const [
+            RagChunk(
+              id: 1,
+              title: 'PrEP guidance',
+              source: 'guide.md',
+              heading: 'Missed dose',
+              content: 'Contact a clinic for advice after a missed dose.',
+              score: 0.9,
+            ),
+          ],
+        );
+        const generationParams = LlmGenerationParams(
+          maxTokens: 88,
+          temperature: 0.1,
+          topP: 0.75,
+          seed: 7,
+        );
+        final gateway = EdgeAdvisorGateway(
+          llm: llm,
+          rag: rag,
+          ragTopK: 5,
+          ragCandidateLimit: 25,
+          ragMinScore: 0.41,
+          minClinicalRelevanceScore: 0.5,
+          clinicalGenerationParams: generationParams,
+        );
+
+        await gateway.ask(
+          question: 'I missed my PrEP medication, what should I do?',
+          summary: {'language': 'en'},
+        );
+
+        expect(rag.lastTopK, 5);
+        expect(rag.lastCandidateLimit, 25);
+        expect(rag.lastMinScore, 0.41);
+        expect(llm.lastParams, generationParams);
+        expect(llm.lastParams?.topK, 20);
+        expect(llm.lastParams?.minP, 0.0);
+        expect(llm.lastParams?.presencePenalty, 1.5);
       },
     );
 

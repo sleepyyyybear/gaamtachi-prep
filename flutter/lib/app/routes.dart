@@ -1,6 +1,7 @@
 // One route name per screen. Generated.
 class R {
   R._();
+  static const String login = '/login';
   static const String main = '/main';
   static const String companion = '/companion';
   static const String restore = '/restore';
@@ -70,5 +71,6 @@ class R {
   static const String petTone = '/petTone';
   static const String logOut = '/logOut';
   static const String language = '/language';
+  static const String appearance = '/appearance';
   static const String deleteAccount = '/deleteAccount';
 }

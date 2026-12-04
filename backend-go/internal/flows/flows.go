@@ -33,9 +33,9 @@ func Define(g *genkit.Genkit, p *advisor.Pipeline) *Ask {
 			case err == nil:
 				return Result{Output: out}, nil
 			case errors.Is(err, advisor.ErrNoEvidence):
-				return Result{NoEvidence: true}, nil
+				return Result{Output: advisor.AskOutput{Citations: []advisor.Citation{}}, NoEvidence: true}, nil
 			default:
-				return Result{Unavailable: true}, nil
+				return Result{Output: advisor.AskOutput{Citations: []advisor.Citation{}}, Unavailable: true}, nil
 			}
 		})}
 }

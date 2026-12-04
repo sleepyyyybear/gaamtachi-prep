@@ -156,7 +156,7 @@ class HomeEventScreen extends StatelessWidget {
       children: [
         WBubble('Ready when you are.'),
         WPet(label: 'Gaâmtachi ready', size: 140, mood: WPetMood.happy),
-        WCard(children: [WH('No plan right now'), WP(tr('{pillsLeft} pills left · next HIV test [DATE]', {'pillsLeft': s.pillsLeft})), WBtn('I\'m planning sex: start 2-1-1', to: R.planStart, primary: true), WBtn('Log an exposure', to: R.logExposure)]),
+        WCard(children: [WH('No plan right now'), WP(tr('{pillsLeft} pills left · next HIV test: {nextTestReminderText}', {'pillsLeft': s.pillsLeft, 'nextTestReminderText': s.nextTestReminderText})), WBtn('I\'m planning sex: start 2-1-1', to: R.planStart, primary: true), WBtn('Log an exposure', to: R.logExposure)]),
         WLink('I picked up more pills', to: null, act: (c) => StoreScope.of(c).beginAddPills()),
         WLink('I had an HIV test', to: null, act: (c) => StoreScope.of(c).beginLogTest()),
         WLink('Open my mission', to: R.mission),

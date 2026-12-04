@@ -33,7 +33,6 @@ class MissionScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return WScaffold(
       title: '2-1-1 mission',
-      dark: true,
       help: true,
       bottom: [
         WBtn('Another exposure? Log it', to: R.logExposure),
@@ -80,7 +79,6 @@ class MissionLateScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return WScaffold(
       title: '2-1-1: step is late',
-      dark: true,
       help: true,
       children: [
         WPet(label: 'Gaâmtachi with you', size: 100, mood: WPetMood.calm),
@@ -103,7 +101,6 @@ class MissionOffPlanScreen extends StatelessWidget {
     final s = StoreScope.of(context);
     return WScaffold(
       title: '2-1-1: off plan, check with a clinic',
-      dark: true,
       children: [
         WPet(label: 'Gaâmtachi caring', size: 100, mood: WPetMood.calm),
         WH('Let\'s check with a clinic'),

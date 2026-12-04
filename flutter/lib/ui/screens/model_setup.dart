@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart' show WText;
 import '../../l10n/l10n.dart';
+import '../../models/device_profile.dart';
 import '../../store/app_store.dart';
 import '../kit.dart';
 
@@ -46,7 +47,7 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
 
   Future<void> _prepare() async {
     final store = StoreScope.of(context);
-    if (!store.supportsDeviceModelSetup) {
+    if (!kLocalAiAlphaEnabled || !store.supportsDeviceModelSetup) {
       setState(() {
         _unavailable = true;
         _running = false;
@@ -64,7 +65,7 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
       _error = null;
       _bundleReady = false;
       _modelsReady = false;
-      _status = 'Verifying and unpacking the bundled knowledge base…';
+      _status = 'Setting up the knowledge base…';
     });
 
     try {
@@ -128,6 +129,12 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
+    if (!kLocalAiAlphaEnabled) {
+      return WNote(
+        context.tr('On-device Gaâmtachi chat is not available in this build.'),
+        tone: 'warn',
+      );
+    }
     final errorDetails = _error;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -175,10 +182,7 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          _localizedSetupStatus(
-                            context,
-                            status ?? 'Preparing…',
-                          ),
+                          context.tr(status ?? 'Preparing…'),
                           style: TextStyle(fontSize: WText.small),
                         ),
                       ],
@@ -212,28 +216,6 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
   }
 }
 
-String _localizedSetupStatus(BuildContext context, String? status) {
-  if (status == null) return '';
-  const downloadingPrefixLength = 12;
-  const progressSuffix = ')…';
-  if (status.startsWith('D') && status.endsWith(progressSuffix)) {
-    final progressStart = status.lastIndexOf(' (');
-    if (progressStart > downloadingPrefixLength) {
-      final percent = status.substring(
-        progressStart + 2,
-        status.length - progressSuffix.length,
-      );
-      if (percent.endsWith('%')) {
-        return context.tr('Downloading {file} ({progress}%)…', {
-          'file': status.substring(downloadingPrefixLength, progressStart),
-          'progress': percent.substring(0, percent.length - 1),
-        });
-      }
-    }
-  }
-  return context.tr(status);
-}
-
 class _SetupStep extends StatelessWidget {
   const _SetupStep({
     required this.title,
@@ -254,7 +236,9 @@ class _SetupStep extends StatelessWidget {
             : active
             ? Icons.sync
             : Icons.circle_outlined,
-        color: complete ? WColors.green : WColors.ink,
+        color: complete
+            ? WColors.accentFor(context)
+            : Theme.of(context).colorScheme.onSurfaceVariant,
       ),
       const SizedBox(width: 10),
       Expanded(child: Text(context.tr(title))),

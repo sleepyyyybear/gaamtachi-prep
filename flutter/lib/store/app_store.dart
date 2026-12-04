@@ -59,6 +59,9 @@ enum LogOutOutcome { done, couldNotUpload }
 /// [restore] (a backup was found, ask for the key), or [done] (new or no backup, go on).
 enum StartChoice { failed, restore, done }
 
+/// How the app chooses its color theme.
+enum AppearanceMode { system, light, dark }
+
 class StartResult {
   const StartResult(this.choice, {this.message, this.kind});
   final StartChoice choice;
@@ -89,8 +92,8 @@ class AppStore extends ChangeNotifier {
     this.safety = const RuleSafetyRouter(),
     this.lastUploadTimeout = const Duration(seconds: 8),
     this.semantic = const NoSemanticSafetyNet(),
-    this.llm,
-    this.rag,
+    LocalLlmEngine? llm,
+    RagKnowledgeService? rag,
     PetAnswerer? pet,
     this.advisor = const StubAdvisorGateway(),
     this.advisorMonthlyLimit = 30,
@@ -114,7 +117,9 @@ class AppStore extends ChangeNotifier {
     DateTime? start,
     this.clock,
     bool seedDemo = true,
-  }) : pinGuard = pin ?? PinGuard(MemoryPinStorage(), iterations: 1000),
+  }) : llm = kLocalAiAlphaEnabled ? llm : null,
+       rag = kLocalAiAlphaEnabled ? rag : null,
+       pinGuard = pin ?? PinGuard(MemoryPinStorage(), iterations: 1000),
        petPinGuard =
            petPin ??
            PinGuard(MemoryPinStorage(), iterations: 1000, prefix: 'petpin'),
@@ -178,8 +183,10 @@ class AppStore extends ChangeNotifier {
     RagKnowledgeService? rag,
   }) {
     if (semantic != null) this.semantic = semantic;
-    if (llm != null) this.llm = llm;
-    if (rag != null) this.rag = rag;
+    if (kLocalAiAlphaEnabled) {
+      if (llm != null) this.llm = llm;
+      if (rag != null) this.rag = rag;
+    }
   }
 
   final ModelDownloadService modelDownloader;
@@ -192,11 +199,13 @@ class AppStore extends ChangeNotifier {
   String? modelDownloadError;
 
   bool get supportsDeviceModelSetup =>
+      kLocalAiAlphaEnabled &&
       modelManifestJson != null &&
       installModelBundle != null &&
       isModelBundleInstalled != null;
 
-  Future<bool> checkModelsProvisioned() => modelDownloader.isProvisioned();
+  Future<bool> checkModelsProvisioned() async =>
+      kLocalAiAlphaEnabled && await modelDownloader.isProvisioned();
 
   Future<bool> checkDeviceSetupComplete() async {
     if (!supportsDeviceModelSetup) return true;
@@ -209,6 +218,9 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> installBundledModelAssets() async {
+    if (!kLocalAiAlphaEnabled) {
+      throw StateError('Local AI is disabled in this build.');
+    }
     final installer = installModelBundle;
     if (installer == null) {
       throw StateError('Bundled model data is not configured.');
@@ -234,6 +246,7 @@ class AppStore extends ChangeNotifier {
     String? branch,
     Map<String, String>? customFileUrls,
   }) async {
+    if (!kLocalAiAlphaEnabled) return false;
     if (isDownloadingModel) return false;
     isDownloadingModel = true;
     modelDownloadProgress = 0.0;
@@ -249,8 +262,7 @@ class AppStore extends ChangeNotifier {
         customFileUrls: {...kModelDownloadUrls, ...?customFileUrls},
         onProgress: (p) {
           modelDownloadProgress = p.fraction;
-          modelDownloadStatus =
-              'Downloading ${p.fileName} (${(p.fraction * 100).toStringAsFixed(0)}%)…';
+          modelDownloadStatus = 'Downloading language models…';
           notifyListeners();
         },
       );
@@ -983,9 +995,9 @@ class AppStore extends ChangeNotifier {
   int get missionUsed => p.missionCoinsByMonth[Projection.month(now)] ?? 0;
   int get giftDays => p.pendingGifts.isEmpty ? 50 : p.pendingGifts.first;
   String get nextInjection =>
-      p.nextInjection == null ? '[DATE]' : _fmtDate(p.nextInjection!);
+      p.nextInjection == null ? tr('Not recorded') : _fmtDate(p.nextInjection!);
   String get pausedSince =>
-      p.pausedSince == null ? '[DATE]' : _fmtDate(p.pausedSince!);
+      p.pausedSince == null ? tr('Not recorded') : _fmtDate(p.pausedSince!);
   bool get hasPendingGift => p.pendingGifts.isNotEmpty;
   bool get advisorConsented => p.consent['advisor'] ?? false;
   bool get advisorUsable =>
@@ -1725,6 +1737,17 @@ class AppStore extends ChangeNotifier {
     _persist(() => privacy.setSecure(want));
   }
 
+  // ---- appearance ---------------------------------------------------------------
+
+  AppearanceMode get appearanceMode => switch (p.settings['themeMode']) {
+    'light' => AppearanceMode.light,
+    'dark' => AppearanceMode.dark,
+    _ => AppearanceMode.system,
+  };
+
+  void setAppearanceMode(AppearanceMode mode) =>
+      setSetting('themeMode', mode.name);
+
   // ---- language -----------------------------------------------------------------
 
   AppLang get lang => p.settings['language'] == 'vi' ? AppLang.vi : AppLang.en;
@@ -1783,6 +1806,11 @@ class AppStore extends ChangeNotifier {
       base.month,
       base.day + ReminderPlanner(config).testEveryDays,
     );
+  }
+
+  String get nextTestReminderText {
+    final next = nextTestReminder;
+    return next == null ? tr('Not scheduled') : _fmtDate(next);
   }
 
   /// Opens the form on today, with the reminder switch as it is now.

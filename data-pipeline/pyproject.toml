@@ -18,7 +18,7 @@ dependencies = [
     "torch",
     "transformers",
     "sentence-transformers",
-    "zvec",
+    "zvec==0.8.0",
     "typer",
     "pydantic",
     "rich",

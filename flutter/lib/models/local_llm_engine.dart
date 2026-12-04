@@ -1,18 +1,11 @@
 import 'device_profile.dart';
 
 /// Role for a chat message.
-enum LlmChatRole {
-  system,
-  user,
-  assistant,
-}
+enum LlmChatRole { system, user, assistant }
 
 /// A single message in a conversation.
 class LlmChatMessage {
-  const LlmChatMessage({
-    required this.role,
-    required this.text,
-  });
+  const LlmChatMessage({required this.role, required this.text});
 
   factory LlmChatMessage.system(String text) =>
       LlmChatMessage(role: LlmChatRole.system, text: text);
@@ -26,15 +19,12 @@ class LlmChatMessage {
   final LlmChatRole role;
   final String text;
 
-  Map<String, dynamic> toJson() => {
-        'role': role.name,
-        'text': text,
-      };
+  Map<String, dynamic> toJson() => {'role': role.name, 'text': text};
 
   factory LlmChatMessage.fromJson(Map<String, dynamic> json) => LlmChatMessage(
-        role: LlmChatRole.values.byName(json['role'] as String),
-        text: json['text'] as String,
-      );
+    role: LlmChatRole.values.byName(json['role'] as String),
+    text: json['text'] as String,
+  );
 }
 
 /// Parameters governing text generation.
@@ -42,24 +32,33 @@ class LlmGenerationParams {
   const LlmGenerationParams({
     this.maxTokens = 128,
     this.temperature = 0.7,
-    this.topP = 0.9,
+    this.topK = 20,
+    this.topP = 0.8,
+    this.minP = 0.0,
+    this.presencePenalty = 1.5,
     this.seed = 42,
     this.stopSequences = const [],
   });
 
   final int maxTokens;
   final double temperature;
+  final int topK;
   final double topP;
+  final double minP;
+  final double presencePenalty;
   final int seed;
   final List<String> stopSequences;
 
   Map<String, dynamic> toJson() => {
-        'max_tokens': maxTokens,
-        'temperature': temperature,
-        'top_p': topP,
-        'seed': seed,
-        'stop_sequences': stopSequences,
-      };
+    'max_tokens': maxTokens,
+    'temperature': temperature,
+    'top_k': topK,
+    'top_p': topP,
+    'min_p': minP,
+    'presence_penalty': presencePenalty,
+    'seed': seed,
+    'stop_sequences': stopSequences,
+  };
 }
 
 /// Unified interface for on-device LLM inference engines (Core ML, MLX, LiteRT-LM, llama.cpp).

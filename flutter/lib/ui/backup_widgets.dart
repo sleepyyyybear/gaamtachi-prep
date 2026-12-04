@@ -387,7 +387,7 @@ class _WBackupKeyState extends State<WBackupKey> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            border: Border.all(color: WColors.line),
+            border: Border.all(color: WColors.lineFor(context)),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Wrap(

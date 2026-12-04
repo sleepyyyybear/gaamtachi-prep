@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 from typing import List, Optional
@@ -17,6 +19,11 @@ from .distributors.sqlite_corpus import SqliteCorpusDistributor
 from .models import DocType, Document, PermissionStatus
 from .processors.cleaner import ContentCleaner
 from .processors.triage import TriageClassifier, TriageDecision, load_raw_document, write_review_draft
+from .zvec_validation import (
+    assert_zvec_version_consistency,
+    validate_collection_with_flutter,
+)
+from .portable_zvec import ensure_portable_zvec_writer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("pipeline.cli")
@@ -176,6 +183,10 @@ def cmd_export_backend(args):
 def cmd_export_mobile(args):
     input_dir = Path(args.input_dir)
     bundle_path = Path(args.out_file)
+    pipeline_root = Path(__file__).resolve().parents[1]
+    flutter_root = pipeline_root.parent / "flutter"
+    ensure_portable_zvec_writer(pipeline_root)
+    zvec_version = assert_zvec_version_consistency(pipeline_root, flutter_root)
 
     print(f"Precomputing mobile knowledge base into {bundle_path}...")
     distributor = MobileZvecDistributor()
@@ -228,6 +239,20 @@ def cmd_export_mobile(args):
         print(f"Generated {len(chunks)} chunks. Building EmbeddingGemma 2/Zvec collection...")
         distributor.build_zvec_collection(chunks, collection_dir)
         package_zvec_bundle(collection_dir, bundle_path)
+        extracted_bundle = Path(temp_dir) / "bundle-validation"
+        with tarfile.open(bundle_path, "r:gz") as archive:
+            archive.extractall(extracted_bundle, filter="data")
+        bundled_collection = extracted_bundle / "knowledge_corpus.zvec"
+        if not bundled_collection.is_dir():
+            raise RuntimeError("Packaged mobile bundle has no Zvec collection directory")
+        if os.environ.get("PIPELINE_SKIP_FLUTTER_ZVEC_CHECK") == "1":
+            print("Deferring Flutter Zvec validation to the run wrapper.")
+        else:
+            validate_collection_with_flutter(
+                bundled_collection,
+                flutter_root,
+                zvec_version,
+            )
     print(f"Successfully exported mobile Zvec bundle to {bundle_path}!")
 
 

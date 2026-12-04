@@ -11,12 +11,14 @@ import 'package:gaamtachi/domain/home_state.dart';
 import 'package:gaamtachi/domain/projection.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/models/device_profile.dart';
+import 'package:gaamtachi/services/home_widget_service.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
 
 final _testNow = DateTime(2026, 10, 23, 20, 5);
 
 final _registeredRoutes = <String>[
+  R.login,
   R.main,
   R.companion,
   R.restore,
@@ -116,11 +118,51 @@ Future<void> _tapText(WidgetTester tester, String text) async {
     }
   }
   expect(finder, findsWidgets, reason: 'Missing tappable text: $text');
-  final target = finder.first;
-  try {
-    await tester.ensureVisible(target);
-  } catch (_) {}
-  await tester.tap(target, warnIfMissed: false);
+
+  // Never chain `.hitTestable()` or `.first` onto a finder whose base may be
+  // empty: `_FirstFinder` throws "Bad state: No element" instead of returning
+  // an empty result. Resolve a concrete hit-testable widget each pass instead.
+  Finder? resolveHitTarget() {
+    final matches = find.text(text).evaluate();
+    if (matches.isEmpty) return null;
+    final button = find.ancestor(
+      of: find.byElementPredicate(
+        (element) => identical(element, matches.first),
+      ),
+      matching: find.byWidgetPredicate((widget) => widget is ButtonStyleButton),
+    );
+    final base = button.evaluate().isNotEmpty ? button : find.text(text);
+    final hitCandidates = base.hitTestable().evaluate();
+    if (hitCandidates.isEmpty) return null;
+    return find.byElementPredicate(
+      (element) => identical(element, hitCandidates.first),
+    );
+  }
+
+  await tester.ensureVisible(finder.first);
+  await tester.pumpAndSettle(const Duration(milliseconds: 50));
+
+  var target = resolveHitTarget();
+  for (var i = 0; i < 8 && target == null; i++) {
+    final matches = find.text(text).evaluate();
+    if (matches.isEmpty) break;
+    final scrollable = find.ancestor(
+      of: find.byElementPredicate(
+        (element) => identical(element, matches.first),
+      ),
+      matching: find.byType(Scrollable),
+    );
+    if (scrollable.evaluate().isEmpty) break;
+    await tester.drag(scrollable.first, const Offset(0, -120));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    target = resolveHitTarget();
+  }
+  expect(
+    target,
+    isNotNull,
+    reason: 'Tappable control is not hit-testable after scrolling: $text',
+  );
+  await tester.tap(target!);
   await tester.pumpAndSettle(const Duration(milliseconds: 100));
   expect(tester.takeException(), isNull);
 }
@@ -167,6 +209,11 @@ Future<void> _enterField(
   } catch (_) {}
   await tester.enterText(finder, value);
   await tester.pump();
+  // Integration tests use the real text input, so a focused field raises the
+  // OS keyboard which can cover controls below it. Drop focus and let the
+  // keyboard dismissal settle before continuing.
+  tester.binding.focusManager.primaryFocus?.unfocus();
+  await tester.pumpAndSettle(const Duration(milliseconds: 100));
 }
 
 Future<void> _tapBottomNav(
@@ -195,8 +242,9 @@ Finder _petChatInput() => find.byWidgetPredicate(
 );
 
 void _expectFeatureTabs(WidgetTester tester) {
+  final roomLabel = tr('Room');
   final tabs = find.ancestor(
-    of: find.text('Room'),
+    of: find.text(roomLabel),
     matching: find.byType(WTabs),
   );
   expect(tabs, findsOneWidget);
@@ -207,7 +255,8 @@ void _expectFeatureTabs(WidgetTester tester) {
     ('Shop', Icons.storefront_outlined),
     ('Rewards', Icons.card_giftcard),
   ];
-  for (final (label, icon) in expected) {
+  for (final (labelKey, icon) in expected) {
+    final label = tr(labelKey);
     final labelFinder = find.descendant(of: tabs, matching: find.text(label));
     expect(labelFinder, findsOneWidget);
     expect(
@@ -300,8 +349,9 @@ void _assertEventLogged(AppStore store, EventType type) {
   );
 }
 
-void main() {
+Future<void> main() async {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  await HomeWidgetService.initialize();
 
   setUp(() {
     L10n.lang = AppLang.en;
@@ -375,6 +425,7 @@ void main() {
         // AND low-supply warning can be refilled
         await _tapBottomNav(tester, 'Home');
         await _tapText(tester, 'I picked up more pills');
+        expect(find.text('Picked up more pills?'), findsOneWidget);
         await _enterField(tester, 'Pills picked up', '30');
         await _tapText(tester, 'Add them');
         expect(store.pillsLeft, 59);
@@ -1206,10 +1257,10 @@ void main() {
         await _setupDailyPill(tester, store);
         await store.setWidgetEnabled(true);
         await _tapText(tester, 'I took it');
-        await _tapText(tester, 'Home');
+        await _tapBottomNav(tester, 'Home');
         await _tapText(tester, 'I skipped');
         await _tapText(tester, 'Done');
-        await _tapText(tester, 'Home');
+        await _tapBottomNav(tester, 'Home');
 
         // WHEN reading the display record
         final schemaVersion = await HomeWidget.getWidgetData<int>(

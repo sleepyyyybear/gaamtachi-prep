@@ -29,9 +29,11 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 build/
+/models/
 coverage/
 .widget_preview/
 
 # Symbolication and obfuscation outputs
 app.*.symbols
 app.*.map.json
+.dart_tool/**

@@ -355,89 +355,95 @@ Future<LoadedModels> loadModels({
       }
     }
 
-    final eb = ModelSpec.tryParse(m['embedding']);
-    if (eb != null) {
-      final modelFile = await ctx(eb).file('model');
-      if (modelFile != null) {
-        try {
-          final modelId =
-              eb.config['model_id']?.toString() ??
-              'google/embeddinggemma-2';
-          final dims = (eb.config['dims'] as num?)?.toInt() ?? 768;
-          ragEmbedding = await ctx(
-            eb,
-          ).embedding(modelFile, modelId: modelId, dims: dims);
-        } catch (e) {
-          report.notes.add('embedding (${eb.kind}) failed to load: $e');
-        }
-      }
-    }
-
-    final lb = ModelSpec.tryParse(m['llm']);
-    if (lb != null) {
-      final modelFile = await verify(lb.files['model'] ?? '');
-      if (modelFile != null) {
-        try {
-          final profile = deviceProfile ?? DeviceProfiler.current();
-          llmEngine = await LlmEngineFactory.loadWithFallback(
-            profile: profile,
-            modelPath: modelFile.path,
-            ggufFallbackModelPath: lb.runtime == 'gguf' ? modelFile.path : null,
-            forceLlamaCpp: lb.runtime == 'gguf',
-            config: lb.config,
-          );
-          if (llmEngine != null && llmEngine.isLoaded) {
-            report.llmOn = true;
-            report.llmBackend = llmEngine.backendType.name;
+    if (kLocalAiAlphaEnabled) {
+      final eb = ModelSpec.tryParse(m['embedding']);
+      if (eb != null) {
+        final modelFile = await ctx(eb).file('model');
+        if (modelFile != null) {
+          try {
+            final modelId =
+                eb.config['model_id']?.toString() ?? 'google/embeddinggemma-2';
+            final dims = (eb.config['dims'] as num?)?.toInt() ?? 768;
+            ragEmbedding = await ctx(
+              eb,
+            ).embedding(modelFile, modelId: modelId, dims: dims);
+          } catch (e) {
+            report.notes.add('embedding (${eb.kind}) failed to load: $e');
           }
-        } catch (e) {
-          report.notes.add('llm (${lb.kind}) failed to load: $e');
         }
       }
-    }
-    final rb = ModelSpec.tryParse(m['rag']);
-    if (rb != null) {
-      final collectionName = rb.files['collection'] ?? rb.files['db'] ?? '';
-      final collectionPath = p.normalize(p.join(d.path, collectionName));
-      final collectionDir = Directory(collectionPath);
-      if (collectionName.isEmpty || !p.isWithin(d.path, collectionPath)) {
-        report.notes.add('rag (zvec): invalid collection path');
-      } else if (!await collectionDir.exists()) {
-        report.notes.add('rag (zvec): collection directory missing');
-      } else {
-        try {
-          final embedModel =
-              ragEmbedding ??
-              (semantic is CosineSafetyNet ? semantic.model : null);
-          if (embedModel == null) {
-            report.notes.add('rag (zvec): embedding model unavailable');
-          } else {
-            final metadataFile = File(p.join(d.path, kBundledZvecMetadataFile));
-            if (!await metadataFile.exists()) {
-              report.notes.add('rag (zvec): bundle metadata missing');
+
+      final lb = ModelSpec.tryParse(m['llm']);
+      if (lb != null) {
+        final modelFile = await verify(lb.files['model'] ?? '');
+        if (modelFile != null) {
+          try {
+            final profile = deviceProfile ?? DeviceProfiler.current();
+            llmEngine = await LlmEngineFactory.loadWithFallback(
+              profile: profile,
+              modelPath: modelFile.path,
+              ggufFallbackModelPath: lb.runtime == 'gguf'
+                  ? modelFile.path
+                  : null,
+              forceLlamaCpp: lb.runtime == 'gguf',
+              config: lb.config,
+            );
+            if (llmEngine != null && llmEngine.isLoaded) {
+              report.llmOn = true;
+              report.llmBackend = llmEngine.backendType.name;
+            }
+          } catch (e) {
+            report.notes.add('llm (${lb.kind}) failed to load: $e');
+          }
+        }
+      }
+
+      final rb = ModelSpec.tryParse(m['rag']);
+      if (rb != null) {
+        final collectionName = rb.files['collection'] ?? rb.files['db'] ?? '';
+        final collectionPath = p.normalize(p.join(d.path, collectionName));
+        final collectionDir = Directory(collectionPath);
+        if (collectionName.isEmpty || !p.isWithin(d.path, collectionPath)) {
+          report.notes.add('rag (zvec): invalid collection path');
+        } else if (!await collectionDir.exists()) {
+          report.notes.add('rag (zvec): collection directory missing');
+        } else {
+          try {
+            final embedModel =
+                ragEmbedding ??
+                (semantic is CosineSafetyNet ? semantic.model : null);
+            if (embedModel == null) {
+              report.notes.add('rag (zvec): embedding model unavailable');
             } else {
-              final metadata = jsonDecode(await metadataFile.readAsString());
-              if (metadata is! Map<String, dynamic> ||
-                  metadata['format_version'] != 1 ||
-                  metadata['embedding_model_id'] != embedModel.id ||
-                  metadata['embedding_dims'] != embedModel.dims) {
-                report.notes.add(
-                  'rag (zvec): embedding model does not match bundle',
-                );
+              final metadataFile = File(
+                p.join(d.path, kBundledZvecMetadataFile),
+              );
+              if (!await metadataFile.exists()) {
+                report.notes.add('rag (zvec): bundle metadata missing');
               } else {
-                ragService =
-                    await (openRag ??
-                        (path, embedding) => ZvecRagKnowledgeService.open(
-                          collectionPath: path,
-                          embeddingModel: embedding,
-                        ))(collectionPath, embedModel);
-                report.ragOn = true;
-                report.ragRuntime = 'zvec';
+                final metadata = jsonDecode(await metadataFile.readAsString());
+                if (metadata is! Map<String, dynamic> ||
+                    metadata['format_version'] != 1 ||
+                    metadata['embedding_model_id'] != embedModel.id ||
+                    metadata['embedding_dims'] != embedModel.dims) {
+                  report.notes.add(
+                    'rag (zvec): embedding model does not match bundle',
+                  );
+                } else {
+                  ragService =
+                      await (openRag ??
+                          (path, embedding) => ZvecRagKnowledgeService.open(
+                            collectionPath: path,
+                            embeddingModel: embedding,
+                          ))(collectionPath, embedModel);
+                  report.ragOn = true;
+                  report.ragRuntime = 'zvec';
+                }
               }
             }
+          } catch (e) {
+            report.notes.add('rag (zvec) failed to load: $e');
           }
-        } catch (e) {
-          report.notes.add('rag (zvec) failed to load: $e');
         }
       }
     }

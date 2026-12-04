@@ -45,6 +45,35 @@ void main() {
       );
     });
 
+    test('provisionModels requires explicit URLs or repository', () async {
+      final requests = <Uri>[];
+      final client = MockClient((request) async {
+        requests.add(request.url);
+        return http.Response('Not Found', 404);
+      });
+      final service = ModelDownloadService(client: client);
+
+      await expectLater(
+        service.provisionModels(modelsDir: tempDir),
+        throwsA(isA<StateError>()),
+      );
+
+      final modelContent = 'model content';
+      final modelSha = sha256.convert(utf8.encode(modelContent)).toString();
+      final manifestContent = jsonEncode({
+        'sha256': {'model.gguf': modelSha},
+      });
+      await expectLater(
+        service.provisionModels(
+          modelsDir: tempDir,
+          manifestJson: manifestContent,
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(requests, isEmpty);
+    });
+
     test(
       'downloadFile downloads content and verifies SHA-256 successfully',
       () async {
@@ -169,6 +198,7 @@ void main() {
 
         await service.provisionModels(
           modelsDir: tempDir,
+          repo: 'test/models',
           onProgress: progressList.add,
         );
 
@@ -209,10 +239,14 @@ void main() {
         await service.provisionModels(
           modelsDir: tempDir,
           manifestJson: manifestContent,
-          customFileUrls: {'embeddinggemma.gguf': 'https://models.example/embeddinggemma.gguf'},
+          customFileUrls: {
+            'embeddinggemma.gguf': 'https://models.example/embeddinggemma.gguf',
+          },
         );
 
-        expect(requests, [Uri.parse('https://models.example/embeddinggemma.gguf')]);
+        expect(requests, [
+          Uri.parse('https://models.example/embeddinggemma.gguf'),
+        ]);
         expect(await service.isProvisioned(modelsDir: tempDir), isTrue);
         expect(
           await File('${tempDir.path}/manifest.json').readAsString(),
@@ -253,7 +287,7 @@ void main() {
         // Note: loadModels will try to open LlamaCppEngine on qwen.gguf, which won't parse
         // a dummy string, but AppStore handles error and completes download phase.
         // We verify the downloader runs and updates state cleanly.
-        await service.provisionModels(modelsDir: tempDir);
+        await service.provisionModels(modelsDir: tempDir, repo: 'test/models');
         expect(await service.isProvisioned(modelsDir: tempDir), isTrue);
       },
     );

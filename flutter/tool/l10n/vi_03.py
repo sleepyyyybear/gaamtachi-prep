@@ -11,7 +11,6 @@ VI = {
 "Encrypted backup": "Sao lưu được mã hóa",
 "Delete my backup": "Xóa bản sao lưu của tôi",
 "What you agreed to": "Những gì bạn đã đồng ý",
-"Agreed [DATE]": "Đã đồng ý [NGÀY]",
 "Not agreed": "Chưa đồng ý",
 "Sharing with human review": "Chia sẻ để người thật xem lại",
 "Asked each time": "Hỏi mỗi lần",

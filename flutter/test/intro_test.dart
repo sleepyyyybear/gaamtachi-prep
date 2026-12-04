@@ -31,6 +31,12 @@ void main() {
     expect(find.text('What stays on your phone'), findsNothing);
   });
 
+  testWidgets('login route opens the existing sign-in screen', (t) async {
+    await open(t, R.login);
+    expect(t.takeException(), isNull);
+    expect(find.text('Continue without signing in'), findsOneWidget);
+  });
+
   testWidgets('the walkthrough makes no claim the app does not keep', (t) async {
     // Words to avoid: promises about the cloud or about sharing that the app does not make.
     await open(t, R.intro2);

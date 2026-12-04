@@ -5,12 +5,12 @@ import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/store/app_store.dart';
 
 AppEvent ev(String id, DateTime at, {DateTime? rec}) => AppEvent(
-      id: id,
-      type: EventType.doseTaken,
-      tag: defaultTag(EventType.doseTaken),
-      occurredAt: at,
-      recordedAt: rec ?? at,
-    );
+  id: id,
+  type: EventType.doseTaken,
+  tag: defaultTag(EventType.doseTaken),
+  occurredAt: at,
+  recordedAt: rec ?? at,
+);
 
 void main() {
   group('event json', () {
@@ -53,20 +53,38 @@ void main() {
   });
 
   group('store persistence', () {
-    test('actions are written in order and hydrate rebuilds the same state', () async {
-      final repo = InMemoryEventRepository();
-      final a = AppStore(repo: repo); // demo seed, in memory only
-      a.logDose();
-      await a.flush();
-      // The seed is not persisted, only new actions are.
-      final stored = await repo.loadAll();
-      expect(stored.length, 1);
-      expect(stored.single.type, EventType.doseTaken);
+    test(
+      'actions are written in order and hydrate rebuilds the same state',
+      () async {
+        final repo = InMemoryEventRepository();
+        final a = AppStore(repo: repo); // demo seed, in memory only
+        a.logDose();
+        await a.flush();
+        // The seed is not persisted, only new actions are.
+        final stored = await repo.loadAll();
+        expect(stored.length, 1);
+        expect(stored.single.type, EventType.doseTaken);
 
-      final b = AppStore(repo: repo, seedDemo: false);
-      await b.hydrate();
-      expect(b.log.length, 1);
-    });
+        final b = AppStore(repo: repo, seedDemo: false);
+        await b.hydrate();
+        expect(b.log.length, 1);
+      },
+    );
+
+    test(
+      'appearance setting is restored from persisted setting events',
+      () async {
+        final repo = InMemoryEventRepository();
+        final a = AppStore(repo: repo, seedDemo: false);
+        a.setAppearanceMode(AppearanceMode.dark);
+        await a.flush();
+
+        final b = AppStore(repo: repo, seedDemo: false);
+        await b.hydrate();
+
+        expect(b.appearanceMode, AppearanceMode.dark);
+      },
+    );
 
     test('deleteAccount clears the repository', () async {
       final repo = InMemoryEventRepository();

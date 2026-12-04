@@ -1,6 +1,6 @@
 .PHONY: tidy test run initdb migrate ingest seed up down build logs pubmed ingest-pubmed books ingest-books
 tidy:    ; go mod tidy
-test:    ; go vet ./... && go test ./...
+test:    ; go vet -tags=integration ./... && go test -count=1 -tags=integration ./...
 up:      ; docker compose -f deploy/docker-compose.yml up -d --wait
 down:    ; docker compose -f deploy/docker-compose.yml down
 build:   ; docker compose -f deploy/docker-compose.yml build

@@ -234,7 +234,7 @@ requires-dist = [
     { name = "tqdm" },
     { name = "transformers" },
     { name = "typer" },
-    { name = "zvec" },
+    { name = "zvec", specifier = "==0.8.0" },
 ]
 provides-extras = ["dev"]
 
@@ -1536,18 +1536,18 @@ wheels = [
 
 [[package]]
 name = "zvec"
-version = "0.8.1"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/17/45/b50194cab89385480160ce9050cd0dfbeb43929a4dfef63a477faf97df7b/zvec-0.8.1-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:b54dde3d6ca1dbe9f637ba2476fc29995e7f6d6b6d9e8e9977a338468c6d2305", size = 11428191, upload-time = "2026-11-09T06:31:35.473Z" },
-    { url = "https://files.pythonhosted.org/packages/04/1f/8c84bd52c005976d5b37ba4971d8ae13781314163b585b1c0af5c43fdc17/zvec-0.8.1-cp314-cp314-macosx_11_0_x86_64.whl", hash = "sha256:9f7821ef154e0bf8b4fb065a5176f1ab8194b8a58762a0e1892eb01a02142337", size = 12768664, upload-time = "2026-11-09T10:56:00.292Z" },
-    { url = "https://files.pythonhosted.org/packages/6c/c6/791d5a023982ed7085e37be6432178d32c38e9329a098d6200d6fbb3c49e/zvec-0.8.1-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:f75ab07b539e22a4373c0bc8abc451c9e2917f97fdb40dc99cbedc67af7f7902", size = 16157799, upload-time = "2026-11-09T07:33:05.68Z" },
-    { url = "https://files.pythonhosted.org/packages/c6/28/4c338fac410d2187b378a2d0a040ce9e3d3fe08673f3a61c3bbb5e2a9163/zvec-0.8.1-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:9e75b7c4a75bf735201508c348e037db2c909646e4ae2d5d2498cfce9b610f36", size = 17806626, upload-time = "2026-11-09T08:22:02.334Z" },
-    { url = "https://files.pythonhosted.org/packages/51/4f/3beaa5fbdb9571dae486e9ec6d67388785030afa676428e8189e4ec669f5/zvec-0.8.1-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:739a15781ac5992d7753a970db1c9e73e01bda22be4d226ce58fc38373c1c310", size = 17277743, upload-time = "2026-11-09T07:33:08.558Z" },
-    { url = "https://files.pythonhosted.org/packages/c4/d0/436b7196db1591ac69ee504449dee6ebf90147df952ef4174d5aedfec009/zvec-0.8.1-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:6514f41016de8a7ed8ff844db6dfb66a41e475f96ba14e3a080877bee505119a", size = 18629180, upload-time = "2026-11-09T08:22:05.542Z" },
-    { url = "https://files.pythonhosted.org/packages/f7/55/ec998690a62401d0a57346fd2b1060fed5273cf878b3f0373f1f9fd757c2/zvec-0.8.1-cp314-cp314-win_amd64.whl", hash = "sha256:219566d7d055de759c3edd53924ca7bbf6a2118e4b2b1c5bac24017907d1a5c6", size = 12250683, upload-time = "2026-11-09T14:58:36.161Z" },
-    { url = "https://files.pythonhosted.org/packages/af/31/ca68d72573993e89aeef68a96544d803717a038a70d9f1b9d9f09b6ea1e6/zvec-0.8.1-cp314-cp314-win_arm64.whl", hash = "sha256:52889314979e35cdbdcb656fce6753a01a5090c4ff8efbefba752c61469ebba5", size = 11527065, upload-time = "2026-11-09T14:58:38.495Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/4a/5d7ad5b0f8d35a37e03fa8b5c1f655de36837f260c2b2d3006ffe4529019/zvec-0.8.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:b584e2e38079f475316974454f25ff35ae0a0aa50f27a4da91f53985fe3d9dce", size = 11312642, upload-time = "2026-10-21T06:12:38.486Z" },
+    { url = "https://files.pythonhosted.org/packages/ea/cc/b5a88c5a3f970fec2085f247353d2d2724d62184e204dc8e6505ff17b945/zvec-0.8.0-cp314-cp314-macosx_11_0_x86_64.whl", hash = "sha256:45452d9f1909bd43efd572363da5fbd76ad8117013fe158c30d8d820b1e3a24a", size = 12496892, upload-time = "2026-10-21T12:05:24.243Z" },
+    { url = "https://files.pythonhosted.org/packages/07/cd/526370cbbbfb2b08afb0192a98d4360c283727fe91ff81739c024761a35a/zvec-0.8.0-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:e8ab1512c1129af735d8669d5e736f268c333922170e61420c1bdef078ffe98b", size = 16017322, upload-time = "2026-10-21T07:38:52.392Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/05/daad1f52ef330ebc7ff94f4038ce09899fb5f7d90e31d29586c2b666372e/zvec-0.8.0-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:f82b991b1b03ccc90e1e8928b49a4373e5be559e66131bf4197a2d1504faf734", size = 18133253, upload-time = "2026-10-21T07:53:52.526Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/20/f76bf18791fc7e786578e2b1c1113d361554c9b7c3f10da3f328b6a91d37/zvec-0.8.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:b5431d288e6bf0925108bbe91672688cabec1ed895fa13ee482a553dbe7fba70", size = 17125411, upload-time = "2026-10-21T07:38:54.943Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/1c/1283c692711b12576efd700c78e67e035c21a5170207e856e6055c01c031/zvec-0.8.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:effa566b434fc0a9b8440343ce4fe97199b113f76909c2a76cbf338dc0a1b3d9", size = 18959198, upload-time = "2026-10-21T07:53:55.564Z" },
+    { url = "https://files.pythonhosted.org/packages/02/3f/f56e0a999d2ec9a2f7c665ac39930a2485a2ecb5d4e70d2aee198b877c39/zvec-0.8.0-cp314-cp314-win_amd64.whl", hash = "sha256:867a0aab4f2d7bebec04a8296b7afa918078a783c9decc20919156b83bf506eb", size = 12658403, upload-time = "2026-10-21T08:38:29.433Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/1d/11ad963810fe132d05fa0e1b8304e3ad9cb7debc48d4288bf3e318711081/zvec-0.8.0-cp314-cp314-win_arm64.whl", hash = "sha256:b6dcad0cacf520c23f129e44a6c9ffd9df41f5543b87e5f2808198bc281c30d5", size = 11567310, upload-time = "2026-10-21T08:38:31.779Z" },
 ]

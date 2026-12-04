@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
+import '../../models/device_profile.dart';
 import '../kit.dart';
 
 /// Settings
@@ -39,6 +40,7 @@ class SettingsScreen extends StatelessWidget {
           to: R.backup,
         ),
         WRow('My devices', to: R.devices),
+        WRow('Appearance', to: R.appearance),
         WRow('Language', to: R.language),
         WRow('Log out', to: R.logOut),
         WRow('Delete my account and data', to: R.deleteAccount),
@@ -233,25 +235,24 @@ class PerformanceScreen extends StatelessWidget {
         WRadio('Saver', selected: false, sub: 'Written phrases, no generation'),
         WRadio('Minimal', selected: false, sub: 'Reminders and logging only'),
         WSwitch('Download models on Wi-Fi only', on: true, setting: 'wifiOnly'),
-        if (hasModel)
-          WNote(
-            'On-device AI model is loaded (${s.llm!.backendType.name})',
-            tone: 'good',
-          )
-        else if (s.isDownloadingModel)
-          WCard(
-            children: [
-              WS('Downloading AI Companion Model…'),
-              WP(
-                s.modelDownloadStatus ??
-                    '${(s.modelDownloadProgress * 100).toStringAsFixed(0)}%',
-              ),
-            ],
-          )
-        else ...[
-          WBtn('Set up on-device AI in Gaâmtachi chat', to: R.ask),
-          if (s.modelDownloadError != null)
-            WNote(s.modelDownloadError!, tone: 'warn'),
+        if (kLocalAiAlphaEnabled) ...[
+          if (hasModel)
+            WNote(
+              'On-device AI model is loaded (${s.llm!.backendType.name})',
+              tone: 'good',
+            )
+          else if (s.isDownloadingModel)
+            WCard(
+              children: [
+                WS('Downloading language models…'),
+                WP('${(s.modelDownloadProgress * 100).toStringAsFixed(0)}%'),
+              ],
+            )
+          else ...[
+            WBtn('Set up on-device AI in Gaâmtachi chat', to: R.ask),
+            if (s.modelDownloadError != null)
+              WNote(s.modelDownloadError!, tone: 'warn'),
+          ],
         ],
         WNote('Safety help works in every mode.', tone: 'good'),
       ],
@@ -342,6 +343,23 @@ class LanguageScreen extends StatelessWidget {
         WS(
           'Safety help and reminders work in both languages. Some wording is still being reviewed.',
         ),
+        WBtn('Done', to: kBack, primary: true),
+      ],
+    );
+  }
+}
+
+/// Appearance
+class AppearanceScreen extends StatelessWidget {
+  const AppearanceScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return WScaffold(
+      title: 'Appearance',
+      children: [
+        WH('Appearance'),
+        WAppearancePicker(),
         WBtn('Done', to: kBack, primary: true),
       ],
     );

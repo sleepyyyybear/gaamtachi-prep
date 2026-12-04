@@ -271,6 +271,11 @@ void main() {
       const params = LlmGenerationParams(maxTokens: 64, temperature: 0.5);
       expect(params.toJson()['max_tokens'], 64);
       expect(params.toJson()['temperature'], 0.5);
+      expect(params.toJson()['top_k'], 20);
+      expect(params.toJson()['top_p'], 0.8);
+      expect(params.toJson()['min_p'], 0.0);
+      expect(params.toJson()['presence_penalty'], 1.5);
+      expect(const LlmGenerationParams().toJson()['temperature'], 0.7);
     });
 
     test('Fake engine completes and generates text properly', () async {

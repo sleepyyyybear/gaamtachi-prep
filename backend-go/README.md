@@ -159,16 +159,12 @@ are committed.
 - Genkit traces hold prompts and answers. No exporter is configured, and `GENKIT_ENV=dev` is **refused** when `APP_ENV=production`.
 - Only `sub` is read from identity tokens; stored identity is `HMAC(key, provider:sub)`; session tokens are stored as SHA-256 only.
 
-## Verification status — read this
+## Testing the Go backend
 
-**Compiled and tested here (stdlib only, Go 1.24):** `sparse`, `auth`, `config` (vet only), `advisor`, `httpapi`, `rerank`, `corpus`, `pubmed`, `seed`. Those tests cover the spec's §5.5 and §9.4 lists that do not need a database: verification cases, nonce rules, refund-on-failure, cap, consent/erase semantics, guard rules, no-evidence 422, retry-then-500, log-leak checks.
+Run the full test suite from `backend-go/` with Docker available:
 
-**Written but never compiled:** the `pubmed`, `seed` and initdb-seed code in `cmd/advisor`, `store` (MySQL, now with `go-sql-driver/mysql`), `search`, `llm`, `flows`, `cmd/advisor`. The Go module proxy is unreachable from the build sandbox and Genkit/Qdrant need Go 1.25 (sandbox has 1.24). I read both libraries' source to write them, but expect a few compile errors on the first `go build`. Things to check first:
+```bash
+make test
+```
 
-1. `ai.WithConfig(map[string]any{...})` accepted by the SDK-config model (`temperature`, `max_tokens`).
-2. Embedder `Options` as a map (`dimensions`, `extra.input_type`, `extra.truncate`).
-3. Resolution of model names with a slash (`chat/vendor/model`) through `OpenAICompatible.ResolveAction`.
-4. Qdrant: `Modifier_Idf.Enum()`, `NewPointsSelectorFilter`, and that a keyword payload index on `language`/`document_id` is created.
-5. SQL in `store` and `store.InitDatabase` (usage upsert with `IF(question_count < cap, ...)` read through `RowsAffected`, consent upsert, `CREATE USER ... IDENTIFIED BY ?` over `interpolateParams`), best run against a real MySQL 8.4 with the spec's parallel-request test (20 requests at count 29 → one success). The `dbinit` package (statement plan, name validation, password kept out of SQL) is stdlib-only and its tests pass.
-
-**Not built yet:** `/metrics`, a MySQL/Qdrant integration test suite, the Google/Apple end-to-end test with real tokens, and the daily job beyond `Cleanup`.
+This runs `go vet` and the full Go test suite with the `integration` build tag. In addition to unit tests, Testcontainers starts disposable MySQL 8.4 and Qdrant containers for integration tests, then removes them when the tests finish. The integration tests cover MySQL migrations and persistence (including consent, erasure, usage refunds and the concurrent usage cap), Qdrant indexing and search, and the composed in-process HTTP advisor flow. Model requests go to a deterministic local OpenAI-compatible test server; no provider credentials or paid API calls are needed.

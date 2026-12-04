@@ -37,20 +37,30 @@ class _GaamtachiAppState extends State<GaamtachiApp>
     with WidgetsBindingObserver {
   late final AppStore _store = widget.store ?? AppStore();
   AppLang _lang = L10n.lang;
+  late AppearanceMode _appearance;
   bool _covered = false; // app not in front and the person asked to hide it
   bool _locked = false; // the PIN screen is up
   bool _petOnly = false; // only the pet is showing
   final GlobalKey<NavigatorState> _nav = GlobalKey<NavigatorState>();
 
-  // Only a language change rebuilds the whole app; everything else listens on its own.
   void _onStore() {
-    if (L10n.lang != _lang) setState(() => _lang = L10n.lang);
-    if (_store.locked != _locked || _store.petOnly != _petOnly) {
+    final lang = L10n.lang;
+    final appearance = _store.appearanceMode;
+    final locked = _store.locked;
+    final petOnly = _store.petOnly;
+    if (locked != _locked || petOnly != _petOnly) {
       FocusManager.instance.primaryFocus
           ?.unfocus(); // no keyboard left open under the lock
+    }
+    if (lang != _lang ||
+        appearance != _appearance ||
+        locked != _locked ||
+        petOnly != _petOnly) {
       setState(() {
-        _locked = _store.locked;
-        _petOnly = _store.petOnly;
+        _lang = lang;
+        _appearance = appearance;
+        _locked = locked;
+        _petOnly = petOnly;
       });
     }
   }
@@ -58,6 +68,7 @@ class _GaamtachiAppState extends State<GaamtachiApp>
   @override
   void initState() {
     super.initState();
+    _appearance = _store.appearanceMode;
     WidgetsBinding.instance.addObserver(this);
     _store.addListener(_onStore);
   }
@@ -101,6 +112,13 @@ class _GaamtachiAppState extends State<GaamtachiApp>
         locale: Locale(_lang.name),
         supportedLocales: const [Locale('en'), Locale('vi')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: buildTheme(dark: false),
+        darkTheme: buildTheme(dark: true),
+        themeMode: switch (_appearance) {
+          AppearanceMode.system => ThemeMode.system,
+          AppearanceMode.light => ThemeMode.light,
+          AppearanceMode.dark => ThemeMode.dark,
+        },
         builder: (context, child) => WWebFrame(
           enabled: widget.webFrame ?? kIsWeb,
           child: Stack(
@@ -130,9 +148,9 @@ class _GaamtachiAppState extends State<GaamtachiApp>
             ],
           ),
         ),
-        theme: buildTheme(dark: false),
         initialRoute: widget.initialRoute,
         routes: {
+          R.login: (_) => const MainScreen(),
           R.home: (_) => const HomeRouterScreen(),
           R.main: (_) => const MainScreen(),
           R.companion: (_) => const CompanionScreen(),
@@ -202,6 +220,7 @@ class _GaamtachiAppState extends State<GaamtachiApp>
           R.petTone: (_) => const PetToneScreen(),
           R.logOut: (_) => const LogOutScreen(),
           R.language: (_) => const LanguageScreen(),
+          R.appearance: (_) => const AppearanceScreen(),
           R.deleteAccount: (_) => const DeleteAccountScreen(),
         },
       ),

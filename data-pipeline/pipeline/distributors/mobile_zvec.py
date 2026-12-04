@@ -12,6 +12,7 @@ import tempfile
 from typing import List, Optional
 
 from ..models import Chunk, DocType, Document
+from ..zvec_alignment import assert_portable_index_alignment
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ def package_zvec_bundle(collection_dir: Path, bundle_path: Path) -> Path:
     bundle_path = bundle_path.resolve()
     if not collection_dir.is_dir() or not (collection_dir / "manifest.3").is_file():
         raise ValueError(f"Not a complete Zvec collection: {collection_dir}")
+    assert_portable_index_alignment(collection_dir)
 
     bundle_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -307,6 +309,7 @@ class MobileZvecDistributor:
         finally:
             collection.close()
 
+        assert_portable_index_alignment(out_collection_path)
         logger.info("Successfully built Zvec collection at %s with %d chunks", out_collection_path, len(chunks))
         return out_collection_path
 

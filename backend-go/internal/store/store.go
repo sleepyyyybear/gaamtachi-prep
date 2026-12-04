@@ -175,6 +175,9 @@ func (s *Store) month() time.Time {
 // RowsAffected tells the outcome (the connection runs with clientFoundRows=false):
 // 1 = first question of the month, 2 = count raised, 0 = at the cap, nothing changed.
 func (s *Store) TakeUsage(ctx context.Context, subject []byte) (bool, error) {
+	if s.monthCap <= 0 {
+		return false, nil
+	}
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO advisor_usage (subject_hash, month, question_count) VALUES (?, ?, 1)
 		 ON DUPLICATE KEY UPDATE question_count = IF(question_count < ?, question_count + 1, question_count)`,

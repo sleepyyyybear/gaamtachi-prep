@@ -194,7 +194,7 @@ scr(G,'HomeInjection','Home: injection',[BUB('Next visit is coming up.'),PET('Ga
  CARD(S('Next injection'),H('{{nextInjection}}'),P('Your clinic gives the injection.'),BTN('I got my injection',None,True,act='injDone'),BTN('Change the date','setupInjection'),BTN('Find a clinic','clinicList')),
  STATS(('3','Visits done','So far'),('{{together}} days','Together','Never resets')),HOMECOIN],nav=0,help=True)
 scr(G,'HomeEvent','Home: 2-1-1',[BUB('Ready when you are.'),PET('Gaâmtachi ready'),
- CARD(H('No plan right now'),P('{{pillsLeft}} pills left · next HIV test [DATE]'),BTN('I\'m planning sex: start 2-1-1','planStart',True),BTN('Log an exposure','logExposure')),
+ CARD(H('No plan right now'),P('{{pillsLeft}} pills left · next HIV test: {{nextTestReminderText}}'),BTN('I\'m planning sex: start 2-1-1','planStart',True),BTN('Log an exposure','logExposure')),
  LINK('I picked up more pills',None,act='openAddPills'),LINK('I had an HIV test',None,act='openLogTest'),LINK('Open my mission','mission'),HOMECOIN],nav=0,help=True)
 
 # ---------- dose_flow
