@@ -16,6 +16,7 @@ import '../services/phone_dialer.dart';
 import '../services/pin_guard.dart';
 import '../services/privacy_screen.dart';
 import '../services/speech_recognizer.dart';
+import '../services/background_backup.dart';
 import '../services/workmanager_background_backup.dart';
 import '../store/app_store.dart';
 import 'backup_wiring.dart';
@@ -29,7 +30,9 @@ Future<AppStore> openProductionStore() async {
   final backupFuture = openBackupService();
   final reminders = LocalNotificationsScheduler();
   final remindersInitFuture = reminders.init();
-  const background = WorkmanagerBackgroundBackup();
+  final BackgroundBackup background = kBackupEnabled
+      ? const WorkmanagerBackgroundBackup()
+      : const NoopBackgroundBackup();
   final backgroundInitFuture = background.init();
 
   final backup = await backupFuture;
@@ -40,7 +43,7 @@ Future<AppStore> openProductionStore() async {
   final store = AppStore(
     repo: repo,
     reminders: reminders,
-    backup: backup,
+    backup: kBackupEnabled ? backup : null,
     backupChoices: backupChoicesForThisPhone(),
     session: session,
     background: background,
@@ -90,8 +93,10 @@ Future<AppStore> openProductionStore() async {
         .loadConfig(), // accepted settings now, check for a newer signed file in the background
     store.loadClinics(), // cached list now, refresh in the background
   ]);
-  unawaited(
-    store.syncBackup(),
-  ); // learns at once if another phone became the active one
+  if (kBackupEnabled) {
+    unawaited(
+      store.syncBackup(),
+    ); // learns at once if another phone became the active one
+  }
   return store;
 }

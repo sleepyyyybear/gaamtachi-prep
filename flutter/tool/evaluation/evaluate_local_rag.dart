@@ -91,7 +91,7 @@ Options:
 
 Set OPENAI_API_URL to the shared API base URI (for example, https://host/v1),
 and OPENAI_API_KEY when the endpoint requires bearer authentication.
-OPENAI_CHAT_MODEL defaults to the endpoint model ID Qwen3.5-0.8B-IQ4_NL
+OPENAI_CHAT_MODEL defaults to the endpoint model ID VisionPsy2-850M-q4_k_m-imat
 (without the .gguf file extension), and OPENAI_EMBEDDING_MODEL defaults to
 embeddinggemma-2-UD-Q4_K_XL; set either variable when the endpoint uses another ID.
 The Zvec macOS library is located from the package SDK cache automatically;

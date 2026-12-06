@@ -14,25 +14,34 @@ class WorkmanagerBackgroundBackup implements BackgroundBackup {
 
   @override
   // isInDebugMode removed in workmanager 0.10 — use WorkmanagerDebug handlers instead.
-  Future<void> init() => Workmanager().initialize(backupCallbackDispatcher);
+  Future<void> init() => kBackupEnabled
+      ? Workmanager().initialize(backupCallbackDispatcher)
+      : Future<void>.value();
 
   @override
-  Future<void> schedule() => Workmanager().registerPeriodicTask(
-        kBackupTaskName,
-        kBackupTaskName,
-        frequency: const Duration(hours: 24),
-        // Not right away: a first run at a random-looking time, so uploads do not line up
-        // with when the person last used the app.
-        initialDelay: const Duration(hours: 6),
-        constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
-        // v0.10: registerPeriodicTask uses ExistingPeriodicWorkPolicy, not ExistingWorkPolicy.
-        existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
-        backoffPolicy: BackoffPolicy.exponential,
-        backoffPolicyDelay: const Duration(minutes: 15),
-      );
+  Future<void> schedule() => !kBackupEnabled
+      ? Future<void>.value()
+      : Workmanager().registerPeriodicTask(
+          kBackupTaskName,
+          kBackupTaskName,
+          frequency: const Duration(hours: 24),
+          // Not right away: a first run at a random-looking time, so uploads do not line up
+          // with when the person last used the app.
+          initialDelay: const Duration(hours: 6),
+          constraints: Constraints(
+            networkType: NetworkType.connected,
+            requiresBatteryNotLow: true,
+          ),
+          // v0.10: registerPeriodicTask uses ExistingPeriodicWorkPolicy, not ExistingWorkPolicy.
+          existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+          backoffPolicy: BackoffPolicy.exponential,
+          backoffPolicyDelay: const Duration(minutes: 15),
+        );
 
   @override
-  Future<void> cancel() => Workmanager().cancelByUniqueName(kBackupTaskName);
+  Future<void> cancel() => kBackupEnabled
+      ? Workmanager().cancelByUniqueName(kBackupTaskName)
+      : Future<void>.value();
 }
 
 /// Runs in its own isolate when the system wakes the app for the job.

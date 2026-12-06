@@ -1,3 +1,4 @@
+import '../app/backup_flags.dart';
 import '../data/backup/backup_provider.dart';
 import '../data/backup/backup_service.dart';
 import '../domain/events.dart';
@@ -52,10 +53,12 @@ bool backupAllowed(List<AppEvent> log) {
   var switchedOff = false;
   final sorted = List<AppEvent>.of(log)..sort(compareEvents);
   for (final e in sorted) {
-    if (e.type == EventType.consentChanged && e.get<String>('scope') == 'backup') {
+    if (e.type == EventType.consentChanged &&
+        e.get<String>('scope') == 'backup') {
       consent = e.get<bool>('value') ?? false;
     }
-    if (e.type == EventType.settingChanged && e.get<String>('key') == 'backupOn') {
+    if (e.type == EventType.settingChanged &&
+        e.get<String>('key') == 'backupOn') {
       switchedOff = e.payload['value'] == false;
     }
   }
@@ -64,14 +67,23 @@ bool backupAllowed(List<AppEvent> log) {
 
 /// One run of the job. Does nothing unless backup is set up on this phone AND the log says
 /// the person still wants it. Never throws.
-Future<BackupTaskOutcome> runBackupTask(Future<BackupService> Function() open) async {
+Future<BackupTaskOutcome> runBackupTask(
+  Future<BackupService> Function() open,
+) async {
+  if (!kBackupEnabled) {
+    return BackupTaskOutcome.skipped;
+  }
   try {
     final service = await open();
     if (!await service.isEnabled()) return BackupTaskOutcome.skipped;
-    if (!backupAllowed(await service.repo.loadAll())) return BackupTaskOutcome.skipped;
+    if (!backupAllowed(await service.repo.loadAll()))
+      return BackupTaskOutcome.skipped;
     final r = await service.sync();
-    if (r.error is BackupDisplaced) return BackupTaskOutcome.skipped; // the app shows a notice when it opens
-    if (r.error is BackupAuthLost) return BackupTaskOutcome.skipped; // needs a person; the app says so when it opens
+    if (r.error is BackupDisplaced)
+      return BackupTaskOutcome.skipped; // the app shows a notice when it opens
+    if (r.error is BackupAuthLost)
+      return BackupTaskOutcome
+          .skipped; // needs a person; the app says so when it opens
     return r.ok ? BackupTaskOutcome.done : BackupTaskOutcome.failed;
   } catch (_) {
     return BackupTaskOutcome.failed;

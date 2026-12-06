@@ -18,7 +18,7 @@ class OpenAiCompatibleException implements Exception {
 }
 
 class OpenAiCompatibleModelConfig {
-  static const defaultChatModelId = 'Qwen3.5-0.8B-IQ4_NL';
+  static const defaultChatModelId = 'VisionPsy2-850M-q4_k_m-imat';
   static const defaultEmbeddingModelId = 'embeddinggemma-2-UD-Q4_K_XL';
 
   const OpenAiCompatibleModelConfig({

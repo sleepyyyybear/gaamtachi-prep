@@ -96,6 +96,11 @@ gamatachi-pipeline index-qdrant --db-file data/corpus.sqlite --qdrant-url http:/
 gamatachi-pipeline export-mobile --input-dir data/curated
 ```
 
+The bilingual app-usage guides, `data/curated/gaamtachi-app-guide-en.md` and
+`data/curated/gaamtachi-app-guide-vi.md`, are included in this standard mobile export. They use
+`doc_type: education` and `category: app_guide` and describe the app's default user-facing flows.
+Keep non-default features out of the guides; rebuild the bundle after updating either guide.
+
 Triage drafts carry `license: REVIEW REQUIRED` and `permission_status: pending`. The Go corpus
 parser rejects both review-required licenses and explicitly non-cleared permission statuses. A
 permissions owner and clinician must approve the source and content before a reviewer changes those

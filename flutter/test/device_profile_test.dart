@@ -227,8 +227,8 @@ void main() {
 
       final loaded = await LlmEngineFactory.loadWithFallback(
         profile: profile,
-        modelPath: '/models/qwen.gguf',
-        ggufFallbackModelPath: '/models/qwen.gguf',
+        modelPath: '/models/VisionPsy2-850M-q4_k_m-imat.gguf',
+        ggufFallbackModelPath: '/models/VisionPsy2-850M-q4_k_m-imat.gguf',
         customNativeEngine: native,
         customLlamaEngine: fallback,
       );
@@ -251,8 +251,8 @@ void main() {
 
       final loaded = await LlmEngineFactory.loadWithFallback(
         profile: profile,
-        modelPath: '/models/qwen35.gguf',
-        ggufFallbackModelPath: '/models/qwen35.gguf',
+        modelPath: '/models/VisionPsy2-850M-q4_k_m-imat.gguf',
+        ggufFallbackModelPath: '/models/VisionPsy2-850M-q4_k_m-imat.gguf',
         forceLlamaCpp: true,
         customNativeEngine: native,
         customLlamaEngine: llama,

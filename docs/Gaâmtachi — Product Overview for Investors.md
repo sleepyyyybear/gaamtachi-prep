@@ -44,7 +44,7 @@ Lenacapavir stays behind a feature flag until it is approved in Vietnam.
 
 **Flexible for real life.** Users can switch regimens at any time without a clinician gate, because blocking would push people to quit or log inaccurately. The streak pauses rather than resets, and any overdue dose is still judged under the old regimen, so a switch can never erase a miss.
 
-**Accounts and continuity.** Signing in is optional and uses Google or Apple, with no password, real name or phone number to create. We never see the person's name or email. Progress is backed up automatically into the person's own Google Drive or iCloud, so signing in on a new phone and typing the backup key restores everything.
+**Accounts and continuity.** Signing in with Google is required before onboarding; Apple sign-in is hidden by default pending testing. Cloud backup is a separate default-off feature, enabled only in opted-in native builds, and uses the person's own Google Drive or iCloud with a private backup key. Web Google sign-in authenticates access only; the browser does not offer cloud backup.
 
 ## Why it works: rewarding care, never punishing mistakes
 
@@ -77,11 +77,11 @@ The central promise is that nobody who glances at the phone or picks it up can l
 
 **Camouflage is the product, not an add-on.** Because the app is genuinely a pet game, hiding the health layer leaves something that looks and behaves normally.
 
-**Backup without exposure.** Backups are encrypted on the phone with a random backup key that never leaves it, and are stored in the person's own Google Drive or iCloud, so we cannot read them and do not host them. The trade-off is plain and disclosed up front: if both the key and the phone are lost, nobody can restore the backup.
+**Backup without exposure.** When the native backup feature is opted in, backups are encrypted on the phone with a random backup key that never leaves it and stored in the person's own Google Drive or iCloud, so we cannot read them and do not host them. Turning the build flag off does not delete an existing cloud backup. The trade-off is plain and disclosed up front: if both the key and phone are lost, nobody can restore the backup.
 
 **Privacy trade-offs are the user's choice.** Hidden reminders are easier to miss, so users choose their own visibility level, with the trade-off explained, and the pet nudges them toward a reminder style that works.
 
-**Consent is explicit.** Nothing is pre-ticked. A consent ledger records what each user agreed to, revoking consent deletes everything derived from it, and users can read an audit log. Account deletion removes backups, Advisor memory and consent records, except what the law requires us to keep.
+**Consent is explicit.** Nothing is pre-ticked. A consent ledger records what each user agreed to, revoking consent deletes everything derived from it, and users can read an audit log. Account deletion removes any enabled cloud backup, Advisor memory and consent records, except what the law requires us to keep.
 
 ## Trust and safety
 
@@ -128,7 +128,7 @@ Gaâmtachi is a non-profit and free to use. It has no purchases and no marketing
 **Our cost structure is deliberately light.**
 
 - **On-device AI can keep cloud spend low.** In opted-in alpha builds, Gaâmtachi Chat runs locally after setup on supported devices, avoiding per-message charges. Default/public builds use the FAQ screen without initializing local chat models. The cloud Advisor remains the principal variable AI cost.
-- **Backup is tiny.** Only the event log is backed up, and it lives in the person's own cloud, so it costs us no server storage.
+- **Opt-in backup is tiny.** When `BACKUP_ENABLED` is enabled in a supported native build, only the event log is backed up and it lives in the person's own cloud, so it costs us no server storage.
 - **The cloud Advisor is the main running cost.** We control it with a monthly cap per user, rate limits, a cache for common questions and a fallback to a cheaper model. The default cap is 30 questions per person per month; the other limits are still to be tuned.
 - **No clinicians on payroll in v1.** Until funds or volunteers allow human clinicians, the Advisor is the only advice channel, and it is never called a clinic. A "flag for human review" button, shared only with consent, lets volunteers or clinicians plug in later.
 

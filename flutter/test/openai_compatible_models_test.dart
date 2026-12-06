@@ -24,22 +24,22 @@ void main() {
       final defaults = OpenAiCompatibleModelConfig.fromEnvironment({
         'OPENAI_API_URL': 'https://endpoint.test/v1',
       });
-      expect(defaults.chatModelId, 'Qwen3.5-0.8B-IQ4_NL');
+      expect(defaults.chatModelId, 'VisionPsy2-850M-q4_k_m-imat');
       expect(defaults.embeddingModelId, 'embeddinggemma-2-UD-Q4_K_XL');
 
       final configured = OpenAiCompatibleModelConfig.fromEnvironment({
         'OPENAI_API_URL': 'https://endpoint.test/v1',
-        'OPENAI_CHAT_MODEL': 'qwen-router-alias',
+        'OPENAI_CHAT_MODEL': 'visionpsy2-router-alias',
         'OPENAI_EMBEDDING_MODEL': 'embedding-router-alias',
       });
-      expect(configured.chatModelId, 'qwen-router-alias');
+      expect(configured.chatModelId, 'visionpsy2-router-alias');
       expect(configured.embeddingModelId, 'embedding-router-alias');
 
       final ggufConfigured = OpenAiCompatibleModelConfig.fromEnvironment({
         'OPENAI_API_URL': 'https://endpoint.test/v1',
-        'OPENAI_CHAT_MODEL': 'Qwen3.5-0.8B-IQ4_NL.gguf',
+        'OPENAI_CHAT_MODEL': 'VisionPsy2-850M-q4_k_m-imat.gguf',
       });
-      expect(ggufConfigured.chatModelId, 'Qwen3.5-0.8B-IQ4_NL');
+      expect(ggufConfigured.chatModelId, 'VisionPsy2-850M-q4_k_m-imat');
     });
 
     test('validates URL and accepts optional bearer credentials', () {

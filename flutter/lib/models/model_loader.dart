@@ -42,7 +42,7 @@ const String kManifestFile = 'manifest.json';
 
 /// SHA-256 of the manifest bundled with the app.
 const String kManifestSha256 =
-    '452bbd234c9fd09f34072c45d81dd8233084c0e53fb3bca1e1f7d992b7ac4ec5';
+    '67241ae4f45f80cb96041b8ec6396d556fefd58a8e7657d31b5f9b4e7e00233e';
 
 class ModelSpec {
   const ModelSpec({

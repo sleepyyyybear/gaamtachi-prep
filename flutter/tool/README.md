@@ -11,7 +11,7 @@ timings; this evaluates inference settings and does not fine-tune model weights.
 - Flutter/Dart dependencies installed with `flutter pub get`.
 - One OpenAI-compatible endpoint exposing `/chat/completions` and `/embeddings`
   under a shared API base URI.
-- The app's Qwen chat model and EmbeddingGemma 2 deployed on that endpoint;
+- The app's VisionPsy2 chat model and EmbeddingGemma 2 deployed on that endpoint;
   set `OPENAI_CHAT_MODEL` or `OPENAI_EMBEDDING_MODEL` if the server uses
   different aliases. Embeddings must match the bundled index's 768-dimensional
   contract.
@@ -22,7 +22,7 @@ Set the endpoint configuration in your shell. `OPENAI_API_URL` is the API
 version root (for example `https://host.example/v1`); trailing slashes are
 normalized. `OPENAI_API_KEY` is optional and is sent only as a bearer token; it
 is never written to the report. `OPENAI_CHAT_MODEL` defaults to the endpoint
-model ID `Qwen3.5-0.8B-IQ4_NL` (without the `.gguf` file extension), and
+model ID `VisionPsy2-850M-q4_k_m-imat` (without the `.gguf` file extension), and
 `OPENAI_EMBEDDING_MODEL` defaults to `embeddinggemma-2-UD-Q4_K_XL`. Set either
 variable if your endpoint uses a different deployment alias. Chat and
 embeddings may be served by different deployments on the same endpoint.
@@ -32,7 +32,7 @@ flutter pub get
 export OPENAI_API_URL="https://host.example/v1"
 export OPENAI_API_KEY="your-api-key" # omit if the endpoint does not require auth
 # Optional when the endpoint uses IDs different from the app's bundled models:
-# export OPENAI_CHAT_MODEL="your-qwen-deployment"
+# export OPENAI_CHAT_MODEL="your-visionpsy2-deployment"
 # export OPENAI_EMBEDDING_MODEL="your-embeddinggemma-deployment"
 ```
 
@@ -43,7 +43,7 @@ export OPENAI_API_KEY="your-api-key" # omit if the endpoint does not require aut
 `top_p`, `presence_penalty`, and the configured deterministic `seed`; it also
 sends `top_k`, `min_p`, and `chat_template_kwargs: {"enable_thinking": false}`.
 The first two are llama.cpp sampler extensions; the template setting disables
-Qwen-style reasoning for the request so it does not consume the answer token
+model reasoning for the request so it does not consume the answer token
 limit. These are not portable OpenAI API fields, and other providers may reject
 them.
 
@@ -54,8 +54,8 @@ one URL, routing each request by its `model` field. For example, the preset can
 define an ordinary chat model and a separate embedding model:
 
 ```ini
-[qwen-deployment]
-model = /models/qwen.gguf
+[visionpsy2-deployment]
+model = /models/VisionPsy2-850M-q4_k_m-imat.gguf
 
 [embeddinggemma-deployment]
 model = /models/embeddinggemma.gguf

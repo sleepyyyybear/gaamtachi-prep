@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaamtachi/app/routes.dart';
+import 'package:gaamtachi/app/backup_flags.dart';
 import 'package:gaamtachi/data/backup/backup_provider.dart';
 import 'package:gaamtachi/data/backup/backup_key.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
+import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/services/auth/advisor_session.dart';
 import 'package:gaamtachi/services/auth/identity.dart';
 import 'package:gaamtachi/services/privacy_screen.dart';
@@ -78,6 +80,7 @@ void main() {
       expect(find.textContaining('cannot recover it'), findsOneWidget);
       expect(find.textContaining('optional'), findsOneWidget);
     },
+    skip: !kBackupEnabled,
   );
 
   testWidgets('an Android phone is offered Google Drive only', (t) async {
@@ -86,7 +89,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Back up with Google Drive'), findsOneWidget);
     expect(find.textContaining('iCloud'), findsNothing);
-  });
+  }, skip: !kBackupEnabled);
 
   testWidgets(
     'backup screen, on: where, status, key not saved warning, displaced notice',
@@ -112,6 +115,7 @@ void main() {
       expect(find.textContaining('Nothing was erased'), findsOneWidget);
       s.dispose();
     },
+    skip: !kBackupEnabled,
   );
 
   testWidgets(
@@ -163,13 +167,17 @@ void main() {
         null,
       );
     },
+    skip: !kBackupEnabled,
   );
 
-  testWidgets('the key screen with backup off says there is no key', (t) async {
+  testWidgets('the key route is guarded when backup is unavailable', (t) async {
     final s = storeOf(Phone(InMemoryBackupProvider()));
     await t.pumpWidget(host(s, const WBackupKey()));
     await t.pumpAndSettle();
-    expect(find.textContaining('no key'), findsOneWidget);
+    expect(
+      find.textContaining(kBackupEnabled ? 'no key' : 'unavailable'),
+      findsOneWidget,
+    );
     expect(find.text('Copy the key'), findsNothing);
   });
 
@@ -184,29 +192,52 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('not complete'), findsOneWidget);
     expect(s.log, isEmpty);
-  });
+  }, skip: !kBackupEnabled);
 
-  testWidgets(
-    'the first screen is a sign-in: Google and Apple, plus a way to go on without',
-    (t) async {
-      final s = AppStore(
-        seedDemo: false,
-        session: AdvisorSession(
-          baseUrl: Uri.parse('https://advisor.test'),
-          identities: {
-            IdentityKind.google: FakeIdentity(IdentityKind.google),
-            IdentityKind.apple: FakeIdentity(IdentityKind.apple),
-          },
-          client: MockClient((r) async => http.Response('', 500)),
-        ),
-      );
-      await t.pumpWidget(host(s, const WLogin()));
-      expect(find.text('Continue with Google'), findsOneWidget);
-      expect(find.text('Continue with Apple'), findsOneWidget);
-      expect(find.text('Continue without signing in'), findsOneWidget);
-      expect(find.textContaining('Google or Apple will know'), findsOneWidget);
-    },
-  );
+  testWidgets('disabled backup routes preserve local and cloud data', (
+    t,
+  ) async {
+    final p = Phone(InMemoryBackupProvider());
+    p.cloud.files['existing-backup'] = [1, 2, 3];
+    await p.log('local-event');
+    final cloudBefore = Map<String, List<int>>.from(p.cloud.files);
+    final privacy = RecordingPrivacyScreen();
+    final s = storeOf(p, privacy: privacy);
+
+    await t.pumpWidget(host(s, const WBackup()));
+    expect(find.text('Back up with Google Drive'), findsNothing);
+    final privacyCallsBeforeKey = List<bool>.of(privacy.calls);
+    await t.pumpWidget(host(s, const WBackupKey()));
+    expect(find.text('Copy the key'), findsNothing);
+    expect(privacy.calls, privacyCallsBeforeKey);
+    await t.pumpWidget(host(s, const WRestore()));
+    expect(find.byType(TextField), findsNothing);
+    expect(privacy.calls, privacyCallsBeforeKey);
+    expect(s.backup, isNull);
+    expect(await p.repo.loadAll(), hasLength(1));
+    expect(p.cloud.files, cloudBefore);
+    s.dispose();
+  }, skip: kBackupEnabled);
+
+  testWidgets('the first screen requires sign-in with a provider', (t) async {
+    final s = AppStore(
+      seedDemo: false,
+      session: AdvisorSession(
+        baseUrl: Uri.parse('https://advisor.test'),
+        identities: {
+          IdentityKind.google: FakeIdentity(IdentityKind.google),
+          IdentityKind.apple: FakeIdentity(IdentityKind.apple),
+        },
+        client: MockClient((r) async => http.Response('', 500)),
+      ),
+    );
+    await t.pumpWidget(host(s, const WLogin()));
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Continue with Apple'), findsOneWidget);
+    expect(find.text('Continue without signing in'), findsNothing);
+    expect(find.textContaining('Sign in is required'), findsOneWidget);
+    expect(find.textContaining('Google or Apple will know'), findsOneWidget);
+  });
 
   testWidgets(
     'an Android phone shows Google only; a failed sign-in shows why and stays',
@@ -229,34 +260,78 @@ void main() {
     },
   );
 
-  testWidgets(
-    'with no sign-in available (prototype) only "continue without signing in" is shown',
-    (t) async {
-      final s = AppStore(seedDemo: false);
-      await t.pumpWidget(host(s, const WLogin()));
-      expect(find.text('Continue without signing in'), findsOneWidget);
-      expect(find.text('Continue with Google'), findsNothing);
-      expect(find.text('Continue with Apple'), findsNothing);
-    },
-  );
+  testWidgets('cancelling sign-in stays on the welcome screen', (t) async {
+    final google = FakeIdentity(IdentityKind.google)
+      ..failWith = const IdentityCancelled();
+    final s = AppStore(
+      seedDemo: false,
+      session: AdvisorSession(
+        baseUrl: Uri.parse('https://advisor.test'),
+        identities: {IdentityKind.google: google},
+        client: MockClient((_) async => http.Response('', 500)),
+      ),
+    );
+    await t.pumpWidget(loginFlowHost(s));
 
-  testWidgets(
-    'continuing without signing in opens onboarding without model setup',
-    (t) async {
-      final s = AppStore(
-        seedDemo: false,
-        modelManifestJson: '{}',
-        installModelBundle: () async {},
-        isModelBundleInstalled: () async => true,
-      );
-      await t.pumpWidget(loginFlowHost(s));
-      await t.tap(find.text('Continue without signing in'));
-      await t.pumpAndSettle();
-      expect(find.text('Companion destination'), findsOneWidget);
-      expect(find.text('Legacy model setup'), findsNothing);
-      s.dispose();
-    },
-  );
+    await t.tap(find.text('Continue with Google'));
+    await t.pumpAndSettle();
+
+    expect(
+      find.text('Sign-in was cancelled. Nothing was changed.'),
+      findsOneWidget,
+    );
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Companion destination'), findsNothing);
+    expect(s.log, isEmpty);
+    s.dispose();
+  });
+
+  testWidgets('with no sign-in provider, onboarding stays unavailable', (
+    t,
+  ) async {
+    final s = AppStore(seedDemo: false);
+    await t.pumpWidget(loginFlowHost(s));
+    expect(
+      find.text('Sign-in is not available in this build.'),
+      findsOneWidget,
+    );
+    expect(find.text('Continue without signing in'), findsNothing);
+    expect(find.text('Continue with Google'), findsNothing);
+    expect(find.text('Continue with Apple'), findsNothing);
+    expect(find.text('Companion destination'), findsNothing);
+    s.dispose();
+  });
+
+  testWidgets('successful sign-in opens onboarding without model setup', (
+    t,
+  ) async {
+    final s = AppStore(
+      seedDemo: false,
+      modelManifestJson: '{}',
+      installModelBundle: () async {},
+      isModelBundleInstalled: () async => true,
+      session: AdvisorSession(
+        baseUrl: Uri.parse('https://advisor.test'),
+        identities: {IdentityKind.google: FakeIdentity(IdentityKind.google)},
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({'sessionToken': 'gs1.t', 'expiresIn': 86400}),
+            200,
+          ),
+        ),
+      ),
+    );
+    await t.pumpWidget(loginFlowHost(s));
+    await t.tap(find.text('Continue with Google'));
+    await t.pumpAndSettle();
+    expect(find.text('Companion destination'), findsOneWidget);
+    expect(find.text('Legacy model setup'), findsNothing);
+    expect(
+      s.log.any((event) => event.type == EventType.accountCreated),
+      isTrue,
+    );
+    s.dispose();
+  });
 
   testWidgets(
     'signing in with an existing backup opens restore without model setup',
@@ -302,5 +377,6 @@ void main() {
       existingStore.dispose();
       store.dispose();
     },
+    skip: !kBackupEnabled,
   );
 }

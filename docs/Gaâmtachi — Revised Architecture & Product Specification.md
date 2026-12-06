@@ -15,7 +15,7 @@ A virtual pet reflects the user's adherence. A clinical engine, kept separate fr
 - Clinical rules now live in versioned configuration, apart from pet moods and rewards.
 - The pet no longer leaves when a dose is missed. It waits, and nothing the user earned is taken away.
 - The app supports three regimens: daily, event-driven 2-1-1 and injectables.
-- Optional Google or Apple sign-in, a backup key held only by the person, and silent encrypted backup into their own cloud are added.
+- Google sign-in is required before onboarding. Apple sign-in is behind a default-off testing gate; cloud backup is a separate default-off feature (`BACKUP_ENABLED`).
 - AI runs as a cascade, with deterministic paths first and cloud last. The pet speaks from written phrases when no local model runs.
 - Local Chat is available only when an alpha build explicitly defines `LOCAL_AI_ALPHA=true` and the device resolves to a supported inference backend. Default/public builds, and builds on unsupported devices, show the searchable FAQ content inside the existing Chat screen. Model setup is deferred until an eligible alpha user opens Chat. See [the local AI alpha gate](local_ai_alpha.md).
 - Playdates are deferred. The cloud Advisor is consent-based and goes through a gateway we control.
@@ -178,15 +178,15 @@ The widget is an optional, neutral companion to the local reminder. It is not a 
 
 ## Accounts, backup and sync
 
-Signing in with Google or Apple is optional. Progress is backed up automatically into the person's own Google Drive or iCloud, encrypted with a backup key only they hold, so signing in on a new phone and entering the key restores everything.
+Google sign-in is required before onboarding; Apple sign-in is hidden by default pending testing. Cloud backup is independently disabled by default and is enabled only in opted-in native builds with `BACKUP_ENABLED=true`. When enabled, progress can be backed up into the person's own Google Drive or iCloud, encrypted with a backup key only they hold. Web Google sign-in authenticates access only and does not provide cloud backup.
 
-**Accounts.** No real name, phone number or password. Sign-in uses Google or Apple; the backend exchanges the ID token once for an opaque session token and keeps only an irreversible subject hash, never a name or email. Signing in is the user's opt-in to backup and to the Advisor, and the welcome screen explains it in plain language. Nothing is pre-ticked.
+**Accounts.** No real name, phone number or password. Sign-in uses Google or, only when the default-off `APPLE_SIGN_IN_ENABLED` flag is enabled on iOS, Apple; the backend exchanges the ID token once for an opaque session token and keeps only an irreversible subject hash, never a name or email. Sign-in only authenticates access: backup (where supported and enabled) and the Advisor each require separate consent. Nothing is pre-ticked.
 
 **Keys.** The app makes a random 32-byte backup key on the phone. It never leaves the phone and is shown once as a written-down key with a check code. Android Block Store can carry it to a new phone on the same account. Backups are encrypted in chunks with it and stored in Google Drive's app data folder or in iCloud (CloudKit). Because our servers never hold the backup, a server breach cannot expose it.
 
 **Accepted risk.** Losing both the backup key and the phone means the backup is lost, because nobody can decrypt it, including us. The key screen says so in one plain sentence. An optional recovery phrase can be added later without redesign.
 
-**Silent backup.**
+**Silent backup (only when `BACKUP_ENABLED=true` in a supported native build).**
 
 - Only the event log is backed up. It is tiny, so cellular data and storage do not matter.
 - No prompts and no notifications. The app uploads after changes and on backgrounding, with a randomized delay of up to a few hours, so the server cannot read dose times from upload timing.
@@ -207,20 +207,20 @@ Signing in with Google or Apple is optional. Progress is backed up automatically
 
 **Consent ledger.** The phone and the server record what the user agreed to: wording version, scope and time. Revoking consent deletes everything derived from it, and the user can read an audit log.
 
-**Deletion.** Deleting the account removes the encrypted backups, the Advisor memory and the consent records, except what the law requires us to keep.
+**Deletion.** Deleting the account removes any enabled encrypted cloud backup, the Advisor memory and the consent records, except what the law requires us to keep. Turning the backup flag off does not delete local history or existing cloud backup data.
 
 ## Local AI
 
-The local models are modest, so the app treats them as proposers inside a cascade where deterministic paths come first, and a message is handled by the first layer that can answer it. The roster below comes from the published model cards; the exact figures are the cards' own.
+The local models are modest, so the app treats them as proposers inside a cascade where deterministic paths come first, and a message is handled by the first layer that can answer it. The table below describes the current model choices and their implementation status.
 
 | Model | Job | What the card says |
 | --- | --- | --- |
-| [RuleSafetyRouter] + [SemanticSafetyNet](https://huggingface.co/google/embeddinggemma-2) | Deterministic & semantic safety net (crisis, coercion, acute symptoms) | Zero-latency bilingual rule engine (English & Vietnamese accent-normalized) paired with on-device cosine vector similarity against clinician-reviewed reference vectors. Replaces edge GLiNER to run purely native in Dart/C++ with zero model-bridging overhead |
-| [Qwen3.5-0.8B](https://hf.co/Qwen/Qwen3.5-0.8B) (Apache 2.0) | Pet voice and light rephrasing | Intended for prototyping and fine-tuning. Instruction following 52.1 (IFEval, non-thinking), knowledge 29.7 (MMLU-Pro), multilingual 34.1 (MMMLU). Community GGUF, MLX 4-bit and ONNX builds exist |
-| [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) | Pinned on-device embeddings for precomputed RAG retrieval and red-flag matching | EmbeddingGemma 2 produces normalized 768-dimensional GGUF vectors via `LlamaEmbeddingModel`; query and document prompts follow the model card. BGE-M3 remains the server-side / alternative candidate |
+| `RuleSafetyRouter` + optional `SemanticSafetyNet` | Deterministic rules and optional semantic red-flag matching | The optional cosine path uses EmbeddingGemma 2 and compatible reviewed reference vectors. The committed model manifest does not declare `safety_net`, so the bundled configuration currently uses the deterministic rules without semantic matching. |
+| [VisionPsy2-850M GGUF](https://huggingface.co/qvac/VisionPsy2-850M-GGUF) (Qwen3.5-based fine-tune) | Text generation for local Chat | Pinned model file: `VisionPsy2-850M-q4_k_m-imat.gguf`. The Flutter integration is text-only; generated claims and citations are not independently verified. |
+| [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) | Query embeddings for local Zvec retrieval; optional cosine safety matching | The app uses the 768-dimensional GGUF model via `LlamaEmbeddingModel`. Safety matching additionally requires compatible reference vectors and a `safety_net` manifest entry. |
 | Platform speech recognition and voices | Voice in and out | First choice over a bundled model, to save memory. Vietnamese quality to be tested |
 
-Gemini Nano and Apple's on-device model remain optional replacements for Qwen on flagship phones, and stay off until tested.
+Gemini Nano and Apple's on-device model remain possible future replacements for VisionPsy2 on flagship phones, and stay off until tested.
 
 **Release gate.** `kLocalAiAlphaEnabled` is defined by `bool.fromEnvironment('LOCAL_AI_ALPHA', defaultValue: false)` in `flutter/lib/models/device_profile.dart`. It is a compile-time behavior gate, not code stripping or a security boundary. `AppStore` keeps the local LLM and RAG unavailable when the flag is off and gates local setup, model verification and provisioning; `DeviceProfiler.resolveBackend` continues to resolve hardware capability independently. Local Chat requires both the flag and a non-disabled inference backend. The optional semantic safety net and remote AI Advisor are not controlled by this flag. Default/public builds show FAQs inside `AskScreen` and do not start local Chat setup. Build and release instructions are in [local_ai_alpha.md](local_ai_alpha.md).
 
@@ -254,7 +254,7 @@ flowchart TD
         ScoreCheck -- "NO (Low confidence / Unverified)" --> Deferral["⚠️ Clinical Deferral Notice<br/>'Mình chưa có tài liệu y tế được duyệt cho câu hỏi này.<br/>Bạn hãy trao đổi trực tiếp với bác sĩ nhé!'"]
     end
     
-    CompanionPrompt --> LocalLLM["4. On-Device LLM (Qwen3.5-0.8B GGUF via llamadart)<br/>*Temp: 0.4-0.6, Repetition Penalty: 1.15*"]
+    CompanionPrompt --> LocalLLM["4. On-Device LLM (VisionPsy2-850M GGUF via llamadart)<br/>*Text-only integration; output is not independently verified*"]
     GroundedPrompt --> LocalLLM
     
     LocalLLM --> Render(["📱 Render generated answer and retrieved citations<br/>No client-side content verification"])
@@ -277,10 +277,10 @@ Input passes the deterministic safety routing first; if clear, it routes asymmet
 - **Memory and execution footprint:** Local Chat models and the knowledge bundle are not checked, provisioned or loaded during app startup or onboarding. An opted-in alpha build with an available backend begins setup only when the user opens Chat: the app verifies the model bundle, loads already provisioned models or downloads and verifies missing models. `AppStore.supportsDeviceModelSetup` additionally requires the model manifest, bundle installer and installed-state check; model and knowledge readiness gate the conversation controls.
 - **App Store / Google Play distribution & Hugging Face runtime downloader:**
   - *Store Binary Constraints:* Base application bundles are kept lean (< 40 MB) to comply with Google Play's 200 MB base AAB limit and Apple's 200 MB cellular download warning threshold.
-  - *Model Delivery Architecture:* Model weights (`Qwen3.5-0.8B-IQ4_NL.gguf`, `qwen3_model2vec.onnx`, and `knowledge_corpus.zvec`) are not bundled inside the store installer. Instead, they are provisioned post-install by downloading directly from public Hugging Face repository endpoints (`https://huggingface.co/{owner}/{repo}/resolve/main/{filename}`) over HTTPS, with future CDN fallback (e.g. Cloudflare R2).
-  - *Store Policy Compliance:* In accordance with Apple App Store Review Guideline 2.5.2 and Google Play policies, machine learning model weights, embeddings, and precomputed vector collections are static weights and data parameters (not dynamic executable binary code), making post-install runtime downloading fully compliant.
-  - *Network and UX:* Setup begins when an eligible user opens Chat. The setup state shows bundle verification, model download and loading progress, and offers retry if setup fails. Downloads use chunked streaming and HTTP `Range` resume support.
-  - *Integrity Verification:* Downloaded files land in `<app_support_dir>/models/` and must strictly match the SHA-256 hashes listed in `manifest.json` validated against `kManifestSha256` before `LlamaCppEngine` or `model_loader.dart` loads them.
+  - *Model Delivery Architecture:* `VisionPsy2-850M-q4_k_m-imat.gguf` and `embeddinggemma-2-UD-Q4_K_XL.gguf` are provisioned after install from configured HTTPS model URLs. The precomputed Zvec knowledge bundle is packaged as a Flutter asset, then verified and extracted at runtime.
+  - *Store Review:* Model weights and precomputed indexes are delivered as data assets, but distribution and runtime-download behavior must still be checked against the current Apple and Google Play policies before release.
+  - *Network and UX:* Setup begins when an eligible alpha user opens Chat. The setup state shows bundle verification, download and loading progress, and offers retry if setup fails. Downloads stream to temporary files; verified existing files are skipped, but an interrupted partial download is restarted rather than resumed with HTTP `Range`.
+  - *Integrity Verification:* Downloaded files land in `<app_support_dir>/models/` and are checked against the SHA-256 hashes in the app-provided manifest before the loader uses them. A missing, altered or unlisted model is not loaded.
   - *Fallback:* While Chat setup is incomplete, the conversation is not exposed and setup can be retried. When `LOCAL_AI_ALPHA` is off or inference is disabled, `AskScreen` renders `FaqContent` instead; it uses reviewed shipped content and does not start model setup or redirect to a cloud conversation. The AI Advisor remains a separate, opt-in route.
 
 ### Lazy Model Provisioning and Chat Eligibility
@@ -403,16 +403,16 @@ This local conversation view is distinct from the FAQ fallback, which is `FaqCon
 **Flow.**
 
 1. The red-flag check runs first. A hit shows the fixed card, and the pet only shows sympathy.
-2. BGE-M3 embeds the question and searches the shipped FAQ index. The FAQ is small and covers common worries, such as a missed dose or early side effects, not a medical encyclopedia.
+2. EmbeddingGemma 2 embeds the question and searches the precomputed Zvec knowledge collection. Retrieval quality depends on the bundled collection and its embedding metadata matching the query model.
 3. If similarity is below the threshold, the pet says "I don't know that one yet" and offers the AI Advisor.
-4. Otherwise Qwen writes the reply in the pet's persona, using the retrieved passage and the user's mood from the tap check-in or ongoing conversation.
+4. Otherwise VisionPsy2 writes the reply in the pet's persona, using the retrieved passage and the user's mood from the tap check-in or ongoing conversation.
 5. The app attaches citations from retrieved passages but does not independently verify every number, drug name, time span or claim against those sources. A citation is not proof that the answer is accurate or supported.
 6. The reply shows a short pet bubble plus a small source card with the original passage one tap away. Every answer ends by pointing to real help.
 
 **Two ways to generate the reply (decision open).**
 
-- **Pinned facts, recommended.** Each FAQ entry has a hand-written, simple pet-safe summary beside its authoritative text. Qwen writes only the comfort and framing, and the fact line is inserted unchanged. The child feeling comes from the framing and plain wording, and the facts cannot drift.
-- **Full paraphrase.** Qwen restates the passage in its own words. It sounds more natural but depends on the verifier, and a 0.8B model's Vietnamese is unproven.
+- **Pinned facts, recommended.** Each FAQ entry has a hand-written, simple pet-safe summary beside its authoritative text. VisionPsy2 writes only the comfort and framing, and the fact line is inserted unchanged. The child feeling comes from the framing and plain wording, and the facts cannot drift.
+- **Full paraphrase.** VisionPsy2 restates the passage in its own words. It sounds more natural but depends on the verifier, and the 850M model's Vietnamese is unproven.
 
 **Scope and Asymmetric Domain Gating.** Users interact with the companion in myriad ways—venting about their day, joking, seeking comfort, or asking clinical questions. Hardcoded greeting or chit-chat keyword lists (`hi`, `hello`, `cảm ơn`) are brittle and stifle natural interaction. The app applies an asymmetric domain gating architecture:
 - **Conversational & Emotional Queries (Zero RAG):** Casual chat, venting, jokes, day-to-day comfort, and storytelling flow freely through the companion LLM without being forced into medical guideline retrieval. The model responds naturally in Gaâmtachi's warm, supportive persona.
@@ -423,11 +423,11 @@ This local conversation view is distinct from the FAQ fallback, which is `FaqCon
 
 **Pet memory.** The pet remembers the user through small label records, never raw words. The design adapts the first half of Reflective Memory Management ([Tan et al., ACL 2025](https://arxiv.org/abs/2503.08026)), which summarizes each session into topic memories and merges them with existing ones. It drops the second half, a reranker trained by reinforcement learning from the model's own citations, because that needs a model that cites reliably and training on each phone. Nicknames, favorites and how the user wants to be addressed in Vietnamese are memory records too, because pronouns carry so much of the tone. Everything stays on the phone and in the user's encrypted backup. Nothing goes to the Advisor unless the user shares it as a structured summary.
 
-**Writing.** At the end of a check-in or chat, the structured mood/theme labels selected by the user (or extracted zero-shot by Qwen) become a candidate record. The embedding model finds the nearest existing record. A close match is merged (count up, last-seen date updated, strength refreshed) and anything else is added as new. No language model makes this decision, because a 0.8B model is unreliable at it. Each write is an event in the log, so memory is backed up, restored and merged like everything else.
+**Writing.** At the end of a check-in or chat, the structured mood/theme labels selected by the user (or extracted zero-shot by VisionPsy2) become a candidate record. The embedding model finds the nearest existing record. A close match is merged (count up, last-seen date updated, strength refreshed) and anything else is added as new. No language model makes this decision, because an 850M model is unreliable at it. Each write is an event in the log, so memory is backed up, restored and merged like everything else.
 
 **Record.** Topic label, kind (upcoming event, resolved, interest, worry, preference), feeling, first and last seen, count, strength, a sensitive flag, and whether the user confirmed it. An upcoming event, such as a clinic visit taken from the calendar, carries a follow-up date.
 
-**Recall.** When the user opens the pet or starts a check-in, records are scored by relevance to the current labels, recency, strength and user confirmation. The top three feed the phrase library, optionally warmed by Qwen. Three is a starting value. The paper retrieves twenty and keeps five, but those are paragraphs and ours are short labels.
+**Recall.** When the user opens the pet or starts a check-in, records are scored by relevance to the current labels, recency, strength and user confirmation. The top three feed the phrase library, optionally warmed by VisionPsy2. Three is a starting value. The paper retrieves twenty and keeps five, but those are paragraphs and ours are short labels.
 
 **What the pet may bring up unprompted.** Only positive, neutral or resolved records and upcoming events. Sensitive records (stigma, partner, sexual health, fear of being found out) are never named unless the user raises them first. A past side effect that went away is celebrated ("Bụng bạn hết đau rồi, giỏi quá!"), and a past worry is not mentioned.
 
@@ -448,7 +448,7 @@ Red-flag detection leans toward recall: it asks a gentle question too often rath
 **Detectors.** Three signals, and any one can trigger the check:
 
 - **Deterministic safety rules (`RuleSafetyRouter`).** Windowed phrase rules across English and Vietnamese (normalized for accents and diacritics via `TextNormalizer`) catching crisis, coercion, allergic reactions, and acute symptoms without inference delay.
-- **Semantic safety net (`SemanticSafetyNet`).** The message is embedded on-device via EmbeddingGemma 2 and compared with a curated set of clinician-reviewed reference vectors (`reference_vectors.json`), catching semantic paraphrases that rules miss.
+- **Optional semantic safety net (`SemanticSafetyNet`).** When a compatible `safety_net` manifest entry and reviewed `reference_vectors.json` are provisioned, the message is embedded on-device via EmbeddingGemma 2. The current committed manifest has no safety-net entry, so this path is not active in the bundled model set; deterministic rules still run.
 - **Language-free paths.** A permanent "Something happened / I need help" button, quick-pick situation chips, and structured triggers from app data such as several missed doses in a row. These need no language understanding and count as full confidence.
 
 The original idea of a keyword lexicon was dropped. Because embeddings can miss blunt, very short phrases, we test those explicitly, and if they are missed we add back a small fixed list.
@@ -471,8 +471,8 @@ The original idea of a keyword lexicon was dropped. Because embeddings can miss 
 1. The check-in starts when the user chooses to interact with the pet, and the pet then asks how they are. There is no push notification, which could reveal the app.
 2. Input is one tap on five faces, with an optional "tell me more" by text or voice. Tap-only works with no AI and is the fallback.
 3. Free text goes through the red-flag detectors first. A hit shows the sympathy prompt or help card and skips mood analysis.
-4. Mood is chosen directly via the 5 tap faces (calm, tired, anxious, sad, happy); optional free text is parsed by Qwen3.5 for themes (side effects, fear of being found out, relationship, work, sleep, dose worry).
-5. The pet replies with a short written phrase chosen by mood, theme and intensity setting, optionally warmed by Qwen. It validates the feeling and gives at most one gentle suggestion.
+4. Mood is chosen directly via the 5 tap faces (calm, tired, anxious, sad, happy); optional free text is parsed by VisionPsy2 for themes (side effects, fear of being found out, relationship, work, sleep, dose worry).
+5. The pet replies with a short written phrase chosen by mood, theme and intensity setting, optionally warmed by VisionPsy2. It validates the feeling and gives at most one gentle suggestion.
 6. After five low-mood days out of seven (the agreed starting value, to tune with real data), the pet gently suggests talking to someone and shows the support resources. It never labels the user.
 7. Only the mood label and themes are saved, and the typed or spoken words are discarded once labeled. The pet's memory is built from these labels alone (section 9). A "keep this in my journal" button is an opt-in for the user's own reading and is never used as pet memory. Everything stays on the phone unless the user shares it with the Advisor.
 8. A small, capped coin is earned for checking in, never for answering "happy".
@@ -569,7 +569,7 @@ The original specification had fifteen problems, and each is resolved in this do
 | Area | Problem in the original | Correction |
 | --- | --- | --- |
 | Hardware tiers | The flowchart sends devices under 17 TOPS to cloud, but the matrix and code use 11 | One source of truth in configuration, tuned on measured speed and not only a TOPS table |
-| Edge Classifier | Original spec relied on Python-only GLiNER2.5-Decide with no mobile build | Dropped GLiNER at edge. Replaced with deterministic `RuleSafetyRouter` + `SemanticSafetyNet` (EmbeddingGemma 2) + `AdvisorRedactor`, eliminating cross-platform C++/Python mobile runtime complexity |
+| Edge Classifier | Original spec relied on Python-only GLiNER2.5-Decide with no mobile build | GLiNER is not in the current app. Deterministic `RuleSafetyRouter` remains active; the optional EmbeddingGemma 2 cosine safety net requires compatible reviewed vectors and a manifest entry, which the committed manifest does not include |
 | Memory | The 750 MB claim leaves out BGE-M3 | One model loaded at a time, with the budget measured |
 | Cloud tier privacy | Low-end phones send pet conversations to the cloud, contradicting the privacy promise, and `parseInputIntent` returns a hardcoded "casual\_chat" there | The pet uses a written phrase library with no cloud call. Detection falls back to language-free paths |
 | iOS code | `controller.controller.binaryMessenger` | `controller.binaryMessenger` |
@@ -584,7 +584,7 @@ The original specification had fifteen problems, and each is resolved in this do
 | Legal basis | Decree 13/2023 | Personal Data Protection Law 2026 (section 12) |
 | Naming | Gaâmtachi in the text, `gametchi` in the channel and package | One name everywhere |
 
-The model names in the original were checked against Hugging Face. Qwen3.5-0.8B, EmbeddingGemma 2, and BGE-M3 exist. GLiNER was dropped at edge in favor of deterministic rules + EmbeddingGemma 2 embeddings. Gemini 3.8 Flash was not checked, and the cloud vendor is now open between Claude and GPT.
+The original model candidates were checked against Hugging Face. The current local text-generation artifact is VisionPsy2-850M, a Qwen3.5-based fine-tune; EmbeddingGemma 2 supplies the local retrieval embeddings. BGE-M3 remains an alternative server-side candidate. GLiNER is not part of the current app, and the bundled manifest does not enable the optional semantic safety net. Gemini 3.8 Flash was not checked, and the cloud vendor is now open between Claude and GPT.
 
 ## Roadmap, gates and evaluation
 
@@ -598,7 +598,7 @@ The layers are built in order, and every gate must be passed before users see th
 
 1. **Core app:** event log, regimens, reminders, game, privacy, accounts and backup, the phrase library, help cards and searchable FAQ content embedded in Chat with reviewed localized entries.
 2. **Local AI:** Rule-based routing, SemanticSafetyNet, red-flag check, and text mood check-ins.
-3. **Pet voice:** BGE-M3 and Qwen answers, voice in and out, and optional step, sleep and mindfulness bonuses with widgets.
+3. **Pet voice:** EmbeddingGemma 2 retrieval and VisionPsy2 answers, voice in and out, and optional step, sleep and mindfulness bonuses with widgets.
 4. **Cloud Advisor:** gateway, consent tier, memory, rate limits and vendor evaluation.
 
 **Gates.**
@@ -609,7 +609,7 @@ The layers are built in order, and every gate must be passed before users see th
 4. **Vietnamese evaluation.** Each AI feature must meet its own pass bar on our test set, including red-flag recall.
 5. **Backup and restore.** A full round trip onto a new phone, including re-created reminders.
 
-**Feature flags.** Every AI feature has a flag and a kill switch. A feature that misses its gate ships dark, and its non-AI fallback runs.
+**Feature flags.** Every AI feature has a flag and a kill switch. `BACKUP_ENABLED` is a separate default-off compile-time flag for native cloud-backup UI and jobs; it does not erase stored history or cloud backups. `APPLE_SIGN_IN_ENABLED` is also default-off until Apple login testing is complete. A feature that misses its gate ships dark, and its non-AI fallback runs.
 
 **Evaluation set.** About 200 realistic messages in Vietnamese and English covering logging, side effects, mood, red flags and questions, labeled by native speakers. Drafts are generated by a cloud model using no real user data, then reviewed by people. The set becomes fine-tuning data. It includes variants without diacritics, typos, regional words, English mixing, euphemisms and voice-recognition errors.
 
@@ -626,11 +626,11 @@ The web build uses Flutter web and ships as a progressive web app (PWA). It prov
 - On-device safety rules: the written safety rules still run.
 - Clinic directory and clinical config: fetched and cached in memory, refreshed on each visit.
 - App PIN, dialer, and language detection work as on phone.
+- Google sign-in through the browser is available when Flutter is built with `--dart-define=GOOGLE_CLIENT_ID=<public-client-id>`; the web origin must be authorized and the backend's server-side `GOOGLE_CLIENT_IDS` must accept that audience.
 
 **What the web build cannot do (yet)**
 
-- Backup and Advisor sign-in: off (no Google or Apple sign-in wired for the web yet), so the sign-in screen offers only "Continue without signing in".
-- Background jobs and backup: not implemented for web.
+- Cloud backup and background jobs: not available in the browser. Web Google sign-in authenticates access only and does not provide Drive backup.
 - On-device inference and safety models: off. The Chat tab slot therefore presents reviewed FAQ content inside `AskScreen`; written safety rules still run, and opening FAQs does not initialize models.
 - Microphone, speech recognition, screen-capture blocking: none.
 
@@ -664,9 +664,9 @@ Thirteen items are still open, and the first four gate the launch.
 - Non-profit, no purchases, rewards come from taking doses.
 - A sad pet that waits and never leaves. Streak thresholds of about 2, 6 and 12 hours, freezes, and a never-resetting journey. Monthly cap on 2-1-1 rewards.
 - Three pet intensity settings.
-- Optional sign-in, a backup key held by the person, and silent automatic backup into their own cloud. Losing both the key and the phone loses the backup.
+- Sign-in is required before onboarding. Cloud backup is independently controlled by its default-off build flag; when enabled, the backup key is held by the person and silent backup uses their own cloud. Losing both the key and phone loses the backup.
 - Playdates deferred. Pet-only mode instead of a mini-game, and auto-camouflage on backgrounding.
-- Pet answers through retrieval, with Qwen as an optional voice and a written phrase library as the baseline.
+- Pet answers through retrieval, with VisionPsy2 as the current alpha text-generation model and a written phrase library as the baseline.
 - Red flags use RuleSafetyRouter, SemanticSafetyNet (EmbeddingGemma 2), and language-free paths.
 - The app comforts and points to real help. It is not a symptom lookup.
 - The mood check-in starts when the user opens the pet, with no scheduled prompt. Five low days out of seven is the starting rule for a gentle suggestion to talk to someone.

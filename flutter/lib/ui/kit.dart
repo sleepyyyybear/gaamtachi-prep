@@ -2004,7 +2004,9 @@ class _LockBodyState extends State<_LockBody> {
                       children: [
                         WP(
                           context.tr(
-                            'You can erase the data on this phone and start again. Your online backup is not touched: you can bring everything back with your password.',
+                            s.backupAvailable
+                                ? 'You can erase the data on this phone and start again. Your online backup is not touched: you can restore it later with your backup key.'
+                                : 'You can erase the data on this phone and start again. Your progress on this phone will be removed and cloud backup is unavailable in this build.',
                           ),
                         ),
                         WBtn(
@@ -2290,7 +2292,9 @@ class _WPinSettingsState extends State<WPinSettings> {
         const WGap(12),
         WS(
           context.tr(
-            'Wrong tries make the app wait a little longer each time. The PIN is kept only on this phone, never in your backup. If you forget it you can erase this phone and bring your data back with your password.',
+            s.backupAvailable
+                ? 'Wrong tries make the app wait a little longer each time. The PIN is kept only on this phone, never in your backup. If you forget it, erase this phone and restore with your backup key.'
+                : 'Wrong tries make the app wait a little longer each time. The PIN is kept only on this phone. If you forget it, erase this phone and start again.',
           ),
         ),
       ],
@@ -2543,7 +2547,7 @@ class WPetTone extends StatelessWidget {
   }
 }
 
-/// Log out: erases this phone, keeps the online backup.
+/// Log out: erases this phone, keeping an active cloud backup when available.
 class WLogOut extends StatefulWidget {
   const WLogOut({super.key});
   @override
@@ -2581,7 +2585,9 @@ class _WLogOutState extends State<WLogOut> {
       children: [
         WP(
           context.tr(
-            'This erases the data on this phone and takes you back to the first screen. Your online backup is not touched.',
+            s.backupAvailable
+                ? 'This erases the data on this phone and takes you back to the first screen. Your online backup is not touched.'
+                : 'This erases the data on this phone and takes you back to the first screen.',
           ),
         ),
         if (s.backupIsOn)
@@ -2591,10 +2597,17 @@ class _WLogOutState extends State<WLogOut> {
             ),
             tone: 'good',
           )
-        else
+        else if (s.backupAvailable)
           WNote(
             context.tr(
               'Your backup is off. If you log out, your data on this phone is gone for good.',
+            ),
+            tone: 'warn',
+          )
+        else
+          WNote(
+            context.tr(
+              'Your data on this phone will be erased and cannot be restored.',
             ),
             tone: 'warn',
           ),
@@ -2631,7 +2644,11 @@ class _WLogOutState extends State<WLogOut> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: Center(
-              child: Text(context.tr('Saving your latest changes…')),
+              child: Text(
+                context.tr(
+                  s.backupIsOn ? 'Saving your latest changes…' : 'Logging out…',
+                ),
+              ),
             ),
           )
         else ...[

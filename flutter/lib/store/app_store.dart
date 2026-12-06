@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../app/routes.dart';
+import '../app/backup_flags.dart';
 import '../data/backup/backup_crypto.dart';
 import '../data/backup/backup_provider.dart';
 import '../data/backup/backup_service.dart';
@@ -24,12 +25,12 @@ import '../domain/projection.dart';
 import '../domain/setup_validation.dart';
 import '../models/device_profile.dart';
 import '../models/local_llm_engine.dart';
-import '../models/model_loader.dart';
+import '../models/model_loader_platform.dart';
 import '../models/model_catalog.dart';
 import '../services/advisor_gateway.dart';
 import '../services/advisor_redactor.dart';
 import '../services/edge_advisor_gateway.dart';
-import '../services/model_download_service.dart';
+import '../services/model_download_service_platform.dart';
 import '../services/pet_answerer.dart';
 import '../services/rag_knowledge_service.dart';
 import '../services/phone_dialer.dart';
@@ -98,8 +99,8 @@ class AppStore extends ChangeNotifier {
     this.advisor = const StubAdvisorGateway(),
     this.advisorMonthlyLimit = 30,
     this.reminders = const NoopReminderScheduler(),
-    this.backup,
-    this.backupChoices = const <BackupProviderKind>[BackupProviderKind.drive],
+    BackupService? backup,
+    List<BackupProviderKind>? backupChoices,
     this.session,
     this.clinicService,
     this.dialer = const NoopPhoneDialer(),
@@ -109,7 +110,7 @@ class AppStore extends ChangeNotifier {
     PinGuard? petPin,
     this.background = const NoopBackgroundBackup(),
     this.backupJitter = _noJitter,
-    ModelDownloadService? modelDownloader,
+    ModelDownloadServicePort? modelDownloader,
     DeviceProfile? deviceProfile,
     this.modelManifestJson,
     this.installModelBundle,
@@ -117,7 +118,12 @@ class AppStore extends ChangeNotifier {
     DateTime? start,
     this.clock,
     bool seedDemo = true,
-  }) : llm = kLocalAiAlphaEnabled ? llm : null,
+  }) : backup = kBackupEnabled ? backup : null,
+       backupChoices = kBackupEnabled
+           ? backupChoices ??
+                 const <BackupProviderKind>[BackupProviderKind.drive]
+           : const <BackupProviderKind>[],
+       llm = kLocalAiAlphaEnabled ? llm : null,
        rag = kLocalAiAlphaEnabled ? rag : null,
        pinGuard = pin ?? PinGuard(MemoryPinStorage(), iterations: 1000),
        petPinGuard =
@@ -170,7 +176,7 @@ class AppStore extends ChangeNotifier {
   /// A second look after the rules (optional; off when the model files are not shipped).
   SemanticSafetyNet semantic;
 
-  /// Optional on-device generative LLM engine (e.g. Qwen 3.5 0.8B).
+  /// Optional on-device generative LLM engine (e.g. VisionPsy2 850M).
   LocalLlmEngine? llm;
 
   /// Optional precomputed RAG knowledge service (SQLite or Zvec).
@@ -189,7 +195,7 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  final ModelDownloadService modelDownloader;
+  final ModelDownloadServicePort modelDownloader;
   final String? modelManifestJson;
   final Future<void> Function()? installModelBundle;
   final Future<bool> Function()? isModelBundleInstalled;
@@ -318,11 +324,14 @@ class AppStore extends ChangeNotifier {
   final SpeechRecognizer speech;
   bool? _secureSent;
 
-  /// Null in the prototype: no backup.
+  /// Null when cloud backup is disabled or unsupported in this build.
   final BackupService? backup;
 
   /// Where this phone can keep a backup: Google Drive everywhere, iCloud on iPhones.
   final List<BackupProviderKind> backupChoices;
+
+  bool get backupAvailable =>
+      kBackupEnabled && backup != null && backupChoices.isNotEmpty;
 
   /// The Advisor's server session (Google or Apple sign-in). Null in the prototype and tests
   /// that do not need it: consent is then only recorded on the phone.
@@ -372,6 +381,7 @@ class AppStore extends ChangeNotifier {
   /// Keeps the repeating background job in step with the person's choice: on while backup
   /// is on, off otherwise. Only talks to the system when that answer changes.
   void _syncBackground() {
+    if (!backupAvailable) return;
     final want = _backupWanted;
     if (_backgroundScheduled == want) return;
     _backgroundScheduled = want;
@@ -682,7 +692,7 @@ class AppStore extends ChangeNotifier {
   }
 
   bool get _backupWanted =>
-      backup != null &&
+      backupAvailable &&
       p.consent['backup'] == true &&
       p.settings['backupOn'] != false;
 
@@ -696,7 +706,9 @@ class AppStore extends ChangeNotifier {
   /// the log says so. Waits for queued writes so the first upload includes everything.
   Future<String?> enableBackup(BackupProviderKind kind) async {
     final b = backup;
-    if (b == null) return tr('Backup is not available in this build.');
+    if (!backupAvailable || !backupChoices.contains(kind) || b == null) {
+      return tr('Backup is not available in this build.');
+    }
     await flush();
     _backupBusy = true;
     try {
@@ -728,18 +740,22 @@ class AppStore extends ChangeNotifier {
   }
 
   /// The backup key as grouped text, or null when backup is off.
-  Future<String?> backupKeyText() async => backup?.keyText();
+  Future<String?> backupKeyText() async =>
+      backupAvailable ? backup?.keyText() : null;
 
   /// True once the person tapped that they saved the key.
-  Future<bool> backupKeySaved() async => await backup?.keySaved() ?? true;
+  Future<bool> backupKeySaved() async =>
+      backupAvailable ? await backup!.keySaved() : true;
 
   Future<void> markBackupKeySaved() async {
-    await backup?.markKeySaved();
+    if (!backupAvailable) return;
+    await backup!.markKeySaved();
     notifyListeners();
   }
 
   /// Which provider the backup is in, or null when off.
-  Future<BackupProviderKind?> backupProvider() async => backup?.provider();
+  Future<BackupProviderKind?> backupProvider() async =>
+      backupAvailable ? backup?.provider() : null;
 
   /// Another phone is the active one for this backup. This phone stopped syncing and shows a
   /// notice; the person chooses ("Use this phone") or ignores it.
@@ -748,7 +764,7 @@ class AppStore extends ChangeNotifier {
   /// Takes the active marker back from the other phone, then syncs. Returns a message or null.
   Future<String?> useThisPhone() async {
     final b = backup;
-    if (b == null) return null;
+    if (!backupAvailable || b == null) return null;
     _backupBusy = true;
     try {
       final r = await b.useThisPhone();
@@ -770,7 +786,11 @@ class AppStore extends ChangeNotifier {
   /// Returns null when backup is off or not set up.
   Future<BackupResult?> syncBackup() async {
     final b = backup;
-    if (b == null || _backupBusy || !_backupWanted || !await b.isEnabled())
+    if (!backupAvailable ||
+        b == null ||
+        _backupBusy ||
+        !_backupWanted ||
+        !await b.isEnabled())
       return null;
     _backupBusy = true;
     try {
@@ -820,7 +840,9 @@ class AppStore extends ChangeNotifier {
     String keyText,
   ) async {
     final b = backup;
-    if (b == null) return tr('Backup is not available in this build.');
+    if (!backupAvailable || !backupChoices.contains(kind) || b == null) {
+      return tr('Backup is not available in this build.');
+    }
     final r = await b.restore(kind, keyText);
     switch (r) {
       case BackupRestore.ok:
@@ -849,13 +871,14 @@ class AppStore extends ChangeNotifier {
   }
 
   /// The key Block Store may have brought to this phone, as text, to fill the restore field.
-  Future<String?> suggestedBackupKey() async => backup?.keyText();
+  Future<String?> suggestedBackupKey() async =>
+      backupAvailable ? backup?.keyText() : null;
 
   /// Removes the backup files from the person's cloud and the key from this phone. Local data
   /// stays. Returns a message when it could not, else null.
   Future<String?> deleteBackup() async {
     final b = backup;
-    if (b == null) return null;
+    if (!backupAvailable || b == null) return null;
     try {
       await b.deleteBackup();
       backupNotice = null;
@@ -890,7 +913,7 @@ class AppStore extends ChangeNotifier {
   Future<void> hydrate() async {
     // The background job may have learned that another phone is the active one. It leaves a
     // note and this is where the app picks it up. Nothing is erased.
-    if (await backup?.wasDisplaced() ?? false) backupDisplaced = true;
+    if (backupAvailable && await backup!.wasDisplaced()) backupDisplaced = true;
     final stored = await repo.loadAll();
     _log
       ..clear()
@@ -1871,21 +1894,24 @@ class AppStore extends ChangeNotifier {
   Future<bool> advisorSignedIn() async =>
       session == null || await session!.signedIn;
 
-  /// The first screen's sign-in. Google backs up to Google Drive and Apple to iCloud, so the
-  /// choice of sign-in is also the choice of where the backup lives. Order: sign in for the
-  /// Advisor session (no consent is recorded), look for a backup, then either hand over to the
-  /// restore screen or start a new backup. Nothing is recorded when it fails.
+  /// The first screen's required sign-in. Order: sign in for the Advisor session (no consent is
+  /// recorded), look for a backup when available, then either offer restore or start a new
+  /// account. Nothing is recorded when sign-in or backup lookup fails.
   Future<StartResult> signInAtStart(IdentityKind kind) async {
     final sess = session;
-    if (sess != null) {
-      try {
-        await sess.signIn(kind);
-      } on SessionException catch (e) {
-        return StartResult(
-          StartChoice.failed,
-          message: _sessionMessage(e.problem),
-        );
-      }
+    if (sess == null || !sess.available.contains(kind)) {
+      return StartResult(
+        StartChoice.failed,
+        message: tr('Sign-in is not available in this build.'),
+      );
+    }
+    try {
+      await sess.signIn(kind);
+    } on SessionException catch (e) {
+      return StartResult(
+        StartChoice.failed,
+        message: _sessionMessage(e.problem),
+      );
     }
     final pk = kind == IdentityKind.google
         ? BackupProviderKind.drive
@@ -1909,7 +1935,7 @@ class AppStore extends ChangeNotifier {
         return StartResult(
           StartChoice.failed,
           message: tr(
-            'Could not check your cloud storage for a backup. Try again, or continue without signing in.',
+            'Could not check your cloud storage for a backup. Check your connection and try again.',
           ),
         );
       case BackupLookup.none:
@@ -1918,9 +1944,6 @@ class AppStore extends ChangeNotifier {
         return StartResult(StartChoice.done, message: m);
     }
   }
-
-  /// "Continue without signing in": nothing asked, nothing sent.
-  void startWithoutAccount() => register();
 
   /// "Agree and continue": signs in when needed, records consent on the server, then on the
   /// phone. Returns null on success, else the message to show; nothing is recorded on failure.

@@ -11,10 +11,10 @@
     }
   },
   "llm": {
-    "kind": "qwen35",
+    "kind": "visionpsy2",
     "runtime": "gguf",
     "files": {
-      "model": "Qwen3.5-0.8B-IQ4_NL.gguf"
+      "model": "VisionPsy2-850M-q4_k_m-imat.gguf"
     }
   },
   "rag": {
@@ -25,7 +25,7 @@
     }
   },
   "sha256": {
-    "Qwen3.5-0.8B-IQ4_NL.gguf": "de9f7f28a4155c1678cbdae54c61ae63aa6326f7fffd2cdacfb765cfeab21670",
+    "VisionPsy2-850M-q4_k_m-imat.gguf": "9f808ec89a2470e3af3d5ac77ad8ae4e580aceeab1a0842f4f71e8494ec3a401",
     "embeddinggemma-2-UD-Q4_K_XL.gguf": "ea905fd08e8061db77a0031cbb5096d459d7cfd2bdd0ad2ba66e483f16719493"
   }
 }

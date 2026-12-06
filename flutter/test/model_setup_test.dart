@@ -281,7 +281,7 @@ void main() {
     store.dispose();
   }, skip: kLocalAiAlphaEnabled);
 
-  testWidgets('guest sign-in continues to onboarding without model setup', (
+  testWidgets('missing sign-in provider keeps the user on the welcome screen', (
     tester,
   ) async {
     final store = AppStore(
@@ -308,9 +308,12 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Continue without signing in'));
-    await tester.pumpAndSettle();
-    expect(find.text('Companion onboarding'), findsOneWidget);
+    expect(
+      find.text('Sign-in is not available in this build.'),
+      findsOneWidget,
+    );
+    expect(find.text('Continue without signing in'), findsNothing);
+    expect(find.text('Companion onboarding'), findsNothing);
     expect(find.text('Legacy model setup'), findsNothing);
     store.dispose();
   });

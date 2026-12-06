@@ -32,14 +32,17 @@ class SettingsScreen extends StatelessWidget {
         WS('AI'),
         WRow('AI Advisor', sub: 'Off by default', to: R.advisorConsent),
         WRow('What the Advisor remembers', to: R.advisorMemory),
-        WRow('Phone performance', to: R.performance),
-        WS('Account and backup'),
-        WRow(
-          'Backup',
-          sub: tr('{backupStatus}', {'backupStatus': s.backupStatus}),
-          to: R.backup,
-        ),
-        WRow('My devices', to: R.devices),
+        if (kLocalAiAlphaEnabled)
+          WRow('Phone performance', to: R.performance),
+        WS(s.backupAvailable ? 'Account and backup' : 'Account'),
+        if (s.backupAvailable) ...[
+          WRow(
+            'Backup',
+            sub: tr('{backupStatus}', {'backupStatus': s.backupStatus}),
+            to: R.backup,
+          ),
+          WRow('My devices', to: R.devices),
+        ],
         WRow('Appearance', to: R.appearance),
         WRow('Language', to: R.language),
         WRow('Log out', to: R.logOut),
@@ -81,6 +84,7 @@ class PrivacyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final backupAvailable = StoreScope.of(context).backupAvailable;
     return WScaffold(
       title: 'Privacy and reminders',
       children: [
@@ -120,8 +124,10 @@ class PrivacyScreen extends StatelessWidget {
           setting: 'petSounds',
         ),
         WRow('PIN lock', to: R.pinSettings),
-        WSwitch('Encrypted backup', on: true, setting: 'backupOn'),
-        WRow('Backup', to: R.backup),
+        if (backupAvailable) ...[
+          WSwitch('Encrypted backup', on: true, setting: 'backupOn'),
+          WRow('Backup', to: R.backup),
+        ],
       ],
     );
   }
@@ -266,6 +272,16 @@ class DevicesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = StoreScope.of(context);
+    if (!s.backupAvailable) {
+      return WScaffold(
+        title: 'My devices',
+        children: [
+          WH('My devices'),
+          WNote('Cloud backup is unavailable in this build.', tone: 'warn'),
+        ],
+      );
+    }
     return WScaffold(
       title: 'My devices',
       children: [
@@ -403,12 +419,15 @@ class DeleteAccountScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = StoreScope.of(context);
     return WScaffold(
       title: 'Delete my account',
       children: [
         WH('Delete my account'),
         WP(
-          'This removes your backup from your cloud storage, your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.',
+          s.backupAvailable
+              ? 'This removes your backup from your cloud storage, your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.'
+              : 'This removes your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.',
         ),
         WCheck('Also erase the data on this phone', on: false),
         WCheck('I understand this is permanent', on: false),

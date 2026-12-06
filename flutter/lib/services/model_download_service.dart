@@ -6,32 +6,9 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../models/model_loader.dart';
+import 'model_download_service_contract.dart';
 
-/// Progress information emitted during model downloads.
-class ModelDownloadProgress {
-  const ModelDownloadProgress({
-    required this.fileName,
-    required this.fileIndex,
-    required this.totalFiles,
-    required this.bytesReceived,
-    required this.totalBytes,
-    required this.fraction,
-  });
-
-  final String fileName;
-  final int fileIndex;
-  final int totalFiles;
-  final int bytesReceived;
-  final int totalBytes;
-
-  /// Normalized progress from 0.0 to 1.0 across the entire download set.
-  final double fraction;
-
-  @override
-  String toString() =>
-      'ModelDownloadProgress($fileName: ${(fraction * 100).toStringAsFixed(1)}%, '
-      'file $fileIndex of $totalFiles)';
-}
+export 'model_download_service_contract.dart' show ModelDownloadProgress;
 
 /// Thrown when downloaded model content does not match its expected checksum.
 class ModelVerificationException implements Exception {
@@ -48,7 +25,7 @@ class ModelVerificationException implements Exception {
 /// Service that provisions on-device models by downloading from Hugging Face
 /// or a compatible CDN, verifying SHA-256 checksums, and preparing them for
 /// [loadModels].
-class ModelDownloadService {
+class ModelDownloadService implements ModelDownloadServicePort {
   ModelDownloadService({http.Client? client, this.defaultBranch = 'main'})
     : _client = client ?? http.Client();
 
@@ -136,6 +113,7 @@ class ModelDownloadService {
 
   /// Checks whether all files in [manifestFile] are present in [modelsDir]
   /// and pass their SHA-256 checksums.
+  @override
   Future<bool> isProvisioned({
     Directory? modelsDir,
     String manifestName = kManifestFile,
@@ -167,6 +145,7 @@ class ModelDownloadService {
   /// Downloads [manifestName] and all referenced model files into [modelsDir].
   ///
   /// Skips downloading files that are already present on disk with matching SHA-256.
+  @override
   Future<void> provisionModels({
     Directory? modelsDir,
     String? repo,

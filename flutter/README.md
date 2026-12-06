@@ -236,12 +236,16 @@ internet off. They call `advance`, `resetDemo`, `toggleOnline` and are not produ
 - A red-flag hit skips everything else and opens the help card.
 - Advisor needs internet and consent, and receives a structured summary, not the log.
 
-## What is still a stub
+## Current implementation and release gates
 
-Clinical numbers, coin amounts and thresholds are starting values from the spec.
-Repository is in memory (SQLCipher next). Backup, models (GLiNER, Qwen3 Model2Vec), reminders
-(local notifications) and speech recognition are interfaces or placeholders.
-Wording marked `[Wording for clinician review]` must be reviewed before launch.
+The real app stores its event log in SQLCipher. Google sign-in is required before onboarding;
+cloud backup is implemented but default-off behind `BACKUP_ENABLED`, and local Chat is alpha-only
+behind `LOCAL_AI_ALPHA`. Clinical numbers, coin amounts and thresholds are starting values from
+the spec, and wording marked `[Wording for clinician review]` needs review before launch.
+
+Provider setup and real-device validation are still required for native sign-in, Drive/iCloud
+backup, Block Store, notifications and model performance. The browser build has separate storage
+and platform limitations described in [Web](#web-flutter-web-mobile-first).
 
 
 ## Feature 1: encrypted event storage
@@ -315,7 +319,7 @@ Code: `lib/content/faq_entry.dart`, `faq_data.dart`, `lib/services/faq_retriever
 - **Order**: the safety router still runs first, so a flagged message goes to the help card, not the FAQ.
 - **Verifier**: `AnswerVerifier` checks that numbers and the amount of negation are unchanged. It is not used yet, because the text is shown as written. It is there for the day a small model is allowed to reword answers in the pet's voice.
 - **Checked**: the matching logic was run in a Python port against 24 questions that must answer from the right entry and 12 that must not. The Dart tests in `test/faq_test.dart` repeat them; please run them.
-- **Not done**: the clinical answers themselves (clinician work); questions with no word in common with the FAQ (needs the Qwen3 Model2Vec similarity behind the same interface); a source card in the chat bubble (`sourceId` is returned but the chat does not show it yet); spelling fixes inside the FAQ search.
+- **Not done**: the clinical answers themselves (clinician work); this FAQ path remains lexical and does not use vector similarity. The separate alpha-only local Chat path uses EmbeddingGemma 2 with the Zvec knowledge bundle; a source card in the chat bubble (`sourceId` is returned but the chat does not show it yet); spelling fixes inside the FAQ search.
 
 
 ## Feature 6: clinic list and hotline (works offline)
@@ -585,7 +589,7 @@ The switch on the Help card now works. It is **off** until the person turns it o
 After "Create account" the person sees three short screens (what stays on the phone; nothing is sent without asking; private when you need it), then Home. **Skip** is on the first two. It is not shown after "I already have an account" (restore goes straight to Home). It can be opened again from Settings, "How Gaâmtachi works".
 
 - No event is logged for it and nothing is remembered: it only follows registration.
-- The text is a draft. Check each sentence against what the app really does before release (the backup is created at registration; the Advisor needs separate consent; the app is hidden when leaving, unless switched off in Privacy). The Vietnamese is a draft.
+- The text is a draft. Check each sentence against what the app really does before release (sign-in is required; cloud backup is separately gated by `BACKUP_ENABLED`; the Advisor needs separate consent; the app is hidden when leaving, unless switched off in Privacy). The Vietnamese is a draft.
 - Tests: `test/intro_test.dart` (not run).
 
 ## Feature 22: PIN lock
@@ -718,7 +722,7 @@ Backup now also runs on its own, roughly once a day, without the app being open.
 - The job signs in from the login the phone kept (see Feature 33).
 - Tests: `test/background_backup_test.dart`.
 
-## Feature 32: the second safety net (plumbing, models not included)
+## Feature 32: the second safety net (optional model loader, reviewed assets pending)
 
 The rules stay in charge. Behind them sits an optional meaning-based check that catches
 phrasings the rules do not know. It can only **add** a help hit, never remove one, and when
@@ -726,17 +730,17 @@ no model is shipped it is simply off.
 
 - `lib/services/embedding_model.dart`: `EmbeddingModel` (text to vector), `NoEmbeddingModel`, a test-only bag-of-words one, `cosine`.
 - `lib/services/semantic_safety_net.dart`: `ReferenceVectors` (example sentences per category, already turned into vectors, with model id, size and a threshold per category; rejected if malformed) and `CosineSafetyNet`. A model/vector mismatch, a crash or a 2-second timeout all mean "no opinion".
-- Advisor: the second net runs BEFORE anything is sent; a hit opens the help card and the question never leaves the phone.
-- Gaâmtachi chat: Gaâmtachi answers as before, then, if the net fires, adds one careful line ("tap Help…") and aims the Help card at the topic. Nothing is taken back.
-- `lib/services/entity_finder.dart` and `AdvisorRedactor.redactWithModel`: a names-and-places pass (GLiNER is the plan) on top of the rule-based redaction. Failure falls back to the rule-based result.
+- Advisor: when a compatible semantic model is loaded, the second net runs before anything is sent; a hit opens the help card and the question never leaves the phone. Without its manifest entry and reference vectors, deterministic rules remain the active path.
+- Gaâmtachi chat: when the optional net is loaded, it can add a careful "tap Help…" line and aim the Help card at the topic. It never removes a rule-based hit.
+- A names-and-places `EntityFinder`/GLiNER pass is not implemented; Advisor redaction remains rule-based.
 - `tool/build_safety_vectors.py`: builds the vectors file from reviewed example sentences. Not run here.
 - Tests: `test/second_net_test.dart` (fakes only).
 
-**Not done, needs decisions and files from you:**
-- A real `EmbeddingModel` and `EntityFinder`: Qwen3 Model2Vec is now wired through ONNX; GLiNER remains a placeholder. Model files are not shipped or enabled until the verified manifest is provisioned.
-- Reviewed example sentences in English and Vietnamese per category, and thresholds measured on a held-out set (missed help is worse than an extra offer).
-- The wiring: pass `semantic:` and `entities:` to `AppStore` in `main.dart` (marked TODO).
-- Adding the vectors file as an asset in `pubspec.yaml`.
+**Current status and remaining work:**
+- The loader supports a cosine safety net using EmbeddingGemma 2 and precomputed reference vectors. The committed `assets/models/manifest.json` has no `safety_net` entry, so this detector is not enabled by the bundled model set; deterministic rules remain active.
+- `EntityFinder`/GLiNER is not implemented in the current app. Redaction remains rule-based.
+- Review example sentences in English and Vietnamese and measure thresholds on held-out data before enabling semantic detection.
+- `tool/export_models.py` currently defaults to a Laya manifest, but `model_loader.dart` only registers the `cosine` safety-net builder. Use `--safety cosine --examples <reviewed-examples.json> --no-laya-download` for the supported path, or implement a Laya builder before loading that export.
 
 ## Known limits, addressed
 
@@ -784,9 +788,9 @@ Nothing logged on a phone is lost just because it signed out.
 - **Also fixed:** `lib/l10n/vi.dart` was stale (it was not regenerated after the Feature 32 to 34 strings). It is regenerated now. Always run `python3 tool/check_l10n.py --write` after adding strings.
 - **Tests:** `test/single_device_test.dart` ("last upload before signing out", store tests).
 
-## Feature 36: the models plugged in (Qwen3 and EmbeddingGemma 2)
+## Feature 36: the models plugged in (VisionPsy2 and EmbeddingGemma 2)
 
-The second safety net and the names-and-places finder now have real model code behind them. The optional safety-net loader remains independent; local on-device chat model paths (embedding, LLM and RAG) are additionally disabled by default behind `LOCAL_AI_ALPHA`. Models run only when the required files are provisioned and verified.
+The local text-generation and embedding paths have model code, with loading gated by the verified manifest. The optional safety-net loader is independent of local Chat, but the committed manifest does not enable it; the names-and-places finder is not implemented. Local on-device chat model paths (embedding, LLM and RAG) are disabled by default behind `LOCAL_AI_ALPHA` and run only when required files are provisioned and verified.
 
 **Local chat alpha gate:** public builds must omit `LOCAL_AI_ALPHA=true`; the default is off, so chat uses FAQs and local setup/provisioning controls are hidden. Alpha builds can explicitly opt in with `flutter run --dart-define=LOCAL_AI_ALPHA=true` or `flutter build appbundle --dart-define=LOCAL_AI_ALPHA=true`. The hardware capability profiler, optional semantic safety-net loader, FAQ content and remote AI Advisor are independent of this gate. See [`../docs/local_ai_alpha.md`](../docs/local_ai_alpha.md) for the full release and test guidance.
 
@@ -794,8 +798,8 @@ The second safety net and the names-and-places finder now have real model code b
 - `llama_embedding_model.dart`: provides 768-dimensional dense embeddings with `google/embeddinggemma-2` in GGUF via `llamadart`, using EmbeddingGemma's search-query prompt and native mean-pooling/L2 normalization.
 - `model_runner.dart` (`ModelRunner`, `ModelTensor`): shared tensor and model runner interfaces for on-device inference without ONNX runtime dependencies.
 - `device_profile.dart` and `llm_engine_factory.dart`: device hardware profiling (RAM, SoC, Neural Engine/NPU) and execution routing (native Core ML / MLX Swift / LiteRT-LM with automatic fallback to `llama.cpp` GGUF).
-- `llama_cpp_engine.dart`: unified `LocalLlmEngine` implementation running Qwen 3.5 GGUF via `llamadart`.
-- `model_loader.dart`: reads `<app support>/models/`, reads `manifest.json`, checks it against `kManifestSha256` and every file against the hashes in the manifest (a file not listed, or with a different hash, is NOT loaded), builds what is valid (`safety_net` and, in alpha builds, optional embedding, `llm` and `rag`) and leaves the rest off. Never throws. `main.dart` calls it after the first screen and `AppStore.useModels` switches the checks on when it returns.
+- `llama_cpp_engine.dart`: unified `LocalLlmEngine` implementation running the VisionPsy2 GGUF via `llamadart`.
+- `model_loader.dart`: reads `<app support>/models/`, validates the manifest and each listed file by SHA-256, builds supported entries, and leaves missing or invalid components off. `AppStore` invokes loading from eligible Chat setup after assets are installed; local embedding, LLM and RAG models are gated by `LOCAL_AI_ALPHA`.
 - `tool/export_models.py`: prepares the manifest and reference vectors with `google/embeddinggemma-2`.
 - Tests: `test/device_profile_test.dart`, `test/llama_embedding_model_test.dart`, and `test/model_integration_test.dart` cover device profiling, streaming/batch generation, embedding normalization, and manifest loading with fakes.
 
@@ -807,34 +811,28 @@ flutter test integration_test/app_e2e_test.dart -d <device-id>
 
 The suite uses a fixed clock, in-memory store, and no-op platform services; it does not exercise real Google/Apple sign-in, cloud backup, microphone, or OS notification dialogs.
 
-**Qwen3.5 0.8B mobile smoke suite:** `integration_test/qwen35_gguf_test.dart` loads the pinned 4-bit `IQ4_NL` GGUF (about 507 MB) and checks model initialization, exact-output instruction following, arithmetic, Vietnamese input, and multi-turn context. It is opt-in and tests text generation only, not clinical or safety quality:
+**VisionPsy2-850M mobile model:** The app uses the Qwen3.5-based fine-tune `VisionPsy2-850M-q4_k_m-imat.gguf` (about 464 MB) for its local text-generation path. Its manifest pins SHA-256 `9f808ec89a2470e3af3d5ac77ad8ae4e580aceeab1a0842f4f71e8494ec3a401`. The current Flutter chat interface sends text only; image understanding additionally requires `mmproj-VisionPsy2-850M-q8.gguf` and multimodal inference wiring, which are not included.
 
 ```sh
-MODEL=build/models/Qwen3.5-0.8B-IQ4_NL.gguf
+mkdir -p build/models
+MODEL=build/models/VisionPsy2-850M-q4_k_m-imat.gguf
 curl -L --fail \
-  'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-IQ4_NL.gguf' \
+  'https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/main/VisionPsy2-850M-q4_k_m-imat.gguf' \
   --output "$MODEL"
-echo 'de9f7f28a4155c1678cbdae54c61ae63aa6326f7fffd2cdacfb765cfeab21670  build/models/Qwen3.5-0.8B-IQ4_NL.gguf' \
+echo '9f808ec89a2470e3af3d5ac77ad8ae4e580aceeab1a0842f4f71e8494ec3a401  build/models/VisionPsy2-850M-q4_k_m-imat.gguf' \
   | shasum -a 256 -c
 
 # Install the debug app first, then provision the model into its app-support directory.
-adb -s <device-id> push "$MODEL" /data/local/tmp/qwen35.gguf
+adb -s <device-id> push "$MODEL" /data/local/tmp/visionpsy2.gguf
 adb -s <device-id> shell run-as com.gaamtachi.gaamtachi mkdir -p files/models
 adb -s <device-id> shell run-as com.gaamtachi.gaamtachi \
-  cp /data/local/tmp/qwen35.gguf files/models/Qwen3.5-0.8B-IQ4_NL.gguf
-flutter test integration_test/qwen35_gguf_test.dart -d <device-id> \
-  --dart-define=RUN_QWEN35_GGUF_TEST=true
+  cp /data/local/tmp/visionpsy2.gguf files/models/VisionPsy2-850M-q4_k_m-imat.gguf
 ```
 
-For desktop smoke runs, provide the downloaded model path directly with
-`--dart-define=QWEN35_GGUF_PATH=/absolute/path/to/Qwen3.5-0.8B-IQ4_NL.gguf`.
-
-**Still needed from you**
-1. Run `tool/export_models.py` on a machine with the packages. It fetches the pinned Qwen3 Model2Vec ONNX model and tokenizer; reference vectors and thresholds still need evaluation against the reviewed examples.
-2. Reviewed example sentences per category in English and Vietnamese, then thresholds measured on a held-out set.
-3. Decide how the files reach the phone: inside the install, or a one-time download into the models folder. The loader works with either; a download also needs its own check that the hashes match.
-4. Paste the manifest hash into `kManifestSha256` (Feature 38 replaced the per-file `kModelSha256`).
-5. Run it on a real phone: ONNX inference was checked with ONNX Runtime 1.15.1 on desktop, but iOS load time, memory use, and per-message latency still need device testing. Messages are checked in the background after Gaâmtachi has answered, and before anything goes to the Advisor (with a 2-second limit).
+**Still needed before release**
+1. If enabling the semantic safety net, generate EmbeddingGemma 2 reference vectors from reviewed examples and validate thresholds on held-out English and Vietnamese data; the current bundled manifest does not enable this detector.
+2. Keep the model manifest and its pinned hash in sync when model artifacts change, and configure reachable download URLs for the intended build.
+3. Test model downloads, setup, memory use and inference on real Android and iOS devices. Unit and integration tests use fakes and do not establish device performance or provider sign-in behavior.
 
 ## Feature 37: example sentences for the second safety net (drafts for review)
 
@@ -845,13 +843,14 @@ For desktop smoke runs, provide the downloaded model path directly with
 - `low_mood` is left out on purpose (it only adds a kind line, it never opens the help card).
 - **These are drafts.** They need review by a clinician or peer worker and a native Vietnamese speaker, plus the real ways your clients write and the near-misses they send, before they are used. No real person's message is in them.
 
-## Feature 38: backup in the person's own cloud, no password, no account (replaces Features 3, 25, 33, 34, 35's password and server parts)
+## Feature 38: cloud backup with a user-held key and required sign-in (replaces Features 3, 25, 33, 34, 35's password and server parts)
 
-**Not compiled, not run on a device.** Written from the backend spec v3.3 (`api/BACKEND_SPEC.md`, section 13) and package documentation. Run `flutter pub get`, `flutter analyze`, `flutter test` first and expect to fix names in the thin wrappers named below.
+**Compiled and unit-tested; not yet tested on a device.** Written from the backend spec v3.3 (`api/BACKEND_SPEC.md`, section 13) and package documentation.
 
 **What changed for the person**
-- The first screen is a regular sign-in: **Continue with Google** (and **Continue with Apple** on iPhones), plus **Continue without signing in** (the app works without it, which Apple's rules expect). Google backs up to Google Drive and Apple to iCloud, so the sign-in choice is also the backup choice. After signing in the app looks in that cloud: if a backup is there it asks for the backup key (restore); if not, it turns on a new backup and shows the key to save. Signing in is not consent to the Advisor; that stays a separate step.
-- Backup can also be turned on or off later in Settings > Backup. Android: **Google Drive**. iPhone: **Google Drive** or **iCloud (Apple)**, side by side.
+- New users must sign in before onboarding. Google sign-in is supported on web when `GOOGLE_CLIENT_ID` is supplied; web sign-in authenticates access only and does not provide cloud backup. Apple sign-in is hidden by default and can be enabled for testing with `--dart-define=APPLE_SIGN_IN_ENABLED=true`. Sign-in is not consent to the Advisor; that stays a separate step.
+- Cloud backup is off by default. Supported native builds can opt in with `--dart-define=BACKUP_ENABLED=true`; web sign-in never enables cloud backup. With the flag enabled, Google Drive and iCloud can find an existing backup or create one, and restore requires the person's backup key.
+- In opted-in builds, backup can also be turned on or off later in Settings > Backup. Android: **Google Drive**. iPhone: **Google Drive** or **iCloud (Apple)**, side by side.
 - The backup is locked with a random 32-byte key made on the phone. The key is shown once in **Your backup key** (14 groups of 4, checksummed; Copy clears the clipboard after about a minute; the window is kept out of screenshots while it is open). Log out warns if the key was never saved.
 - Restore: paste the key, choose where the backup is, sign in. A wrong key changes nothing. Android may fill the key by itself from Block Store.
 - One active phone is **cooperative**: a marker file names the phone that last took over. A displaced phone shows a notice and stops backing up; **Use this phone** takes it back. Nothing is erased or signed out. A last upload before log out still merges (events have unique ids).
@@ -868,21 +867,22 @@ For desktop smoke runs, provide the downloaded model path directly with
 
 **Before release**
 - **Configure Google OAuth before testing Google Sign-In.** Use the IDs from the app's Google Cloud project; they are public client identifiers, not client secrets.
-  1. Create a **Web application** OAuth client. Replace `kGoogleServerClientId` in `lib/app/backup_wiring.dart` with this ID; it is passed as `serverClientId` and must be accepted by the backend in `GOOGLE_CLIENT_IDS`.
+  1. Create a **Web application** OAuth client and pass its public client ID to Flutter with `--dart-define=GOOGLE_CLIENT_ID=<public-client-id>`. Flutter uses this ID for native `serverClientId` and browser sign-in. The backend must separately accept it in its server-side `GOOGLE_CLIENT_IDS` configuration.
   2. Create an **iOS** OAuth client for bundle ID `com.gaamtachi.gaamtachi`. Add its client ID as `GIDClientID` in `ios/Runner/Info.plist`, and register the reversed client ID as a URL scheme in `CFBundleURLTypes` so Google can return to the app.
   3. Create an **Android** OAuth client for application ID `com.gaamtachi.gaamtachi` and the SHA-1 fingerprints of the signing certificates used for debug and release builds.
   4. Configure the backend `GOOGLE_CLIENT_IDS` to accept the Google client IDs used for sign-in, and configure its Apple audience separately if Apple Sign-In is enabled. Never put an OAuth client secret in the app.
-- Current status: `kGoogleServerClientId` is still a placeholder, and the iOS Google client ID and callback URL scheme are not configured. Google Sign-In will not work until the applicable steps above are complete.
-- Fill `kAdvisorBaseUrl` in `lib/app/backup_wiring.dart`.
+- If `GOOGLE_CLIENT_ID` is omitted, Flutter does not offer Google sign-in. Configure the native iOS client ID and callback URL scheme as described above; web deployments must also register their origin as an authorized JavaScript origin.
+- Cloud backup is independently default-off. Add `--dart-define=BACKUP_ENABLED=true` to native Android/iOS builds to expose supported Drive/iCloud backup. Leaving it unset disables backup UI and cloud jobs without deleting local history or existing cloud backups; web has no cloud-backup provider even when this flag is set.
+- Fill `kAdvisorBaseUrl` in `lib/app/advisor_config.dart`.
 - Check the calls in `google_identity.dart` (google_sign_in 7.x), `apple_identity.dart` (sign_in_with_apple), `drive_backup_provider.dart` against a real account, and the Swift and Kotlin files on real phones. In particular: silent Drive tokens in the background job, CloudKit listing (needs the `BackupFile` record type queryable by `recordName`), Block Store restore.
-- Apple review: Sign in with Apple is offered beside Google on iPhones, sign-in is optional, and data can be deleted in the app. Whether Apple treats Google as a "primary account" login is still Apple's call (backend spec OPEN-10).
+- Apple review: sign-in is required before onboarding, while Apple sign-in is hidden by default pending testing (`APPLE_SIGN_IN_ENABLED=true` opts in). Whether Apple treats Google as a "primary account" login is still Apple's call (backend spec OPEN-10).
 - Legal advice for Vietnam (backend spec OPEN-12): a cloud provider learns that the person uses the app, and Advisor questions go to a server and a model provider abroad.
 - Tests added: `backup_key_test`, `backup_service_test`, `drive_provider_test`, `advisor_session_test`, `store_cloud_test`, `backup_screens_test`; `background_backup_test`, `advisor_test`, `setup_test` updated.
 
 
 ## Advisor progress (streaming)
 
-The Advisor waiting bubble now shows what the server is doing ("Understanding your question…", "Looking through the guidelines…", "Choosing the best sources…", "Writing an answer…", "Double-checking the answer…"). `HttpAdvisorGateway.askStaged` calls `POST /v1/advisor/ask/stream` and reads server-sent events; the answer arrives once, already guarded by the server, and the app's own `AdvisorGuard` checks it again. On 404/405 it falls back to the plain call. `AppStore.sendAdvisor` uses `StagedAdvisorGateway` when the gateway offers it. New test file: `test/advisor_stream_test.dart` (not compiled or run).
+The Advisor waiting bubble shows the server's progress stages ("Understanding your question…", "Looking through the guidelines…", "Choosing the best sources…", "Writing an answer…", "Double-checking the answer…"). `HttpAdvisorGateway.askStaged` calls `POST /v1/advisor/ask/stream` and reads server-sent events; the response is validated for structure, but the client does not screen generated content for safety or medical accuracy. On 404/405 it falls back to the plain call. `AppStore.sendAdvisor` uses `StagedAdvisorGateway` when the gateway offers it. The server's safety checks must be evaluated separately. New test file: `test/advisor_stream_test.dart` (not compiled or run).
 
 
 ## Web (Flutter web, mobile first)
@@ -891,18 +891,18 @@ Code: `web/`, `lib/app/bootstrap*.dart`, `lib/data/web_event_repository.dart`, `
 
 ```
 flutter config --enable-web
-flutter run -d chrome                  # try it; use the browser's device toolbar for a phone view
-flutter build web --release            # output in build/web (serve over HTTPS)
+flutter run -d chrome --dart-define=GOOGLE_CLIENT_ID=<public-client-id>  # use a web OAuth client; see below
+flutter build web --release --dart-define=GOOGLE_CLIENT_ID=<public-client-id>  # output in build/web
 ```
 
 **Mobile first.** The page is a phone app in a browser: `viewport-fit=cover`, no pull-to-refresh or rubber-banding, a manifest so it can be added to the home screen and opens full screen (portrait). On a wide window the app stays one phone-width column (480 px) in the middle (`WWebFrame`); on a phone-sized window it fills the screen. Design and test at 360 to 430 px wide first.
 
-**One entry point, two builds.** `lib/app/bootstrap.dart` exports `bootstrap_io.dart` (Android and iOS) or `bootstrap_web.dart` (browser), chosen by the compiler (`dart.library.js_interop`). Phone-only code (SQLCipher, WorkManager, local notifications, the ONNX/TFLite models, `dart:io` file caches) lives only behind the phone file, so the web build never compiles it. Everything else (store, screens, rules, companion) is shared.
+**One entry point, two builds.** `lib/app/bootstrap.dart` exports `bootstrap_io.dart` (Android and iOS) or `bootstrap_web.dart` (browser), chosen by the compiler (`dart.library.js_interop`). Phone-only code (SQLCipher, WorkManager, local notifications, GGUF/TFLite inference, `dart:io` file caches) stays behind the phone bootstrap or conditional model-loading facades, so the web build never compiles the native model stack. Everything else (store, screens, rules, companion) is shared.
 
 **What the browser build does differently.**
 - **Storage is weaker.** Events are sealed with AES-256-GCM (event id bound in) and kept in the browser's storage, but the key is in the same browser profile. Anyone who can use that profile can read the data. Fine for trying the app; the phone app's keystore-backed log is the safer home for a real record. Clearing site data erases everything, and there is no backup on the web yet.
 - **No reminders.** A web page cannot wake itself at dose time when it is closed. Say so in the UI before relying on it.
-- **No backup, no Advisor sign-in** (Google and Apple sign-in are not wired for the web). The sign-in screen offers only "Continue without signing in". The Advisor stays off.
+- **No cloud backup.** Google sign-in authenticates access only and is available when the build supplies `GOOGLE_CLIENT_ID`; configure the deployed web origin as an authorized JavaScript origin and allow that client ID in the backend's `GOOGLE_CLIENT_IDS` environment setting.
 - **No on-device safety models** (the written safety rules still run), no microphone, no background jobs, no screen-capture blocking. "Hide the app when I leave it" still covers the screen when the tab loses focus.
 - **Fonts** load from Google Fonts at run time, which tells Google that this browser opened the app. For a privacy-first launch, bundle Nunito (see Run above) before shipping the web build.
 - **Server**: serve over HTTPS; the Advisor and signed-list servers need CORS for your web origin; add a Content-Security-Policy that matches your host.
@@ -930,4 +930,4 @@ npm run test:report     # view HTML report
 flutter test test/web_support_test.dart
 ```
 
-Nothing here has been compiled or run: please run `flutter pub get`, `flutter test`, then `flutter build web` and fix what the compiler says. The `if (dart.library.js_interop)` split is the part most worth checking: build web once and confirm no phone-only package is pulled in.
+Configured and unconfigured Flutter web release builds were compiled successfully, along with focused identity/session and native model tests. A real Google sign-in still requires a valid OAuth client ID, authorized web origin and matching backend audience configuration.

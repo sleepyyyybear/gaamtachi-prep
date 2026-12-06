@@ -4,7 +4,9 @@ import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/store/app_store.dart';
 
 Future<void> open(WidgetTester t, String route) async {
-  await t.pumpWidget(GaamtachiApp(store: AppStore(seedDemo: false), initialRoute: route));
+  await t.pumpWidget(
+    GaamtachiApp(store: AppStore(seedDemo: false), initialRoute: route),
+  );
   await t.pump();
 }
 
@@ -34,10 +36,16 @@ void main() {
   testWidgets('login route opens the existing sign-in screen', (t) async {
     await open(t, R.login);
     expect(t.takeException(), isNull);
-    expect(find.text('Continue without signing in'), findsOneWidget);
+    expect(
+      find.text('Sign-in is not available in this build.'),
+      findsOneWidget,
+    );
+    expect(find.text('Continue without signing in'), findsNothing);
   });
 
-  testWidgets('the walkthrough makes no claim the app does not keep', (t) async {
+  testWidgets('the walkthrough makes no claim the app does not keep', (
+    t,
+  ) async {
     // Words to avoid: promises about the cloud or about sharing that the app does not make.
     await open(t, R.intro2);
     expect(find.textContaining('anonymous'), findsNothing);

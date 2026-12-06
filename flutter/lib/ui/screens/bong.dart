@@ -30,9 +30,6 @@ class PetRoomScreen extends StatelessWidget {
         _featureTabs(0),
         WCoin(tr('{coins} coins', {'coins': s.coins}), to: R.rewards),
         WPet(label: 'Gaâmtachi in the room', size: 180, mood: WPetMood.calm),
-        WRow('Feed', sub: 'Free, as much as you like'),
-        WRow('Play', sub: 'Free'),
-        WRow('Cuddle', sub: 'Free'),
         WCard(
           children: [
             WH('Today with Gaâmtachi'),

@@ -49,11 +49,7 @@ void main() {
 
       await _pumpRoute(tester, store, R.main);
       _expectNoModelInitialization(store);
-
-      store.startWithoutAccount();
-      expect(app_entry.initialRouteForStore(store), R.home);
-      await _pumpRoute(tester, store, R.home);
-      _expectNoModelInitialization(store);
+      expect(app_entry.initialRouteForStore(store), R.main);
       store.dispose();
     },
   );
@@ -96,6 +92,20 @@ void main() {
       expect(
         find.byType(FaqContent),
         kLocalAiAlphaEnabled ? findsNothing : findsOneWidget,
+      );
+      _expectNoModelInitialization(store);
+
+      await _pumpRoute(tester, store, R.settings);
+      if (kLocalAiAlphaEnabled) {
+        await tester.scrollUntilVisible(
+          find.text('Phone performance'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+      }
+      expect(
+        find.text('Phone performance'),
+        kLocalAiAlphaEnabled ? findsOneWidget : findsNothing,
       );
       _expectNoModelInitialization(store);
 

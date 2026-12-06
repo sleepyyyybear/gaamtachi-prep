@@ -1,15 +1,18 @@
 // Backup and Advisor sign-in widgets. Behaviour goes through the store.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app/routes.dart';
 import '../data/backup/backup_provider.dart';
 import '../l10n/l10n.dart';
+import '../services/auth/google_web_identity.dart';
 import '../services/auth/identity.dart';
 import '../store/app_store.dart';
 import 'kit.dart';
+import 'google_web_sign_in_button.dart';
 
 String _providerLabel(BuildContext c, BackupProviderKind k) =>
     k == BackupProviderKind.drive ? c.tr('Google Drive') : c.tr('iCloud');
@@ -42,10 +45,7 @@ Future<bool> _confirm(BuildContext context, String text, String yes) async {
   return r ?? false;
 }
 
-/// The first screen: a regular sign-in. Google everywhere, Apple on iPhones, and a way to go on
-/// without signing in (the app works without it; Backup and the Advisor stay available later).
-/// Signing in also turns on the encrypted backup in the matching cloud, or offers to restore one
-/// that is already there.
+/// The first screen requires account sign-in before onboarding.
 class WLogin extends StatefulWidget {
   const WLogin({super.key});
   @override
@@ -57,6 +57,7 @@ class _WLoginState extends State<WLogin> {
   String? _msg;
 
   Future<void> _go(IdentityKind kind) async {
+    if (_busy) return;
     final s = StoreScope.of(context);
     setState(() {
       _busy = true;
@@ -75,7 +76,7 @@ class _WLoginState extends State<WLogin> {
         setState(() => _busy = false);
       case StartChoice.done:
         if (r.message != null) wSnack(context, r.message!);
-        // A new backup has a key to save first; with no backup, straight to the walkthrough.
+        // When cloud backup is available, a new backup has a key to save first.
         if (await s.backupProvider() != null && mounted) {
           _openAfterLogin(context, R.backupKey, arguments: 'onboarding');
         } else if (mounted) {
@@ -85,48 +86,69 @@ class _WLoginState extends State<WLogin> {
     }
   }
 
+  void _showGoogleSignInError(Object error) {
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _msg = 'Google sign-in could not be completed. Please try again.';
+    });
+  }
+
+  Widget _signInButton(AppStore store, IdentityKind kind) {
+    final identity = store.session?.identities[kind];
+    if (identity is GoogleWebIdentity) {
+      return GoogleWebSignInButton(
+        identity: identity,
+        onSignIn: () => _go(kind),
+        onError: _showGoogleSignInError,
+      );
+    }
+    return WBtn(
+      kind == IdentityKind.google
+          ? 'Continue with Google'
+          : 'Continue with Apple',
+      primary: kind == store.advisorSignInChoices.first,
+      act: (_) {
+        _go(kind);
+        return kStay;
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    if (_busy)
+    if (_busy) {
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Center(child: Text(context.tr('Signing in…'))),
       );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_msg != null) ...[WNote(_msg!, tone: 'warn'), const WGap(8)],
-        for (final k in s.advisorSignInChoices)
-          WBtn(
-            k == IdentityKind.google
-                ? 'Continue with Google'
-                : 'Continue with Apple',
-            primary: k == s.advisorSignInChoices.first,
-            act: (_) {
-              _go(k);
-              return kStay;
-            },
-          ),
+        if (s.advisorSignInChoices.isEmpty)
+          WNote('Sign-in is not available in this build.', tone: 'warn'),
+        for (final k in s.advisorSignInChoices) _signInButton(s, k),
         if (s.advisorSignInChoices.isNotEmpty)
           WS(
             context.tr(
-              'Signing in turns on an encrypted backup in your own Google Drive or iCloud, and finds your old one if you have it. Google or Apple will know that you use this app. Gaâmtachi never sees your name or email.',
+              'Sign in is required before you can continue. Google or Apple will know that you use this app.',
             ),
           ),
-        WLink(
-          'Continue without signing in',
-          act: (c) {
-            s.startWithoutAccount();
-            _openAfterLogin(c, R.companion);
-            return kStay;
-          },
-        ),
-        WS(
-          context.tr(
-            'You can sign in later in Settings. The app works the same without it.',
+        if (s.backupChoices.isNotEmpty)
+          WS(
+            context.tr(
+              'In builds with cloud backup enabled, sign-in checks for an existing encrypted backup in Google Drive or iCloud and enables one if none is found.',
+            ),
           ),
-        ),
+        if (kIsWeb && s.advisorSignInChoices.contains(IdentityKind.google))
+          WS(
+            context.tr(
+              'Google sign-in on the web authenticates access only; cloud backup is not available in the browser.',
+            ),
+          ),
       ],
     );
   }
@@ -163,6 +185,7 @@ class _WBackupState extends State<WBackup> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+    if (!StoreScope.of(context).backupAvailable) return;
     unawaited(_load());
   }
 
@@ -190,6 +213,12 @@ class _WBackupState extends State<WBackup> {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
+    if (!s.backupAvailable) {
+      return WNote(
+        context.tr('Cloud backup is unavailable in this build.'),
+        tone: 'warn',
+      );
+    }
     if (_busy) {
       return Padding(
         padding: const EdgeInsets.all(24),
@@ -347,27 +376,37 @@ class _WBackupKeyState extends State<WBackupKey> {
     super.didChangeDependencies();
     if (_store == null) {
       _store = StoreScope.of(context);
-      _store!.holdScreenSecure(true);
-      _store!.backupKeyText().then((k) {
-        if (mounted) {
-          setState(() {
-            _key = k;
-            _loaded = true;
-          });
-        }
-      });
+      if (_store!.backupAvailable) {
+        _store!.holdScreenSecure(true);
+        _store!.backupKeyText().then((k) {
+          if (mounted) {
+            setState(() {
+              _key = k;
+              _loaded = true;
+            });
+          }
+        });
+      } else {
+        _loaded = true;
+      }
     }
   }
 
   @override
   void dispose() {
-    _store?.holdScreenSecure(false);
+    if (_store?.backupAvailable == true) _store?.holdScreenSecure(false);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
+    if (!s.backupAvailable) {
+      return WNote(
+        context.tr('Cloud backup is unavailable in this build.'),
+        tone: 'warn',
+      );
+    }
     if (!_loaded) return const SizedBox.shrink();
     final key = _key;
     if (key == null)
@@ -468,10 +507,15 @@ class _WRestoreState extends State<WRestore> {
     super.didChangeDependencies();
     final a = ModalRoute.of(context)?.settings.arguments;
     if (a is BackupProviderKind) _only = a;
+    final store = StoreScope.of(context);
+    if (!store.backupAvailable) {
+      _filled = true;
+      return;
+    }
     if (!_filled) {
       _filled = true;
       // A new Android phone may already have the key from Block Store.
-      StoreScope.of(context).suggestedBackupKey().then((k) {
+      store.suggestedBackupKey().then((k) {
         if (k != null && mounted && _c.text.isEmpty)
           setState(() => _c.text = k);
       });
@@ -508,6 +552,12 @@ class _WRestoreState extends State<WRestore> {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
+    if (!s.backupAvailable) {
+      return WNote(
+        context.tr('Cloud backup is unavailable in this build.'),
+        tone: 'warn',
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

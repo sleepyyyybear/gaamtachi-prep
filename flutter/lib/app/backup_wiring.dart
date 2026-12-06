@@ -9,29 +9,64 @@ import '../data/key_vault.dart';
 import '../data/sqlcipher_event_repository.dart';
 import '../services/auth/advisor_session.dart';
 import 'advisor_config.dart';
+import 'backup_flags.dart';
 export 'advisor_config.dart';
+export 'backup_flags.dart';
 import '../services/auth/apple_identity.dart';
 import '../services/auth/google_identity.dart';
 import '../services/auth/identity.dart';
 
-/// TODO(release): the OAuth "web" client id from the Google Cloud console. The same id goes in
-/// the backend's GOOGLE_CLIENT_IDS (with the Android and iOS client ids, if they are used).
-const String kGoogleServerClientId = 'REPLACE_ME.apps.googleusercontent.com';
+final GoogleIdentity _google = GoogleIdentity(
+  serverClientId: kGoogleOAuthClientId,
+);
 
-final GoogleIdentity _google = GoogleIdentity(serverClientId: kGoogleServerClientId);
+// Apple sign-in stays off until its provider flow has been tested.
+const bool kAppleSignInEnabled = bool.fromEnvironment(
+  'APPLE_SIGN_IN_ENABLED',
+  defaultValue: false,
+);
+
+Map<IdentityKind, IdentityPort> advisorIdentitiesForPlatform({
+  required bool isIOS,
+  required bool googleConfigured,
+  required bool appleSignInEnabled,
+  IdentityPort? googleIdentity,
+  IdentityPort? appleIdentity,
+}) => {
+  if (googleConfigured) IdentityKind.google: googleIdentity ?? _google,
+  if (isIOS && appleSignInEnabled)
+    IdentityKind.apple: appleIdentity ?? const AppleIdentity(),
+};
 
 /// Where this phone can keep a backup: Google Drive on every phone, iCloud on iPhones.
+List<BackupProviderKind> backupChoicesForPlatform({
+  required bool isIOS,
+  bool backupEnabled = kBackupEnabled,
+}) => !backupEnabled
+    ? const []
+    : isIOS
+    ? const [BackupProviderKind.drive, BackupProviderKind.icloud]
+    : const [BackupProviderKind.drive];
+
 List<BackupProviderKind> backupChoicesForThisPhone() =>
-    Platform.isIOS ? const [BackupProviderKind.drive, BackupProviderKind.icloud] : const [BackupProviderKind.drive];
+    backupChoicesForPlatform(isIOS: Platform.isIOS);
 
 /// Opens the person's cloud storage. With [interactive] it may show Google's account and
 /// permission sheets first; without it, a missing permission throws [BackupAuthLost] so a
 /// background job never opens a screen.
-Future<BackupProvider> openBackupProvider(BackupProviderKind kind, {required bool interactive}) async {
+Future<BackupProvider> openBackupProvider(
+  BackupProviderKind kind, {
+  required bool interactive,
+}) async {
+  if (!kBackupEnabled) {
+    throw StateError('Cloud backup is not available in this build.');
+  }
   switch (kind) {
     case BackupProviderKind.drive:
       if (interactive) await _google.driveAccessToken(interactive: true);
-      return DriveBackupProvider(accessToken: () => _google.driveAccessToken(interactive: false));
+      return DriveBackupProvider(
+        accessToken: () => _google.driveAccessToken(interactive: false),
+      );
     case BackupProviderKind.icloud:
       return CloudKitBackupProvider();
   }
@@ -49,12 +84,13 @@ Future<BackupService> openBackupService() async {
   );
 }
 
-/// The Advisor's session: Google everywhere, Apple on iPhones.
+/// The Advisor's session: configured Google, and Apple on iPhones when enabled for testing.
 AdvisorSession openAdvisorSession() => AdvisorSession(
-      baseUrl: kAdvisorBaseUrl,
-      identities: <IdentityKind, IdentityPort>{
-        IdentityKind.google: _google,
-        if (Platform.isIOS) IdentityKind.apple: const AppleIdentity(),
-      },
-      store: SecureSessionStore(),
-    );
+  baseUrl: kAdvisorBaseUrl,
+  identities: advisorIdentitiesForPlatform(
+    isIOS: Platform.isIOS,
+    googleConfigured: kGoogleOAuthClientId.trim().isNotEmpty,
+    appleSignInEnabled: kAppleSignInEnabled,
+  ),
+  store: SecureSessionStore(),
+);

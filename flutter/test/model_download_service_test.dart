@@ -25,8 +25,8 @@ void main() {
   group('ModelDownloadService', () {
     test('model catalog uses public pinned model endpoints', () {
       expect(
-        kModelDownloadUrls['Qwen3.5-0.8B-IQ4_NL.gguf'],
-        'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-IQ4_NL.gguf',
+        kModelDownloadUrls['VisionPsy2-850M-q4_k_m-imat.gguf'],
+        'https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/main/VisionPsy2-850M-q4_k_m-imat.gguf',
       );
       expect(
         kModelDownloadUrls['embeddinggemma-2-UD-Q4_K_XL.gguf'],
@@ -34,14 +34,31 @@ void main() {
       );
     });
 
+    test('bundled manifest selects and pins the VisionPsy2 model', () async {
+      const modelName = 'VisionPsy2-850M-q4_k_m-imat.gguf';
+      final manifest =
+          jsonDecode(await File('assets/models/manifest.json').readAsString())
+              as Map<String, dynamic>;
+
+      expect((manifest['llm'] as Map<String, dynamic>)['kind'], 'visionpsy2');
+      expect(
+        (manifest['llm'] as Map<String, dynamic>)['files']['model'],
+        modelName,
+      );
+      expect(
+        (manifest['sha256'] as Map<String, dynamic>)[modelName],
+        '9f808ec89a2470e3af3d5ac77ad8ae4e580aceeab1a0842f4f71e8494ec3a401',
+      );
+    });
+
     test('huggingFaceUrl builds canonical HTTPS endpoint', () {
       final url = ModelDownloadService.huggingFaceUrl(
-        repo: 'Qwen/Qwen3.5-0.8B-GGUF',
-        fileName: 'Qwen3.5-0.8B-IQ4_NL.gguf',
+        repo: 'qvac/VisionPsy2-850M-GGUF',
+        fileName: 'VisionPsy2-850M-q4_k_m-imat.gguf',
       );
       expect(
         url.toString(),
-        'https://huggingface.co/Qwen/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-IQ4_NL.gguf',
+        'https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/main/VisionPsy2-850M-q4_k_m-imat.gguf',
       );
     });
 
@@ -167,23 +184,23 @@ void main() {
     test(
       'provisionModels downloads manifest and files, emitting progress',
       () async {
-        const modelContent = 'content of Qwen model';
+        const modelContent = 'content of VisionPsy2 model';
         final modelSha = sha256.convert(utf8.encode(modelContent)).toString();
 
         final manifestContent = jsonEncode({
           'llm': {
-            'kind': 'qwen35',
+            'kind': 'visionpsy2',
             'runtime': 'gguf',
-            'files': {'model': 'qwen.gguf'},
+            'files': {'model': 'VisionPsy2-850M-q4_k_m-imat.gguf'},
           },
-          'sha256': {'qwen.gguf': modelSha},
+          'sha256': {'VisionPsy2-850M-q4_k_m-imat.gguf': modelSha},
         });
 
         final client = MockClient((request) async {
           if (request.url.path.endsWith('manifest.json')) {
             return http.Response(manifestContent, 200);
           }
-          if (request.url.path.endsWith('qwen.gguf')) {
+          if (request.url.path.endsWith('VisionPsy2-850M-q4_k_m-imat.gguf')) {
             return http.Response(
               modelContent,
               200,
@@ -206,7 +223,9 @@ void main() {
         expect(progressList, isNotEmpty);
         expect(progressList.last.fraction, 1.0);
         expect(
-          await File('${tempDir.path}/qwen.gguf').readAsString(),
+          await File(
+            '${tempDir.path}/VisionPsy2-850M-q4_k_m-imat.gguf',
+          ).readAsString(),
           modelContent,
         );
       },
@@ -260,23 +279,23 @@ void main() {
     test(
       'checkModelsProvisioned and downloadAndLoadModels updates status and progress',
       () async {
-        const modelContent = 'content of Qwen model';
+        const modelContent = 'content of VisionPsy2 model';
         final modelSha = sha256.convert(utf8.encode(modelContent)).toString();
 
         final manifestContent = jsonEncode({
           'llm': {
-            'kind': 'qwen35',
+            'kind': 'visionpsy2',
             'runtime': 'gguf',
-            'files': {'model': 'qwen.gguf'},
+            'files': {'model': 'VisionPsy2-850M-q4_k_m-imat.gguf'},
           },
-          'sha256': {'qwen.gguf': modelSha},
+          'sha256': {'VisionPsy2-850M-q4_k_m-imat.gguf': modelSha},
         });
 
         final client = MockClient((request) async {
           if (request.url.path.endsWith('manifest.json')) {
             return http.Response(manifestContent, 200);
           }
-          if (request.url.path.endsWith('qwen.gguf')) {
+          if (request.url.path.endsWith('VisionPsy2-850M-q4_k_m-imat.gguf')) {
             return http.Response(modelContent, 200);
           }
           return http.Response('Not Found', 404);
@@ -284,8 +303,9 @@ void main() {
 
         final service = ModelDownloadService(client: client);
         // We pass the mock service into AppStore
-        // Note: loadModels will try to open LlamaCppEngine on qwen.gguf, which won't parse
-        // a dummy string, but AppStore handles error and completes download phase.
+        // Note: loadModels will try to open LlamaCppEngine on the VisionPsy2
+        // GGUF, which won't parse a dummy string, but AppStore handles the error
+        // and completes the download phase.
         // We verify the downloader runs and updates state cleanly.
         await service.provisionModels(modelsDir: tempDir, repo: 'test/models');
         expect(await service.isProvisioned(modelsDir: tempDir), isTrue);

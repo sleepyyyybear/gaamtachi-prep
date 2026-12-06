@@ -11,9 +11,13 @@ import 'package:gaamtachi/domain/home_state.dart';
 import 'package:gaamtachi/domain/projection.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/models/device_profile.dart';
+import 'package:gaamtachi/services/auth/advisor_session.dart';
+import 'package:gaamtachi/services/auth/identity.dart';
 import 'package:gaamtachi/services/home_widget_service.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 final _testNow = DateTime(2026, 10, 23, 20, 5);
 
@@ -91,8 +95,19 @@ final _registeredRoutes = <String>[
   R.deleteAccount,
 ];
 
-AppStore _newStore({bool seedDemo = false}) =>
-    AppStore(seedDemo: seedDemo, start: _testNow, clock: () => _testNow);
+AppStore _newStore({bool seedDemo = false}) => AppStore(
+  seedDemo: seedDemo,
+  start: _testNow,
+  clock: () => _testNow,
+  session: AdvisorSession(
+    baseUrl: Uri.parse('https://advisor.test'),
+    identities: {IdentityKind.google: FakeIdentity(IdentityKind.google)},
+    client: MockClient(
+      (_) async =>
+          http.Response('{"sessionToken":"gs1.e2e","expiresIn":86400}', 200),
+    ),
+  ),
+);
 
 Future<void> _launch(
   WidgetTester tester,
@@ -318,7 +333,7 @@ Future<void> _waitForPetChatReady(WidgetTester tester, AppStore store) async {
 }
 
 Future<void> _completeOnboarding(WidgetTester tester) async {
-  await _tapText(tester, 'Continue without signing in');
+  await _tapText(tester, 'Continue with Google');
   await _tapText(tester, 'Continue');
   await _tapText(tester, 'Next');
   await _tapText(tester, 'Next');
@@ -990,12 +1005,10 @@ Future<void> main() async {
         await _tapText(tester, 'Room');
         expect(find.text('Gaâmtachi\'s room'), findsOneWidget);
 
-        // THEN care actions (Feed, Play, Cuddle) are unmetered and free
-        final initialCoins = store.coins;
-        await _tapText(tester, 'Feed');
-        await _tapText(tester, 'Play');
-        await _tapText(tester, 'Cuddle');
-        expect(store.coins, initialCoins);
+        // THEN unavailable care actions are not shown
+        expect(find.text('Feed'), findsNothing);
+        expect(find.text('Play'), findsNothing);
+        expect(find.text('Cuddle'), findsNothing);
 
         // WHEN opening Shop from Pet Room via "Dress up"
         await _tapText(tester, 'Dress up');
@@ -1292,16 +1305,14 @@ Future<void> main() async {
     );
   });
 
-  testWidgets('default app opens Welcome and continues into onboarding', (
-    tester,
-  ) async {
+  testWidgets('default app requires sign-in before onboarding', (tester) async {
     final store = _newStore();
     try {
       await tester.pumpWidget(GaamtachiApp(store: store));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
       expect(find.text('Meet Gaâmtachi, your pet companion.'), findsOneWidget);
-      await _tapText(tester, 'Continue without signing in');
+      await _tapText(tester, 'Continue with Google');
       expect(find.text('Choose your companion'), findsWidgets);
       expect(tester.takeException(), isNull);
     } finally {
