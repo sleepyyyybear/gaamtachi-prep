@@ -502,12 +502,42 @@ The AI Advisor is an optional, consent-based cloud assistant for questions the l
 
 **Role.** Education and adherence support, not diagnosis or prescribing. Telemedicine and medical-advice rules in Vietnam may apply to individual advice, and a lawyer must confirm where that line sits (section 12).
 
-**Gateway.** The app never calls an AI vendor directly. It talks to a thin Go backend we control (Go, Postgres, Qdrant, Genkit), which:
+**Gateway.** The app never calls an AI vendor directly. It talks to a thin Go backend we control (Go, MySQL, Qdrant, Genkit), which:
 
 - checks the user's consent tier and refuses anything not consented to;
 - strips identifiers before anything leaves our servers;
 - keeps vendor keys off the phone and lets us switch or combine vendors without an app update;
 - logs events and errors, never message text.
+
+The Go gateway's HTTP API listener uses separate `HTTP_HOST` and `HTTP_PORT` settings. A blank
+`HTTP_HOST` listens on all interfaces; `HTTP_PORT` defaults to `8080` and must be between `1` and
+`65535`. In Docker Compose, `PORT` selects the published host port and `HTTP_PORT` selects the
+container listener port; keep `HTTP_HOST` blank so the container accepts published traffic.
+
+**Current backend model routing and retrieval.** The Go backend composes named operation services
+through `BuildModels` and provider strategies. Rewrite, answer generation, embeddings, and optional
+reranking can select `googleai` or `openai` independently using `REWRITE_PROVIDER`,
+`GENERATE_PROVIDER`, `EMBED_PROVIDER`, and `RERANK_PROVIDER`. The Google AI Studio route uses
+`GEMINI_API_KEY`; compatible endpoints use the existing `CHAT_*` and `EMBED_*` credentials. Rewrite
+and answer generation have separate model and generation settings. Query and passage embeddings
+share one provider, model, and vector dimension, although retrieval-specific task options may differ.
+
+The call direction is `Advisor Pipeline → operation service → ChatModel → selected Genkit provider`.
+The pipeline owns the overall sequence; the services own their prompts and typed output contracts;
+`ChatModel` executes the named model profiles. Retrieval uses Qdrant dense and sparse search fused
+with reciprocal rank fusion (RRF). When enabled, `RerankService` sends a bounded set of the fused
+candidate passages to `ChatModel.Rerank`, then maps the returned ranking back to those candidates
+before answer generation. In the AI Studio example, this uses `googleai/gemma-4-26b-a4b-it`, a
+general instruction model prompted to assess relevance—not Google's dedicated Ranking API.
+
+Reranking is opt-in: an unset `RERANK_PROVIDER` leaves the fused Qdrant order unchanged.
+`RERANK_MAX_CANDIDATES` limits passages sent to the model, while `RERANK_TOP_N` limits the ranked
+passages passed to answer generation. Errors or malformed rankings fail soft to Qdrant's fused
+order. Model relevance scores are heuristic, not calibrated probabilities; any `RERANK_MIN_SCORE`
+threshold must be tuned for the selected model. The former HTTP settings `RERANK_URL`,
+`RERANK_API_KEY`, and `RERANK_STYLE` are retired; migration requires provider/model configuration.
+Changing the embedding provider, model, or dimension requires a fresh Qdrant collection and a full
+re-embedding before serving from the new index; vectors from different embedding spaces must not mix.
 
 **Minimization.** The Advisor receives structured summaries, such as "took 6 of 7 doses, 2 late, 9 days of supply left", and not the dose log or journal. Journal text is never sent unless the user turns that on. On the phone, a local model first removes names, places and similar details from any free text. The phone uses deterministic on-device regex and dictionary redaction (`AdvisorRedactor`), which strips phone numbers, emails, dates, @handles, URLs, and known user/clinic names locally without needing a heavy NER model.
 

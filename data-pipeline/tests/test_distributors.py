@@ -7,10 +7,12 @@ import tarfile
 import tempfile
 import unittest
 from argparse import Namespace
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from pipeline.cli import cmd_export_mobile
+from pipeline.cli import build_parser, cmd_export_mobile
 from pipeline.distributors.backend_corpus import BackendCorpusDistributor
 from pipeline.distributors.mobile_zvec import (
     MobileZvecDistributor,
@@ -230,25 +232,9 @@ class TestDistributors(unittest.TestCase):
             self.assertTrue((seed_dir / "doc1.md").exists())
             self.assertTrue((seed_dir / "doc2.md").exists())
 
-    def test_generate_migration_sql(self):
-        with tempfile.TemporaryDirectory() as tmp_in, tempfile.TemporaryDirectory() as tmp_out:
-            in_dir = Path(tmp_in)
-            sql_file = Path(tmp_out) / "0004_seed_corpus.sql"
-            (in_dir / "prep-test.md").write_text(
-                "---\ntitle: PrEP Test\nlanguage: vi\ndoc_type: guideline\n---\n\nNội dung bài viết về PrEP.",
-                encoding="utf-8",
-            )
-
-            dist = BackendCorpusDistributor()
-            out = dist.generate_migration_sql(in_dir, sql_file)
-            self.assertTrue(out.exists())
-            sql = out.read_text(encoding="utf-8")
-            self.assertIn("-- +goose Up", sql)
-            self.assertIn("INSERT INTO corpus_documents", sql)
-            self.assertIn("INSERT INTO corpus_chunks", sql)
-            self.assertIn("PrEP Test", sql)
-            self.assertIn("Nội dung bài viết về PrEP.", sql)
-            self.assertIn("-- +goose Down", sql)
+    def test_legacy_migration_export_command_is_removed(self):
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            build_parser().parse_args(["export-migration"])
 
     def test_sqlite_corpus_distributor(self):
         with tempfile.TemporaryDirectory() as tmp_in, tempfile.TemporaryDirectory() as tmp_out:

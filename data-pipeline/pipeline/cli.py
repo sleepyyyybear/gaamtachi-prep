@@ -288,16 +288,6 @@ def cmd_export_seed(args):
     print(f"Successfully synchronized {count} starter knowledge documents to {seed_dir}!")
 
 
-def cmd_export_migration(args):
-    input_dir = Path(args.input_dir)
-    sql_file = Path(args.sql_file)
-
-    print(f"Generating legacy SQL seed migration at {sql_file}...")
-    distributor = BackendCorpusDistributor()
-    out = distributor.generate_migration_sql(input_dir, sql_file)
-    print(f"Successfully generated migration SQL at {out}!")
-
-
 def cmd_seed_all(args):
     input_dir = Path(args.input_dir)
     backend_corpus = Path(args.backend_corpus)
@@ -430,12 +420,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp_seed.add_argument("--input-dir", "-i", default="data/curated", help="Curated directory")
     p_exp_seed.add_argument("--seed-dir", "-s", default="../backend-go/internal/seed/content", help="Seed content dir")
     p_exp_seed.set_defaults(func=cmd_export_seed)
-
-    # export-migration
-    p_exp_mig = subparsers.add_parser("export-migration", help="Generate Goose SQL migration for corpus (legacy)")
-    p_exp_mig.add_argument("--input-dir", "-i", default="data/curated", help="Curated directory")
-    p_exp_mig.add_argument("--sql-file", "-o", default="../backend-go/internal/store/migrations/0004_seed_corpus.sql", help="Target SQL file")
-    p_exp_mig.set_defaults(func=cmd_export_migration)
 
     # seed-all
     p_seed_all = subparsers.add_parser("seed-all", help="Unified seeding: backend corpus, seed content, SQLite corpus, mobile Zvec")

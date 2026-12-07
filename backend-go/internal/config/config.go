@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"strconv"
@@ -14,7 +15,8 @@ import (
 
 // Config is the whole configuration. It is read once at start and never changes.
 type Config struct {
-	HTTPAddr  string
+	HTTPHost  string
+	HTTPPort  int
 	AdminAddr string
 	AppEnv    string
 
@@ -35,26 +37,42 @@ type Config struct {
 	AdvisorTimeout  time.Duration
 	SignedFilesDir  string
 
-	// Chat model (Genkit, OpenAI-compatible).
+	// Legacy OpenAI-compatible chat settings.
 	ChatBaseURL string
 	ChatAPIKey  string
 	ChatModel   string
 
-	// Embeddings (Genkit, OpenAI-compatible).
-	EmbedBaseURL        string
-	EmbedAPIKey         string
-	EmbedModel          string
-	EmbedDim            int
-	EmbedSendDimensions bool
-	EmbedInputTypeMode  string // field | suffix | none
+	// Named Genkit operations.
+	RewriteProvider     string
+	RewriteModel        string
+	RewriteTemperature  float64
+	RewriteMaxTokens    int
+	GenerateProvider    string
+	GenerateModel       string
+	GenerateTemperature float64
+	GenerateMaxTokens   int
+	GeminiAPIKey        string
+	GeminiBaseURL       string
 
-	// Reranker (plain HTTP; Genkit has no rerank action).
-	RerankURL      string
-	RerankAPIKey   string
-	RerankModel    string
-	RerankStyle    string // nvidia | cohere
-	RerankTopN     int
-	RerankMinScore *float64
+	// Embeddings.
+	EmbedProvider        string
+	EmbedBaseURL         string
+	EmbedAPIKey          string
+	EmbedModel           string
+	EmbedDim             int
+	EmbedSendDimensions  bool
+	EmbedInputTypeMode   string // field | suffix | none
+	EmbedQueryTaskType   string
+	EmbedPassageTaskType string
+
+	// Optional model-backed reranking.
+	RerankProvider      string
+	RerankModel         string
+	RerankTemperature   float64
+	RerankMaxTokens     int
+	RerankMaxCandidates int
+	RerankTopN          int
+	RerankMinScore      *float64
 
 	// Qdrant.
 	QdrantHost       string
@@ -109,6 +127,18 @@ func Load() (*Config, error) {
 		}
 		return b
 	}
+	decimal := func(name string, def float64) float64 {
+		v := strings.TrimSpace(os.Getenv(name))
+		if v == "" {
+			return def
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: not a number", name))
+			return def
+		}
+		return f
+	}
 	list := func(v string) []string {
 		var out []string
 		for _, p := range strings.Split(v, ",") {
@@ -120,7 +150,8 @@ func Load() (*Config, error) {
 	}
 
 	c := &Config{
-		HTTPAddr:  str("HTTP_ADDR", ":8080"),
+		HTTPHost:  str("HTTP_HOST", ""),
+		HTTPPort:  num("HTTP_PORT", 8080),
 		AdminAddr: str("ADMIN_ADDR", "127.0.0.1:9090"),
 		AppEnv:    str("APP_ENV", "production"),
 
@@ -136,22 +167,37 @@ func Load() (*Config, error) {
 		AdvisorMonthCap: num("ADVISOR_MONTHLY_CAP", 30),
 		SignedFilesDir:  req("SIGNED_FILES_DIR"),
 
-		ChatBaseURL: req("CHAT_BASE_URL"),
-		ChatAPIKey:  req("CHAT_API_KEY"),
-		ChatModel:   req("CHAT_MODEL"),
+		ChatBaseURL: str("CHAT_BASE_URL", ""),
+		ChatAPIKey:  str("CHAT_API_KEY", ""),
+		ChatModel:   str("CHAT_MODEL", ""),
 
-		EmbedBaseURL:        req("EMBED_BASE_URL"),
-		EmbedAPIKey:         req("EMBED_API_KEY"),
-		EmbedModel:          req("EMBED_MODEL"),
-		EmbedDim:            num("EMBED_DIM", 0),
-		EmbedSendDimensions: boolean("EMBED_SEND_DIMENSIONS", true),
-		EmbedInputTypeMode:  str("EMBED_INPUT_TYPE_MODE", "field"),
+		RewriteProvider:     str("REWRITE_PROVIDER", "openai"),
+		RewriteModel:        str("REWRITE_MODEL", str("CHAT_MODEL", "")),
+		RewriteTemperature:  decimal("REWRITE_TEMPERATURE", 0),
+		RewriteMaxTokens:    num("REWRITE_MAX_TOKENS", 250),
+		GenerateProvider:    str("GENERATE_PROVIDER", "openai"),
+		GenerateModel:       str("GENERATE_MODEL", str("CHAT_MODEL", "")),
+		GenerateTemperature: decimal("GENERATE_TEMPERATURE", 0.2),
+		GenerateMaxTokens:   num("GENERATE_MAX_TOKENS", 700),
+		GeminiAPIKey:        str("GEMINI_API_KEY", ""),
+		GeminiBaseURL:       str("GEMINI_BASE_URL", ""),
 
-		RerankURL:    str("RERANK_URL", ""),
-		RerankAPIKey: str("RERANK_API_KEY", ""),
-		RerankModel:  str("RERANK_MODEL", ""),
-		RerankStyle:  str("RERANK_STYLE", "nvidia"),
-		RerankTopN:   num("RERANK_TOP_N", 5),
+		EmbedProvider:        str("EMBED_PROVIDER", "openai"),
+		EmbedBaseURL:         str("EMBED_BASE_URL", ""),
+		EmbedAPIKey:          str("EMBED_API_KEY", ""),
+		EmbedModel:           str("EMBED_MODEL", ""),
+		EmbedDim:             num("EMBED_DIM", 0),
+		EmbedSendDimensions:  boolean("EMBED_SEND_DIMENSIONS", true),
+		EmbedInputTypeMode:   str("EMBED_INPUT_TYPE_MODE", "field"),
+		EmbedQueryTaskType:   str("EMBED_QUERY_TASK_TYPE", ""),
+		EmbedPassageTaskType: str("EMBED_PASSAGE_TASK_TYPE", ""),
+
+		RerankProvider:      str("RERANK_PROVIDER", ""),
+		RerankModel:         str("RERANK_MODEL", ""),
+		RerankTemperature:   decimal("RERANK_TEMPERATURE", 0),
+		RerankMaxTokens:     num("RERANK_MAX_TOKENS", 256),
+		RerankMaxCandidates: num("RERANK_MAX_CANDIDATES", 20),
+		RerankTopN:          num("RERANK_TOP_N", 5),
 
 		QdrantHost:       str("QDRANT_HOST", "localhost"),
 		QdrantPort:       num("QDRANT_GRPC_PORT", 6334),
@@ -164,6 +210,82 @@ func Load() (*Config, error) {
 	}
 	if c.EmbedDim <= 0 {
 		errs = append(errs, errors.New("EMBED_DIM is required and must be positive"))
+	}
+	if c.HTTPPort < 1 || c.HTTPPort > 65535 {
+		errs = append(errs, errors.New("HTTP_PORT must be between 1 and 65535"))
+	}
+
+	providerValid := func(name, provider string) bool {
+		switch provider {
+		case "openai", "googleai":
+			return true
+		default:
+			errs = append(errs, fmt.Errorf("%s must be openai or googleai", name))
+			return false
+		}
+	}
+	needsOpenAIChat, needsOpenAIEmbed, needsGemini := false, false, false
+	for _, operation := range []struct {
+		name, provider, model string
+	}{
+		{"REWRITE", c.RewriteProvider, c.RewriteModel},
+		{"GENERATE", c.GenerateProvider, c.GenerateModel},
+		{"EMBED", c.EmbedProvider, c.EmbedModel},
+	} {
+		if !providerValid(operation.name+"_PROVIDER", operation.provider) {
+			continue
+		}
+		if operation.model == "" {
+			errs = append(errs, fmt.Errorf("%s_MODEL is required", operation.name))
+		}
+		switch operation.provider {
+		case "openai":
+			if operation.name == "EMBED" {
+				needsOpenAIEmbed = true
+			} else {
+				needsOpenAIChat = true
+			}
+		case "googleai":
+			needsGemini = true
+		}
+	}
+	if c.RerankProvider != "" {
+		if providerValid("RERANK_PROVIDER", c.RerankProvider) {
+			if c.RerankModel == "" {
+				errs = append(errs, errors.New("RERANK_MODEL is required when RERANK_PROVIDER is selected"))
+			}
+			switch c.RerankProvider {
+			case "openai":
+				needsOpenAIChat = true
+			case "googleai":
+				needsGemini = true
+			}
+		}
+	}
+	if needsOpenAIChat {
+		if c.ChatBaseURL == "" {
+			errs = append(errs, errors.New("CHAT_BASE_URL is required when a prompt operation uses openai"))
+		}
+		if c.ChatAPIKey == "" {
+			errs = append(errs, errors.New("CHAT_API_KEY is required when a prompt operation uses openai"))
+		}
+	}
+	if needsOpenAIEmbed {
+		if c.EmbedBaseURL == "" {
+			errs = append(errs, errors.New("EMBED_BASE_URL is required when embeddings use openai"))
+		}
+		if c.EmbedAPIKey == "" {
+			errs = append(errs, errors.New("EMBED_API_KEY is required when embeddings use openai"))
+		}
+	}
+	if needsGemini && c.GeminiAPIKey == "" {
+		errs = append(errs, errors.New("GEMINI_API_KEY is required when a model operation uses googleai"))
+	}
+	if c.RewriteMaxTokens < 1 || c.GenerateMaxTokens < 1 || c.RerankMaxTokens < 1 {
+		errs = append(errs, errors.New("REWRITE_MAX_TOKENS, GENERATE_MAX_TOKENS and RERANK_MAX_TOKENS must be at least 1"))
+	}
+	if !validTemperature(c.RewriteTemperature) || !validTemperature(c.GenerateTemperature) || !validTemperature(c.RerankTemperature) {
+		errs = append(errs, errors.New("REWRITE_TEMPERATURE, GENERATE_TEMPERATURE and RERANK_TEMPERATURE must be finite numbers from 0 to 2"))
 	}
 
 	if v := strings.TrimSpace(os.Getenv("IDENTITY_HMAC_KEY")); v == "" {
@@ -216,19 +338,18 @@ func Load() (*Config, error) {
 	default:
 		errs = append(errs, errors.New("EMBED_INPUT_TYPE_MODE must be field, suffix or none"))
 	}
-	switch c.RerankStyle {
-	case "nvidia", "cohere":
-	default:
-		errs = append(errs, errors.New("RERANK_STYLE must be nvidia or cohere"))
-	}
-	if c.AdvisorMonthCap < 1 || c.RetrieveK < 1 || c.RerankTopN < 1 {
-		errs = append(errs, errors.New("ADVISOR_MONTHLY_CAP, RETRIEVE_K and RERANK_TOP_N must be at least 1"))
+	if c.AdvisorMonthCap < 1 || c.RetrieveK < 1 || c.RerankTopN < 1 || c.RerankMaxCandidates < 1 {
+		errs = append(errs, errors.New("ADVISOR_MONTHLY_CAP, RETRIEVE_K, RERANK_TOP_N and RERANK_MAX_CANDIDATES must be at least 1"))
 	}
 	// Genkit's Dev UI and trace store keep prompts and answers. That is a development tool only.
 	if c.AppEnv == "production" && os.Getenv("GENKIT_ENV") == "dev" {
 		errs = append(errs, errors.New("GENKIT_ENV=dev stores prompts and answers; refused when APP_ENV=production"))
 	}
 	return c, errors.Join(errs...)
+}
+
+func validTemperature(temperature float64) bool {
+	return !math.IsNaN(temperature) && !math.IsInf(temperature, 0) && temperature >= 0 && temperature <= 2
 }
 
 // ParseDuration accepts Go durations plus a "d" suffix for days ("30d").

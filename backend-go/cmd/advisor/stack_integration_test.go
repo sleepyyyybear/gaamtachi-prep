@@ -70,18 +70,18 @@ func TestAdvisorAskStackInProcess(t *testing.T) {
 		RewriteEnabled: true, RetrieveK: 5, RerankTopN: 1,
 		AdvisorTimeout: 15 * time.Second, SessionTTL: time.Hour, AdvisorMonthCap: 5,
 	}
-	models, err := llm.New(ctx, modelCfg)
+	g, _, queryService, rewriteService, embedService, _, err := llm.BuildModels(ctx, modelCfg)
 	if err != nil {
 		t.Fatalf("create model client: %v", err)
 	}
 	pipeline := &advisor.Pipeline{
-		Embed: models, Search: index, Generate: models, Log: log,
+		Embed: embedService, Search: index, Generate: queryService, Log: log,
 		RetrieveK: modelCfg.RetrieveK, TopN: modelCfg.RerankTopN,
 	}
 	if modelCfg.RewriteEnabled {
-		pipeline.Rewrite = models
+		pipeline.Rewrite = rewriteService
 	}
-	asker := flows.Define(models.G, pipeline)
+	asker := flows.Define(g, pipeline)
 	identityKey := []byte(strings.Repeat("k", 32))
 	api := httpapi.New(httpapi.Options{
 		Accounts: db, Asker: asker, Google: stackIdentityVerifier{}, SubjectKey: identityKey,
@@ -101,7 +101,7 @@ Persistent headache care should follow clinical guidance.
 	if err != nil {
 		t.Fatalf("parse seeded guideline: %v", err)
 	}
-	loader := &corpus.Loader{Catalog: db.Catalog(), Embed: models, Index: index}
+	loader := &corpus.Loader{Catalog: db.Catalog(), Embed: embedService, Index: index}
 	loaded, err := loader.RunDocs(ctx, []corpus.Named{{Name: "headache-guide.md", Doc: doc}})
 	if err != nil {
 		t.Fatalf("load seeded guideline: %v", err)

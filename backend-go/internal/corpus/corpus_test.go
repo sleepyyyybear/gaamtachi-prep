@@ -165,6 +165,23 @@ func TestLoaderSkipsUnchangedAndReplacesChanged(t *testing.T) {
 	}
 }
 
+func TestLoaderForceReembedsUnchangedDocuments(t *testing.T) {
+	doc, err := Parse(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, emb, idx := &memCatalog{sums: map[string]string{doc.ID: doc.Checksum}}, &memEmbed{}, &memIndex{}
+	loader := &Loader{Catalog: cat, Embed: emb, Index: idx, ForceReembed: true}
+
+	loaded, err := loader.RunDocs(context.Background(), []Named{{Name: "prep.md", Doc: doc}})
+	if err != nil || loaded != 1 {
+		t.Fatalf("forced load: loaded=%d err=%v", loaded, err)
+	}
+	if emb.n != len(Chunks(doc)) || len(idx.deleted) != 1 || len(idx.chunks) != len(Chunks(doc)) {
+		t.Fatalf("force effects: embedded=%d deletes=%d chunks=%d", emb.n, len(idx.deleted), len(idx.chunks))
+	}
+}
+
 func TestLoaderReportsBadFile(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(dir, "bad.md"), []byte("no header"), 0o600)

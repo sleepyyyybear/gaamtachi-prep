@@ -16,19 +16,19 @@ func TestModelsUseOpenAICompatibleChatAndEmbeddingContracts(t *testing.T) {
 		`{"standalone":"persistent headache","keywords":"headache migraine","kind":"SYMPTOM"}`,
 		`{"answer":"Seek care for a persistent headache.","used":[1]}`,
 	)
-	models, err := llm.New(context.Background(), modelConfig(stub, 3))
+	_, _, queryService, rewriteService, embedService, _, err := llm.BuildModels(context.Background(), modelConfig(stub, 3))
 	if err != nil {
-		t.Fatalf("create models: %v", err)
+		t.Fatalf("build model services: %v", err)
 	}
 
-	query, err := models.EmbedQuery(context.Background(), "headache question")
+	query, err := embedService.EmbedQuery(context.Background(), "headache question")
 	if err != nil {
 		t.Fatalf("embed query: %v", err)
 	}
 	if len(query) != 3 || query[0] != 0.1 || query[2] != 0.3 {
 		t.Fatalf("query embedding = %v, want configured vector", query)
 	}
-	passages, err := models.EmbedPassages(context.Background(), []string{"first passage", "second passage"})
+	passages, err := embedService.EmbedPassages(context.Background(), []string{"first passage", "second passage"})
 	if err != nil {
 		t.Fatalf("embed passages: %v", err)
 	}
@@ -36,14 +36,14 @@ func TestModelsUseOpenAICompatibleChatAndEmbeddingContracts(t *testing.T) {
 		t.Fatalf("passage embeddings = %v, want two three-dimensional vectors", passages)
 	}
 
-	rewrite, err := models.Rewrite(context.Background(), "headache", "en")
+	rewrite, err := rewriteService.Rewrite(context.Background(), "headache", "en")
 	if err != nil {
 		t.Fatalf("rewrite question: %v", err)
 	}
 	if rewrite.Standalone != "persistent headache" || rewrite.Kind != "SYMPTOM" {
 		t.Fatalf("rewrite result = %+v", rewrite)
 	}
-	generation, err := models.Generate(context.Background(), advisor.GenInput{Question: "headache", Language: "en"})
+	generation, err := queryService.Generate(context.Background(), advisor.GenInput{Question: "headache", Language: "en"})
 	if err != nil {
 		t.Fatalf("generate answer: %v", err)
 	}
@@ -74,11 +74,11 @@ func TestModelsUseOpenAICompatibleChatAndEmbeddingContracts(t *testing.T) {
 
 func TestModelsRejectUnexpectedEmbeddingDimensions(t *testing.T) {
 	stub := testkit.NewOpenAIStub(t, []float32{0.1, 0.2})
-	models, err := llm.New(context.Background(), modelConfig(stub, 3))
+	_, _, _, _, embedService, _, err := llm.BuildModels(context.Background(), modelConfig(stub, 3))
 	if err != nil {
-		t.Fatalf("create models: %v", err)
+		t.Fatalf("build model services: %v", err)
 	}
-	if _, err := models.EmbedQuery(context.Background(), "query"); err == nil || !strings.Contains(err.Error(), "embedding has 2 dimensions") {
+	if _, err := embedService.EmbedQuery(context.Background(), "query"); err == nil || !strings.Contains(err.Error(), "embedding has 2 dimensions") {
 		t.Fatalf("wrong-dimension embedding error = %v", err)
 	}
 }

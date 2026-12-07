@@ -226,6 +226,31 @@ func TestRewriteAndRerankFailuresAreSoft(t *testing.T) {
 	}
 }
 
+func TestUnusableRerankResultsKeepFusedOrder(t *testing.T) {
+	tests := []struct {
+		name string
+		out  []Ranked
+	}{
+		{name: "empty"},
+		{name: "out of range", out: []Ranked{{Index: 99, Score: 0.9}}},
+		{name: "duplicate", out: []Ranked{{Index: 1, Score: 0.9}, {Index: 1, Score: 0.8}}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			gen := &fakeGen{outs: []GenOutput{okAnswer}}
+			p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
+			p.Rerank = fakeRerank{out: test.out}
+			if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); err != nil {
+				t.Fatalf("unusable rerank result must not block answering: %v", err)
+			}
+			got := gen.inputs[0].Passages
+			if len(got) != 3 || got[0].ID != "a" || got[1].ID != "b" || got[2].ID != "c" {
+				t.Fatalf("generator passages = %+v, want the first three fused candidates", got)
+			}
+		})
+	}
+}
+
 func TestRerankOrderAndFloor(t *testing.T) {
 	gen := &fakeGen{outs: []GenOutput{{Answer: "Trả lời ngắn gọn về PrEP mỗi ngày.", Used: []int{1}}}}
 	ps := passages(4)

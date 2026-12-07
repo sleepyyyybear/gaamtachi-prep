@@ -208,11 +208,12 @@ type Index interface {
 }
 
 type Loader struct {
-	Catalog Catalog
-	Embed   Embedder
-	Index   Index
-	Batch   int // passages per embedding request; default 16
-	Logf    func(format string, args ...any)
+	Catalog      Catalog
+	Embed        Embedder
+	Index        Index
+	Batch        int // passages per embedding request; default 16
+	ForceReembed bool
+	Logf         func(format string, args ...any)
 }
 
 // Named is a parsed document with the file name it came from (for messages only).
@@ -274,7 +275,7 @@ func (l *Loader) RunDocs(ctx context.Context, docs []Named) (int, error) {
 		doc, name := nd.Doc, nd.Name
 		if sum, ok, err := l.Catalog.Checksum(ctx, doc.ID); err != nil {
 			return loaded, err
-		} else if ok && sum == doc.Checksum {
+		} else if ok && sum == doc.Checksum && !l.ForceReembed {
 			logf("unchanged: %s", name)
 			continue
 		}

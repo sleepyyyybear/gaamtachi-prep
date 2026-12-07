@@ -5,9 +5,10 @@ Implements BACKEND_SPEC v3.3 / `openapi.yaml` 3.2.0, with two changes to the spe
 | Spec said | This code does |
 |---|---|
 | pgvector + Postgres full-text, fused in SQL | **Qdrant** collection with a dense and a sparse vector, fused with RRF inside Qdrant (one Query API call). MySQL keeps identity, sessions, consent, usage and the guideline text. |
-| hand-rolled `openai-go` client | **Genkit** `compat_oai` plugin (OpenRouter, NVIDIA NIM or any OpenAI-compatible endpoint), `GenerateData` for typed JSON output, the whole question wrapped as one Genkit flow. |
+| hand-rolled `openai-go` client | **Genkit** `googleai` and `openai` provider strategies, selected independently for rewrite, answer generation, embeddings and optional reranking; typed services call `ChatModel`, and the whole question is wrapped as one Genkit flow. |
 
-Reranking stays plain HTTP (`internal/rerank`) because Genkit has no rerank action.
+Optional reranking is a prompt-based Genkit model operation after Qdrant combines dense and sparse
+results with RRF; it does not replace retrieval or use a dedicated ranking API.
 
 ## What came from ai-chatbot, and what did not
 
@@ -16,8 +17,8 @@ Reranking stays plain HTTP (`internal/rerank`) because Genkit has no rerank acti
 | `query_rewriter` (type + standalone + keyword query) | `advisor.Rewriter`, one cheap call, fail-soft. History is gone (one anonymous question), so it only distils keywords in both languages and tags a topic. |
 | `retriever_vector` hybrid dense + BM25 | `search.Index.Search`: dense + sparse prefetch, RRF. Sparse vectors are built in Go (`internal/sparse`): accent-folded Vietnamese words + word pairs, hashed; Qdrant applies IDF. |
 | `retriever_fuse` RRF | done by Qdrant |
-| `reranker` | `internal/rerank` (nvidia / cohere shapes), fail-soft |
-| `generator` structured JSON + `[n]` citations | `llm.Models.Generate` → `{answer, used}`; citations are built from the **documents** of the passages used, not model text |
+| `reranker` | optional `llm.RerankService` prompt-based ranking, fail-soft to Qdrant's fused order |
+| `generator` structured JSON + `[n]` citations | `llm.QueryService.Generate` → `{answer, used}`; citations are built from the **documents** of the passages used, not model text |
 | `citation_grounding` lexical check | `advisor.Grounding`, a score logged per answer; enforced only if `GROUNDING_MIN_SCORE` > 0 |
 | graph retrieval (Neo4j), decomposer, research loop, RMM memory, MCP/web lookup, multi-tenant docs, WebSocket streaming | **Left out on purpose.** The spec forbids storing anything about a question, the phone has no streaming, and an anonymous single question has no tenant or history. Each can be added later behind the same interfaces. |
 
@@ -35,8 +36,7 @@ internal/auth          Google/Apple ID-token check (stdlib RS256 + JWKS cache), 
 internal/store         MySQL: sessions, consent, usage cap, corpus catalog; goose migrations; initdb
 internal/search        Qdrant hybrid index
 internal/sparse        Vietnamese-aware sparse encoder
-internal/rerank        HTTP reranker
-internal/llm           Genkit models: chat, rewrite, embeddings
+internal/llm           Genkit ChatModel and typed query, rewrite, embed and rerank services
 internal/advisor       pipeline, prompts (embedded), output guard, grounding
 internal/flows         Genkit flow around the pipeline
 internal/httpapi       handlers, rate limits, static signed files
@@ -55,6 +55,51 @@ cp .env.example .env     # fill keys; IDENTITY_HMAC_KEY = openssl rand -base64 3
 go mod tidy              # first time: resolves dependencies, writes go.sum
 make up initdb migrate ingest run
 ```
+
+The HTTP API listener is configured with `HTTP_HOST` and `HTTP_PORT`. The default host is blank
+(listen on all interfaces) and the default port is `8080`; valid ports are `1`–`65535`. With Docker
+Compose, `HTTP_PORT` is the port inside the container and `PORT` is the host port published by
+Compose. Leave `HTTP_HOST` blank in the container so the published port can reach the API.
+
+## Google AI Studio and model routing
+
+The `.env.example` selects Gemini for query rewriting, answer generation, and embeddings. Create an
+API key in [Google AI Studio](https://aistudio.google.com/app/apikey), copy `.env.example` to `.env`,
+and set `GEMINI_API_KEY` there; do not commit the key. Example model IDs are
+`googleai/gemini-flash-latest` for both prompt operations and
+`googleai/gemini-embedding-001` for embeddings. The embedding model defaults to 3072 dimensions,
+which must match `EMBED_DIM` and the selected Qdrant collection.
+
+`REWRITE_PROVIDER`/`REWRITE_MODEL` and `GENERATE_PROVIDER`/`GENERATE_MODEL` are independent; their
+temperature and token limits are controlled by the corresponding `*_TEMPERATURE` and
+`*_MAX_TOKENS` settings. `EMBED_PROVIDER` selects the one embedding model shared by query and
+passage vectors; `EMBED_QUERY_TASK_TYPE` and `EMBED_PASSAGE_TASK_TYPE` configure Gemini's retrieval
+task roles. Provider values are `googleai` and `openai`. To keep using OpenRouter and NVIDIA,
+select `openai` for the relevant operations and fill in the existing `CHAT_*` and `EMBED_*`
+endpoint credentials. Unset selectors continue to use the OpenAI-compatible endpoints by default.
+
+`BuildModels` registers the selected provider strategies and composes the named operation profiles.
+`RewriteService`, `QueryService`, `EmbedService`, and the optional `RerankService` call `ChatModel`;
+the advisor pipeline remains responsible for orchestration. Query and passage embeddings share one
+configured embedding model and dimension so they remain comparable in Qdrant.
+
+The example also enables the optional reranker with `RERANK_PROVIDER=googleai` and
+`RERANK_MODEL=googleai/gemma-4-26b-a4b-it`; it uses the same `GEMINI_API_KEY`. Gemma is a general
+instruction model used here by an application prompt to assess relevance, not Google's dedicated
+Ranking API. Qdrant still performs dense+sparse retrieval and RRF first; the model only reorders the
+retrieved candidates, and failures or invalid rankings keep the fused Qdrant order. Leave
+`RERANK_PROVIDER` empty to disable model reranking.
+
+`RERANK_MAX_CANDIDATES` bounds how many fused passages are sent to the model, while `RERANK_TOP_N`
+limits how many ranked passages reach answer generation. `RERANK_TEMPERATURE` and
+`RERANK_MAX_TOKENS` tune only the rerank call. An `openai` rerank profile uses the existing
+`CHAT_BASE_URL` and `CHAT_API_KEY`; no reranker endpoint or separate key is used. The former
+`RERANK_URL`, `RERANK_API_KEY`, and `RERANK_STYLE` HTTP settings are retired and are not compatible;
+replace them with `RERANK_PROVIDER` and `RERANK_MODEL`. Model scores are heuristic, not calibrated
+probabilities, so keep `RERANK_MIN_SCORE` unset unless it has been tuned for the selected model.
+
+When changing the embedding provider, model, or dimension, follow the fresh-collection procedure
+under [Rebuilding embeddings](#rebuilding-embeddings) before serving from the new index.
 
 ## Database (MySQL 8.0.16+)
 
@@ -109,6 +154,23 @@ Make shortcuts: `make pubmed`, then `make ingest-pubmed`.
 - `advisor seed` (or `make seed`) runs the same load on its own. It is safe to repeat: unchanged files are skipped, a changed file replaces its old passages. Bump `version` (`seed-2`) when you change text so citations show it.
 - They are **drafts written by the team, not clinically reviewed**; every file says so in its `source`. Have a clinician read them before `SEED_CONTENT=true` in production.
 - Deliberately absent: drug interactions and side-effect management. Those need a clinician's wording.
+
+### Rebuilding embeddings
+
+Changing the embedding provider, model, or dimension requires a complete re-embedding into a fresh
+`QDRANT_COLLECTION`; vectors from different embedding spaces must not share a collection. Create the
+new collection and populate it before switching the serving backend to it:
+
+```bash
+QDRANT_COLLECTION=guidelines-gemini-v1 go run ./cmd/advisor migrate
+QDRANT_COLLECTION=guidelines-gemini-v1 go run ./cmd/advisor ingest --force-reembed ./corpus-markdown
+# Or rebuild the bundled seed corpus instead:
+QDRANT_COLLECTION=guidelines-gemini-v1 go run ./cmd/advisor seed --force-reembed
+```
+
+Use the same new collection name for the complete ingest and the serving backend, and only switch
+traffic after the re-embedding command succeeds. `--force-reembed` is also available for loading
+unchanged documents into the active collection; normal ingest and seed runs continue to skip them.
 
 **Check the notes without a database:** `make seed-check` (or `go run ./cmd/seedcheck`) pushes all notes through the real parser, chunker and checksum skip into memory and prints a report (notes, passages, second run loads 0). It needs no database, keys or network. It does not test real embeddings or the real search index; only `make seed` against your stack does.
 

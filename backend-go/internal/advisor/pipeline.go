@@ -215,15 +215,25 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 		if rerr != nil || len(ranked) == 0 {
 			log.Warn("rerank failed, keeping fused order", "err_kind", kindOf(rerr))
 		} else {
-			top = make([]Passage, 0, len(ranked))
+			reranked := make([]Passage, 0, len(ranked))
+			seen := make(map[int]bool, len(ranked))
+			validRanking := true
 			for _, r := range ranked {
-				if r.Index >= 0 && r.Index < len(cands) {
-					c := cands[r.Index]
-					c.Score = r.Score
-					top = append(top, c)
+				if r.Index < 0 || r.Index >= len(cands) || seen[r.Index] {
+					validRanking = false
+					break
 				}
+				seen[r.Index] = true
+				c := cands[r.Index]
+				c.Score = r.Score
+				reranked = append(reranked, c)
 			}
-			if p.RerankMinScore != nil && len(top) > 0 && top[0].Score < *p.RerankMinScore {
+			if !validRanking || len(reranked) == 0 {
+				log.Warn("rerank failed, keeping fused order", "err_kind", "invalid_result")
+			} else {
+				top = reranked
+			}
+			if validRanking && len(reranked) > 0 && p.RerankMinScore != nil && top[0].Score < *p.RerankMinScore {
 				log.Info("ask", "outcome", "below_floor", "candidates", len(cands))
 				return AskOutput{}, ErrNoEvidence
 			}

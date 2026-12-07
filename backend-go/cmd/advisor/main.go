@@ -3,9 +3,8 @@
 //	advisor serve            run the HTTP API (default)
 //	advisor initdb           create the MySQL database and application account, then apply migrations
 //	advisor migrate          apply database migrations and create the Qdrant collection
-//	advisor ingest <dir>     load guideline files into MySQL and Qdrant
-//	advisor seed             load the built-in starter knowledge (internal/seed/content); initdb does this
-//	                         too outside production, or in production when SEED_CONTENT=true
+//	advisor ingest [--force-reembed] <dir> load guideline files into MySQL and Qdrant
+//	advisor seed [--force-reembed]         load built-in starter knowledge; initdb does this too
 //	advisor pubmed <dir>     write PubMed abstracts to a folder for clinical review
 package main
 
@@ -14,9 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -29,7 +30,6 @@ import (
 	"github.com/gaamtachi/advisor/internal/httpapi"
 	"github.com/gaamtachi/advisor/internal/llm"
 	"github.com/gaamtachi/advisor/internal/pubmed"
-	"github.com/gaamtachi/advisor/internal/rerank"
 	"github.com/gaamtachi/advisor/internal/search"
 	"github.com/gaamtachi/advisor/internal/seed"
 	"github.com/gaamtachi/advisor/internal/store"
@@ -87,20 +87,31 @@ func run(ctx context.Context, cmd string, args []string) error {
 		}
 		return idx.Ensure(ctx)
 	case "ingest":
-		if len(args) < 2 {
-			return errors.New("usage: advisor ingest <dir>")
+		if len(args) == 0 {
+			return errors.New("usage: advisor ingest [--force-reembed] <dir>")
 		}
-		models, err := llm.New(ctx, cfg)
+		paths, forceReembed, err := parseForceReembedArgs(args[1:], 1, "usage: advisor ingest [--force-reembed] <dir>")
 		if err != nil {
 			return err
 		}
-		l := &corpus.Loader{Catalog: db.Catalog(), Embed: models, Index: idx,
+		_, _, _, _, embedService, _, err := llm.BuildModels(ctx, cfg)
+		if err != nil {
+			return err
+		}
+		l := &corpus.Loader{Catalog: db.Catalog(), Embed: embedService, Index: idx, ForceReembed: forceReembed,
 			Logf: func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) }}
-		n, err := l.Run(ctx, args[1])
+		n, err := l.Run(ctx, paths[0])
 		log.Info("ingest finished", "documents_loaded", n)
 		return err
 	case "seed":
-		return loadSeed(ctx, cfg, log, db, idx)
+		if len(args) == 0 {
+			return errors.New("usage: advisor seed [--force-reembed]")
+		}
+		_, forceReembed, err := parseForceReembedArgs(args[1:], 0, "usage: advisor seed [--force-reembed]")
+		if err != nil {
+			return err
+		}
+		return loadSeed(ctx, cfg, log, db, idx, forceReembed)
 	case "serve":
 		return serve(ctx, cfg, log, db, idx)
 	default:
@@ -109,22 +120,22 @@ func run(ctx context.Context, cmd string, args []string) error {
 }
 
 func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.Store, idx *search.Index) error {
-	models, err := llm.New(ctx, cfg)
+	g, _, queryService, rewriteService, embedService, rerankService, err := llm.BuildModels(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	pipe := &advisor.Pipeline{
-		Embed: models, Search: idx, Generate: models, Log: log,
+		Embed: embedService, Search: idx, Generate: queryService, Log: log,
 		RetrieveK: cfg.RetrieveK, TopN: cfg.RerankTopN,
 		RerankMinScore: cfg.RerankMinScore, GroundingMin: cfg.GroundingMinScore,
 	}
 	if cfg.RewriteEnabled {
-		pipe.Rewrite = models
+		pipe.Rewrite = rewriteService
 	}
-	if cfg.RerankURL != "" {
-		pipe.Rerank = &rerank.HTTPReranker{URL: cfg.RerankURL, APIKey: cfg.RerankAPIKey, Model: cfg.RerankModel, Style: cfg.RerankStyle}
+	if rerankService != nil {
+		pipe.Rerank = rerankService
 	}
-	asker := flows.Define(models.G, pipe)
+	asker := flows.Define(g, pipe)
 
 	api := httpapi.New(httpapi.Options{
 		Accounts: db, Asker: asker,
@@ -141,8 +152,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.
 		RateAuth: cfg.RateAuthPerMin, RateAdvisor: cfg.RateAdvisorMin, RateIdentity: cfg.RateIdentityMin,
 		Log: log,
 	})
+	httpAddr := net.JoinHostPort(cfg.HTTPHost, strconv.Itoa(cfg.HTTPPort))
 	srv := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: api.Handler(),
+		Addr: httpAddr, Handler: api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: cfg.AdvisorTimeout + 5*time.Second, IdleTimeout: 60 * time.Second,
 	}
@@ -162,7 +174,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.
 	errc := make(chan error, 2)
 	go func() { errc <- srv.ListenAndServe() }()
 	go func() { errc <- admin.ListenAndServe() }()
-	log.Info("listening", "addr", cfg.HTTPAddr, "env", cfg.AppEnv)
+	log.Info("listening", "addr", httpAddr, "env", cfg.AppEnv)
 
 	select {
 	case err := <-errc:
@@ -257,7 +269,7 @@ func seedAfterInit(ctx context.Context, logf func(string, ...any)) error {
 		return fmt.Errorf("database is ready, but the seed could not reach Qdrant (run `advisor seed` to retry): %w", err)
 	}
 	defer idx.Close()
-	if err := loadSeed(ctx, cfg, log, db, idx); err != nil {
+	if err := loadSeed(ctx, cfg, log, db, idx, false); err != nil {
 		return fmt.Errorf("database is ready, but loading the starter knowledge failed (run `advisor seed` to retry): %w", err)
 	}
 	return nil
@@ -265,7 +277,7 @@ func seedAfterInit(ctx context.Context, logf func(string, ...any)) error {
 
 // loadSeed embeds the built-in documents and stores them like `advisor ingest` does: creates the
 // Qdrant collection if needed, skips documents already loaded unchanged, replaces changed ones.
-func loadSeed(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.Store, idx *search.Index) error {
+func loadSeed(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.Store, idx *search.Index, forceReembed bool) error {
 	docs, err := seed.Docs()
 	if err != nil {
 		return err
@@ -276,15 +288,34 @@ func loadSeed(ctx context.Context, cfg *config.Config, log *slog.Logger, db *sto
 	if err := idx.Ensure(ctx); err != nil {
 		return err
 	}
-	models, err := llm.New(ctx, cfg)
+	_, _, _, _, embedService, _, err := llm.BuildModels(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	l := &corpus.Loader{Catalog: db.Catalog(), Embed: models, Index: idx,
+	l := &corpus.Loader{Catalog: db.Catalog(), Embed: embedService, Index: idx, ForceReembed: forceReembed,
 		Logf: func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) }}
 	n, err := l.RunDocs(ctx, docs)
 	log.Info("seed finished", "documents_loaded", n, "documents_total", len(docs))
 	return err
+}
+
+func parseForceReembedArgs(args []string, positionalCount int, usage string) ([]string, bool, error) {
+	var positionals []string
+	forceReembed := false
+	for _, arg := range args {
+		if arg == "--force-reembed" {
+			forceReembed = true
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			return nil, false, fmt.Errorf("unknown option %q; %s", arg, usage)
+		}
+		positionals = append(positionals, arg)
+	}
+	if len(positionals) != positionalCount {
+		return nil, false, errors.New(usage)
+	}
+	return positionals, forceReembed, nil
 }
 
 // pubmedExport searches PubMed with the team's fixed queries and writes review files into a
