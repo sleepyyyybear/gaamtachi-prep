@@ -364,31 +364,3 @@ func ParseDuration(s string) (time.Duration, error) {
 	}
 	return time.ParseDuration(s)
 }
-
-// DatabaseConfig is the small slice of configuration `advisor initdb` needs, so the command
-// works before any model, identity or Qdrant setting exists.
-type DatabaseConfig struct {
-	URL      string // DATABASE_URL: application account and database name
-	AdminURL string // DATABASE_ADMIN_URL: an account that may create databases and users
-	UserHost string // DATABASE_USER_HOST: host part of the application account, default "%"
-}
-
-// LoadDatabase reads the database settings only.
-func LoadDatabase() (*DatabaseConfig, error) {
-	c := &DatabaseConfig{
-		URL:      strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		AdminURL: strings.TrimSpace(os.Getenv("DATABASE_ADMIN_URL")),
-		UserHost: strings.TrimSpace(os.Getenv("DATABASE_USER_HOST")),
-	}
-	var errs []error
-	if c.URL == "" {
-		errs = append(errs, errors.New("DATABASE_URL is required"))
-	}
-	if c.AdminURL == "" {
-		errs = append(errs, errors.New("DATABASE_ADMIN_URL is required for initdb"))
-	}
-	if c.UserHost == "" {
-		c.UserHost = "%"
-	}
-	return c, errors.Join(errs...)
-}

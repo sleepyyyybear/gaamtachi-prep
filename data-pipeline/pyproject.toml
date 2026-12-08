@@ -26,6 +26,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+backend-sync = [
+    "sqlalchemy>=2.1.10",
+    "alembic>=1.20.1",
+    "pymysql>=1.2.4",
+    "openai>=3.66.0",
+    "google-genai>=3.8.0",
+    "qdrant-client>=1.20.0",
+]
 dev = [
     "pytest",
     "pytest-mock"

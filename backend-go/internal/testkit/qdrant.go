@@ -11,7 +11,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-func StartQdrant(t *testing.T) (string, int) {
+func StartQdrant(t *testing.T) (string, int, int) {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -40,9 +40,13 @@ func StartQdrant(t *testing.T) (string, int) {
 	if err != nil {
 		t.Fatalf("get Qdrant host: %v", err)
 	}
-	port, err := container.MappedPort(ctx, "6334/tcp")
+	grpcPort, err := container.MappedPort(ctx, "6334/tcp")
 	if err != nil {
 		t.Fatalf("get Qdrant gRPC port: %v", err)
 	}
-	return host, int(port.Num())
+	httpPort, err := container.MappedPort(ctx, "6333/tcp")
+	if err != nil {
+		t.Fatalf("get Qdrant HTTP port: %v", err)
+	}
+	return host, int(grpcPort.Num()), int(httpPort.Num())
 }

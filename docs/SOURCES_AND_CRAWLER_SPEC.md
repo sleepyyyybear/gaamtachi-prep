@@ -122,12 +122,13 @@ corpus.
 
 ### 2.1 Existing guideline and seed path
 
-- `internal/seed/content/*.md` are handwritten team notes. They are compiled into the binary and
-  loaded by `advisor seed` or by `initdb`.
-- `advisor ingest <dir>` reads every `.md` and `.txt` file directly inside one directory. It does
-  not recurse.
-- The loader skips unchanged checksums and replaces changed documents.
-- Do not put books or raw crawl pages in `internal/seed/`.
+- `data-pipeline/data/curated/*.md` is the approved live backend input. The Python backend-sync job
+  reads `.md` and `.txt` files directly from one directory and does not recurse.
+- The backend-sync job skips unchanged checksums and replaces changed document chunks and Qdrant
+  points.
+- Go's embedded starter notes remain only for the offline `seed-check` utility; they are not loaded
+  into the live backend.
+- Do not put books or raw crawl pages in the curated directory.
 
 ### 2.2 Book path
 
@@ -178,7 +179,7 @@ Add Makefile targets:
 
 ```make
 books:        ; python3 tool/book2corpus.py --manifest-dir corpus-books/manifests --out corpus-books
-ingest-books: ; go run ./cmd/advisor ingest ./corpus-books/en && go run ./cmd/advisor ingest ./corpus-books/vi
+# After review, move approved files into ../data-pipeline/data/curated and run the backend-sync Compose service.
 ```
 
 Do not commit raw books or generated book text. Add these to `.gitignore`:
@@ -194,7 +195,8 @@ Commit only the manifests and `corpus-books/SOURCES.md`.
 ### 2.3 PubMed path and cache
 
 `advisor pubmed <dir>` remains review-first. It writes one corpus file per article plus
-`_review.csv`. Add `doc_type: research` to the header. The export never ingests by itself.
+`_review.csv`. Add `doc_type: research` to the header. The export never syncs by itself; approved
+files must be moved to the Python curated directory and loaded through the backend-sync Docker job.
 
 PubMed must also be cached, so a repeated export does not re-query NCBI for articles the team
 already has, and so an NCBI outage does not stop a run that has usable cached data. The cache is
@@ -470,7 +472,7 @@ address and its reuse terms.
 
 ### 4.5 Crawl raw output
 
-Raw output uses `.raw` so `advisor ingest` cannot accidentally read it. The Go loader only reads
+Raw output uses `.raw` so the Python backend-sync job cannot accidentally read it. It reads only
 `.md` and `.txt`, so `.raw` is ignored by design. It also rejects review drafts before ingestion.
 
 Write `<raw-dir>/<host>-<path>.raw` with:
@@ -561,18 +563,20 @@ The reviewer must:
   confirmed;
 - remove dose tables unless a guideline supports them;
 - record the source and reviewer in `corpus-books/SOURCES.md`;
-- move the approved file to `corpus-crawl-approved/` and then run `advisor ingest`.
+- move the approved file to `data-pipeline/data/curated/` and then run the backend-sync Compose
+  service from `backend-go/` with `docker compose --env-file .env -f ../docker-compose.yml run
+  --build --rm backend-sync backend-sync --input-dir /data/curated`.
 
-The loader must reject `license: REVIEW REQUIRED` and any explicit permission status other than
-`cleared`, so a triage draft cannot be ingested by accident. `advisor ingest` must never point at
-`corpus-crawl/` or `corpus-crawl-review/`.
+The Python parser must reject `license: REVIEW REQUIRED` and any explicit permission status other
+than `cleared`, so a triage draft cannot be ingested by accident. Never mount `corpus-crawl/` or
+`corpus-crawl-review/` as the backend-sync input.
 
 ### 4.8 Crawler tests
 
 Add or update tests for:
 
 - `.raw` output and the raw header;
-- `ingest` ignoring `.raw`;
+- backend-sync ignoring `.raw`;
 - language detection from `html lang` and host;
 - `robots.txt` allow/disallow;
 - delay plus jitter;
@@ -607,9 +611,9 @@ Add or update tests for:
 - A document without `doc_type` still behaves as a guideline.
 - Python `discover`, `crawl`, and `triage` are separate reviewable stages; crawl fetches only the
   manually selected URL list and writes quarantined Markdown `.raw` files.
-- `corpus.Parse` rejects `license: REVIEW REQUIRED` and any explicit `permission_status` other than
+- The Python backend-sync parser rejects `license: REVIEW REQUIRED` and any explicit `permission_status` other than
   `cleared`.
-- `advisor ingest` ignores `.raw` crawl files.
+- Backend sync ignores `.raw` crawl files.
 - No raw book or generated book text is committed to git.
 - No Tier A source is ingested before `permission_status` is `cleared`.
 - Tier C sources are absent from the corpus.

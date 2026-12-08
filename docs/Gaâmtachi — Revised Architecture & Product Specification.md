@@ -349,20 +349,24 @@ flowchart TD
 
     subgraph ApprovedCorpus ["3. Approved Corpus and Distribution"]
         Curated["Approved Markdown only<br/>data/curated/"]
-        BackendMarkdown["Backend corpus Markdown"]
-        CorpusGate["Go corpus parser<br/>Reject REVIEW REQUIRED or non-cleared permission"]
-        GoAdvisor["Go Advisor corpus"]
+        BackendMarkdown["Legacy backend Markdown export"]
+        BackendSync["Python backend-sync<br/>Alembic + SQLAlchemy + qdrant-client"]
+        GoAdvisor["Go Advisor runtime<br/>MySQL and Qdrant reads"]
         CorpusSQLite["SQLite corpus<br/>documents and chunks"]
         QdrantEngine["Backend Qdrant index"]
         MobileDist["Precomputed Flutter Zvec bundle"]
-        MySQLIdentity["MySQL<br/>Accounts, passkeys, and identity only"]
+        MySQLIdentity["MySQL<br/>Identity, sessions, corpus documents and chunks"]
     end
 
     HumanReview -->|Explicitly approved| Curated
     SourceReview -->|Explicitly approved| Curated
-    Curated --> BackendMarkdown --> CorpusGate --> GoAdvisor
+    Curated --> BackendMarkdown
+    Curated --> BackendSync
+    BackendSync -->|schema and corpus writes| MySQLIdentity
+    BackendSync -->|hybrid points| QdrantEngine
+    MySQLIdentity --> GoAdvisor
+    QdrantEngine --> GoAdvisor
     Curated --> CorpusSQLite
-    CorpusSQLite --> QdrantEngine
     Curated --> MobileDist
 ```
 
@@ -372,9 +376,9 @@ flowchart TD
 
 2. **Triage and review drafts:** `gamatachi-pipeline triage --input-dir <raw-dir> --out-dir <review-dir>` runs the structural gate, classical clinical/administrative lexicon, and PhoBERT/PubMedBERT evaluation for gray-zone documents, then cleans non-clinical boilerplate. The BERT threshold is configurable (default `0.48`); if model weights are unavailable, gray-zone material remains unapproved. Cleaning must not silently remove clinical warnings or dose text. Triage writes candidates only to a directory separate from raw inputs and approved corpus files, with `license: REVIEW REQUIRED` and `permission_status: pending`. A permissions owner and clinical reviewer must confirm the source, actual licence, `doc_type`, and content; only an explicit human approval can move a corrected document into `data/curated/`.
 
-3. **Other sources and corpus distribution:** Book conversion uses per-file permission metadata and should accept only explicitly cleared sources; the current CLI treats a missing manifest entry as cleared, so a reviewed manifest must be supplied and absence must not be treated as evidence of permission. Chapters are separated at document boundaries, and dose tables are dropped by default unless a supporting guideline justifies their inclusion. PubMed uses cached NCBI E-utilities results. These sources follow their own provenance and review requirements rather than the web-page triage path. Only approved Markdown in `data/curated/` is used to build the SQLite corpus, backend corpus, or mobile Zvec bundle. On the backend ingestion path, the Go corpus parser rejects drafts marked `REVIEW REQUIRED` and explicit non-cleared permission statuses; raw crawler files are not corpus documents. MySQL remains separate from corpus content and stores account and identity data.
+3. **Other sources and corpus distribution:** Book conversion uses per-file permission metadata and should accept only explicitly cleared sources; the current CLI treats a missing manifest entry as cleared, so a reviewed manifest must be supplied and absence must not be treated as evidence of permission. Chapters are separated at document boundaries, and dose tables are dropped by default unless a supporting guideline justifies their inclusion. PubMed uses cached NCBI E-utilities results. These sources follow their own provenance and review requirements rather than the web-page triage path. Only approved Markdown in `data/curated/` is used to build the SQLite corpus, backend corpus, or mobile Zvec bundle. The Python backend-sync parser rejects drafts marked `REVIEW REQUIRED` and explicit non-cleared permission statuses; raw crawler files are not corpus documents. MySQL stores identity, session, usage, and corpus records.
 
-   The pipeline can export the approved corpus to the backend, build `data/corpus.sqlite` for Qdrant indexing, and precompute the Flutter Zvec bundle. SQLite/Qdrant and mobile indexing are build-time operations; the phone does not ingest raw pages or perform corpus indexing at runtime.
+   The pipeline can export the approved corpus to legacy backend Markdown, build `data/corpus.sqlite` for offline workflows, and precompute the Flutter Zvec bundle. The live backend path is the dedicated Python backend-sync job, which owns Alembic migrations, MySQL corpus writes, and the hybrid Qdrant collection. The Go advisor only consumes that schema/index; the phone does not ingest raw pages or perform corpus indexing at runtime.
 
 **Precomputed Hybrid Vector Database with Zvec (`knowledge_corpus.zvec`).**
 To eliminate on-device indexing, the mobile app never builds or updates index structures on the phone. The entire clinical guideline corpus (`backend-go/corpus-markdown`) is processed offline at build time into an embedded **Zvec** collection:
@@ -561,7 +565,7 @@ re-embedding before serving from the new index; vectors from different embedding
 - **Guideline passages are authoritative.** The prompt labels each passage with its type. Doses, start/stop instructions and urgent time windows may come only from a `guideline` passage. `book` and `education` passages may explain in plainer language or fill a gap, but a dose or safety threshold from them is not used unless a guideline passage says the same. If only background passages exist and they do not support a safe answer, the Advisor defers to a clinic or hotline.
 - **Source scope.** Tier A sources (Hesperian and UNICEF/WHO *Facts for Life*) and Tier B sources (WHO, CDC/NIH, MedlinePlus/HealthReach) are in scope for this non-commercial project. Tier A ingestion waits for written digital/translation permission and a confirmed edition. Tier C sources are notes only and are not ingested.
 - **Provenance and permissions.** Every source records its licence, edition, URL, permission evidence and reviewer in `docs/BOOK_CANDIDATES.md` and `corpus-books/SOURCES.md`. Raw books and generated book text are not committed to the repository.
-- **Ingestion path.** A converter turns PDF, EPUB and HTML chapters into flat `corpus-books/en` and `corpus-books/vi` markdown files with `doc_type` and `license` headers. `make books` generates them and `make ingest-books` loads them through the same ingest path as guidelines. Books are never embedded in the seed or the app binary.
+- **Ingestion path.** A converter turns PDF, EPUB and HTML chapters into flat `corpus-books/en` and `corpus-books/vi` markdown files with `doc_type` and `license` headers. `make books` generates them; after clinical and permission review, approved files are moved into `data-pipeline/data/curated/` and loaded with the Python backend-sync Docker job. Books are never embedded in the app binary.
 - **Review gate.** The teammate who owns source permissions also owns clinical review of the precedence wording and the exclusion of dose tables. The prompt change is clinical-safety work and needs sign-off before it is enabled.
 
 **PubMed cache.** `advisor pubmed` keeps a disk cache of its fixed search results and fetched article metadata, separate from the corpus and never ingested. A fresh search or article is reused without calling NCBI. If NCBI is unavailable, stale cached entries are used and uncached PMIDs are recorded in `_review.csv`; a cache-only mode supports offline or reproducible runs. The cache holds no user text, API keys or email addresses. Defaults are 24 hours for searches and 168 hours for articles.

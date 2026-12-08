@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +33,29 @@ func TestAdvisorAskStackInProcess(t *testing.T) {
 	defer cancel()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	db, err := store.Open(ctx, testkit.StartMySQL(t), time.Hour, 5)
+	dsn := testkit.StartMySQL(t)
+	host, grpcPort, httpPort := testkit.StartQdrant(t)
+	stub := testkit.NewOpenAIStub(t, []float32{1, 0, 0},
+		`{"standalone":"persistent headache care","keywords":"persistent headache care","kind":"SYMPTOM"}`,
+		`{"answer":"Persistent headache care should follow clinical guidance.","used":[1]}`,
+		`{"standalone":"unmatched question","keywords":"unmatched question","kind":"OTHER"}`,
+	)
+	corpusSource := `---
+title: Headache care guide
+version: 2025
+language: en
+---
+Persistent headache care should follow clinical guidance.
+`
+	corpusDirectory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(corpusDirectory, "headache-guide.md"), []byte(corpusSource), 0o600); err != nil {
+		t.Fatalf("write curated corpus fixture: %v", err)
+	}
+	testkit.RunPythonBackendSync(
+		t, dsn, host, httpPort, grpcPort, "advisor-stack-smoke", corpusDirectory, stub.BaseURL(),
+	)
+
+	db, err := store.Open(ctx, dsn, time.Hour, 5)
 	if err != nil {
 		t.Fatalf("open MySQL store: %v", err)
 	}
@@ -40,12 +64,7 @@ func TestAdvisorAskStackInProcess(t *testing.T) {
 			t.Errorf("close MySQL store: %v", err)
 		}
 	})
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatalf("apply MySQL migrations: %v", err)
-	}
-
-	host, port := testkit.StartQdrant(t)
-	index, err := search.New(search.Config{Host: host, Port: port, Collection: "advisor-stack-smoke", Dim: 3})
+	index, err := search.New(search.Config{Host: host, Port: grpcPort, Collection: "advisor-stack-smoke"})
 	if err != nil {
 		t.Fatalf("create Qdrant index: %v", err)
 	}
@@ -54,15 +73,6 @@ func TestAdvisorAskStackInProcess(t *testing.T) {
 			t.Errorf("close Qdrant index: %v", err)
 		}
 	})
-	if err := index.Ensure(ctx); err != nil {
-		t.Fatalf("ensure Qdrant collection: %v", err)
-	}
-
-	stub := testkit.NewOpenAIStub(t, []float32{1, 0, 0},
-		`{"standalone":"persistent headache care","keywords":"persistent headache care","kind":"SYMPTOM"}`,
-		`{"answer":"Persistent headache care should follow clinical guidance.","used":[1]}`,
-		`{"standalone":"unmatched question","keywords":"unmatched question","kind":"OTHER"}`,
-	)
 	modelCfg := &config.Config{
 		ChatBaseURL: stub.BaseURL(), ChatAPIKey: "dummy-chat-key", ChatModel: "mock-chat",
 		EmbedBaseURL: stub.BaseURL(), EmbedAPIKey: "dummy-embed-key", EmbedModel: "mock-embed",
@@ -91,23 +101,9 @@ func TestAdvisorAskStackInProcess(t *testing.T) {
 	server := httptest.NewServer(api.Handler())
 	t.Cleanup(server.Close)
 
-	doc, err := corpus.Parse(`---
-title: Headache care guide
-version: 2025
-language: en
----
-Persistent headache care should follow clinical guidance.
-`)
+	doc, err := corpus.Parse(corpusSource)
 	if err != nil {
-		t.Fatalf("parse seeded guideline: %v", err)
-	}
-	loader := &corpus.Loader{Catalog: db.Catalog(), Embed: embedService, Index: index}
-	loaded, err := loader.RunDocs(ctx, []corpus.Named{{Name: "headache-guide.md", Doc: doc}})
-	if err != nil {
-		t.Fatalf("load seeded guideline: %v", err)
-	}
-	if loaded != 1 {
-		t.Fatalf("loaded document count = %d, want 1", loaded)
+		t.Fatalf("parse Python-synced guideline: %v", err)
 	}
 
 	status, body := sendJSON(t, server.Client(), http.MethodPost, server.URL+"/v1/auth/google", "", map[string]any{
@@ -151,9 +147,7 @@ Persistent headache care should follow clinical guidance.
 		t.Fatalf("persisted usage after successful ask = %d, want 1", got)
 	}
 
-	if err := index.DeleteDocument(ctx, doc.ID); err != nil {
-		t.Fatalf("delete seeded document: %v", err)
-	}
+	testkit.RunPythonDeleteDocument(t, host, httpPort, grpcPort, "advisor-stack-smoke", doc.ID, 3)
 	status, body = sendJSON(t, server.Client(), http.MethodPost, server.URL+"/v1/advisor/ask", session.Token, map[string]any{
 		"schema":   1,
 		"question": "An unmatched question",

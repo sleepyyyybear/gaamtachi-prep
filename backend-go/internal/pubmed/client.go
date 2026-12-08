@@ -1,5 +1,5 @@
 // Package pubmed reads research abstracts from PubMed (NCBI E-utilities) so a person can review
-// them and then load them with `advisor ingest`.
+// them before moving approved files into the Python backend-sync input.
 //
 // Two rules shape this package.
 //
@@ -9,7 +9,7 @@
 //     leaves the service.
 //  2. It writes review files, not the index. PubMed holds studies, not Vietnamese national
 //     guidance, and an abstract can be out of date or about another population. A clinician
-//     reads the list, deletes what should not be used, and only then runs ingest (OPEN-6).
+//     reads the list, deletes what should not be used, and only then runs backend sync (OPEN-6).
 package pubmed
 
 import (

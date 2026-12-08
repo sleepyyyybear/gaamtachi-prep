@@ -15,6 +15,8 @@ import (
 
 func TestMySQLPersistence(t *testing.T) {
 	dsn := testkit.StartMySQL(t)
+	testkit.RunPythonSchemaMigrations(t, dsn)
+	testkit.RunPythonSchemaMigrations(t, dsn)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
@@ -28,20 +30,14 @@ func TestMySQLPersistence(t *testing.T) {
 		}
 	})
 
-	if err := s.Migrate(ctx); err != nil {
-		t.Fatalf("apply embedded migrations: %v", err)
-	}
-	if err := s.Migrate(ctx); err != nil {
-		t.Fatalf("reapply embedded migrations: %v", err)
-	}
 	var tableCount int
 	if err := s.DB().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM information_schema.tables
-		WHERE table_schema = DATABASE() AND table_name IN ('advisor_accounts', 'advisor_usage', 'sessions')`).Scan(&tableCount); err != nil {
+		WHERE table_schema = DATABASE() AND table_name IN ('advisor_accounts', 'advisor_usage', 'sessions', 'corpus_documents', 'corpus_chunks')`).Scan(&tableCount); err != nil {
 		t.Fatalf("verify migrated tables: %v", err)
 	}
-	if tableCount != 3 {
-		t.Fatalf("migrated table count = %d, want 3", tableCount)
+	if tableCount != 5 {
+		t.Fatalf("migrated table count = %d, want 5", tableCount)
 	}
 
 	t.Run("sessions", func(t *testing.T) {

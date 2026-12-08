@@ -1,11 +1,9 @@
 // Command advisor is the Gaâmtachi Advisor backend.
 //
 //	advisor serve            run the HTTP API (default)
-//	advisor initdb           create the MySQL database and application account, then apply migrations
-//	advisor migrate          apply database migrations and create the Qdrant collection
-//	advisor ingest [--force-reembed] <dir> load guideline files into MySQL and Qdrant
-//	advisor seed [--force-reembed]         load built-in starter knowledge; initdb does this too
 //	advisor pubmed <dir>     write PubMed abstracts to a folder for clinical review
+//
+// Database and corpus synchronization runs through data-pipeline/run-backend-sync-in-docker.sh.
 package main
 
 import (
@@ -18,20 +16,17 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/auth"
 	"github.com/gaamtachi/advisor/internal/config"
-	"github.com/gaamtachi/advisor/internal/corpus"
 	"github.com/gaamtachi/advisor/internal/flows"
 	"github.com/gaamtachi/advisor/internal/httpapi"
 	"github.com/gaamtachi/advisor/internal/llm"
 	"github.com/gaamtachi/advisor/internal/pubmed"
 	"github.com/gaamtachi/advisor/internal/search"
-	"github.com/gaamtachi/advisor/internal/seed"
 	"github.com/gaamtachi/advisor/internal/store"
 )
 
@@ -49,11 +44,12 @@ func main() {
 }
 
 func run(ctx context.Context, cmd string, args []string) error {
-	if cmd == "initdb" {
-		return initDB(ctx) // needs only the database settings, not the full configuration
-	}
 	if cmd == "pubmed" {
 		return pubmedExport(ctx, args) // needs only NCBI_* settings; touches no database
+	}
+	switch cmd {
+	case "initdb", "migrate", "seed", "ingest":
+		return fmt.Errorf("advisor %s command has been retired; use data-pipeline/run-backend-sync-in-docker.sh", cmd)
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -73,7 +69,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 	defer db.Close()
 	idx, err := search.New(search.Config{
 		Host: cfg.QdrantHost, Port: cfg.QdrantPort, APIKey: cfg.QdrantAPIKey, TLS: cfg.QdrantTLS,
-		Collection: cfg.QdrantCollection, Dim: cfg.EmbedDim,
+		Collection: cfg.QdrantCollection,
 	})
 	if err != nil {
 		return fmt.Errorf("qdrant: %w", err)
@@ -81,37 +77,6 @@ func run(ctx context.Context, cmd string, args []string) error {
 	defer idx.Close()
 
 	switch cmd {
-	case "migrate":
-		if err := db.Migrate(ctx); err != nil {
-			return err
-		}
-		return idx.Ensure(ctx)
-	case "ingest":
-		if len(args) == 0 {
-			return errors.New("usage: advisor ingest [--force-reembed] <dir>")
-		}
-		paths, forceReembed, err := parseForceReembedArgs(args[1:], 1, "usage: advisor ingest [--force-reembed] <dir>")
-		if err != nil {
-			return err
-		}
-		_, _, _, _, embedService, _, err := llm.BuildModels(ctx, cfg)
-		if err != nil {
-			return err
-		}
-		l := &corpus.Loader{Catalog: db.Catalog(), Embed: embedService, Index: idx, ForceReembed: forceReembed,
-			Logf: func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) }}
-		n, err := l.Run(ctx, paths[0])
-		log.Info("ingest finished", "documents_loaded", n)
-		return err
-	case "seed":
-		if len(args) == 0 {
-			return errors.New("usage: advisor seed [--force-reembed]")
-		}
-		_, forceReembed, err := parseForceReembedArgs(args[1:], 0, "usage: advisor seed [--force-reembed]")
-		if err != nil {
-			return err
-		}
-		return loadSeed(ctx, cfg, log, db, idx, forceReembed)
 	case "serve":
 		return serve(ctx, cfg, log, db, idx)
 	default:
@@ -202,128 +167,12 @@ func dailyCleanup(ctx context.Context, db *store.Store, log *slog.Logger) {
 	}
 }
 
-// initDB creates the database and the application account with the admin account, then applies
-// the migrations with the application account from DATABASE_URL. It can be run again safely.
-func initDB(ctx context.Context) error {
-	dc, err := config.LoadDatabase()
-	if err != nil {
-		return err
-	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	logf := func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) }
-
-	if err := store.InitDatabase(ctx, store.InitConfig{
-		AdminDSN: dc.AdminURL, AppDSN: dc.URL, UserHost: dc.UserHost, Logf: logf,
-	}); err != nil {
-		return err
-	}
-	db, err := store.Open(ctx, dc.URL, time.Hour, 1)
-	if err != nil {
-		return fmt.Errorf("mysql (application account): %w", err)
-	}
-	defer db.Close()
-	if err := db.Migrate(ctx); err != nil {
-		return err
-	}
-	logf("database ready; run `advisor migrate` once to create the Qdrant collection")
-	return seedAfterInit(ctx, logf)
-}
-
-// seedWanted decides whether initdb loads the starter knowledge. SEED_CONTENT=false/0 always
-// skips; SEED_CONTENT=true/1 always loads; unset loads everywhere except production, because the
-// seed is unreviewed draft text and a clinician must read it before real users can see it.
-func seedWanted(appEnv, setting string) bool {
-	switch strings.ToLower(strings.TrimSpace(setting)) {
-	case "false", "0", "no":
-		return false
-	case "true", "1", "yes":
-		return true
-	}
-	return appEnv != "production"
-}
-
-// seedAfterInit runs the seed as the last step of initdb. initdb itself only needs the database
-// settings, so when the rest of the configuration (embedding model, Qdrant) is not there yet it
-// skips with a message instead of failing; `advisor seed` can be run once it is.
-func seedAfterInit(ctx context.Context, logf func(string, ...any)) error {
-	cfg, err := config.Load()
-	if err != nil {
-		logf("seed skipped: full configuration not available yet; run `advisor seed` after configuring the model and Qdrant")
-		return nil
-	}
-	if !seedWanted(cfg.AppEnv, os.Getenv("SEED_CONTENT")) {
-		logf("seed skipped (production, or SEED_CONTENT is off); set SEED_CONTENT=true after clinical review, then run `advisor seed`")
-		return nil
-	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	db, err := store.Open(ctx, cfg.DatabaseURL, cfg.SessionTTL, cfg.AdvisorMonthCap)
-	if err != nil {
-		return fmt.Errorf("database is ready, but the seed could not open it (run `advisor seed` to retry): %w", err)
-	}
-	defer db.Close()
-	idx, err := search.New(search.Config{
-		Host: cfg.QdrantHost, Port: cfg.QdrantPort, APIKey: cfg.QdrantAPIKey, TLS: cfg.QdrantTLS,
-		Collection: cfg.QdrantCollection, Dim: cfg.EmbedDim,
-	})
-	if err != nil {
-		return fmt.Errorf("database is ready, but the seed could not reach Qdrant (run `advisor seed` to retry): %w", err)
-	}
-	defer idx.Close()
-	if err := loadSeed(ctx, cfg, log, db, idx, false); err != nil {
-		return fmt.Errorf("database is ready, but loading the starter knowledge failed (run `advisor seed` to retry): %w", err)
-	}
-	return nil
-}
-
-// loadSeed embeds the built-in documents and stores them like `advisor ingest` does: creates the
-// Qdrant collection if needed, skips documents already loaded unchanged, replaces changed ones.
-func loadSeed(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.Store, idx *search.Index, forceReembed bool) error {
-	docs, err := seed.Docs()
-	if err != nil {
-		return err
-	}
-	if err := db.Migrate(ctx); err != nil {
-		return err
-	}
-	if err := idx.Ensure(ctx); err != nil {
-		return err
-	}
-	_, _, _, _, embedService, _, err := llm.BuildModels(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	l := &corpus.Loader{Catalog: db.Catalog(), Embed: embedService, Index: idx, ForceReembed: forceReembed,
-		Logf: func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) }}
-	n, err := l.RunDocs(ctx, docs)
-	log.Info("seed finished", "documents_loaded", n, "documents_total", len(docs))
-	return err
-}
-
-func parseForceReembedArgs(args []string, positionalCount int, usage string) ([]string, bool, error) {
-	var positionals []string
-	forceReembed := false
-	for _, arg := range args {
-		if arg == "--force-reembed" {
-			forceReembed = true
-			continue
-		}
-		if strings.HasPrefix(arg, "-") {
-			return nil, false, fmt.Errorf("unknown option %q; %s", arg, usage)
-		}
-		positionals = append(positionals, arg)
-	}
-	if len(positionals) != positionalCount {
-		return nil, false, errors.New(usage)
-	}
-	return positionals, forceReembed, nil
-}
-
 // pubmedExport searches PubMed with the team's fixed queries and writes review files into a
-// folder. It does not touch the index: a clinician reads the folder, deletes what should not be
-// used, then `advisor ingest <dir>` loads the rest. No user text is ever sent to NCBI.
+// folder. It does not touch the index: a clinician reviews the files before the Python backend
+// sync runner loads the approved corpus. No user text is ever sent to NCBI.
 func pubmedExport(ctx context.Context, args []string) error {
 	if len(args) < 2 {
-		return errors.New("usage: advisor pubmed <dir>   (then review the files, then: advisor ingest <dir>)")
+		return errors.New("usage: advisor pubmed <dir>   (then review the files and run the backend-sync Docker runner)")
 	}
 	c, opts, err := pubmed.FromEnv(os.Getenv)
 	if err != nil {
@@ -336,6 +185,6 @@ func pubmedExport(ctx context.Context, args []string) error {
 		return err
 	}
 	log.Info("pubmed export finished", "found", rep.Found, "written", rep.Written, "left_out", rep.Rejected)
-	log.Info("next: have a clinician review " + args[1] + " (see _review.csv), delete what should not be used, then run ingest on it")
+	log.Info("next: have a clinician review " + args[1] + " (see _review.csv), remove what should not be used, then run backend-sync")
 	return nil
 }

@@ -1,5 +1,5 @@
-// Package corpus reads guideline files, cuts them into passages and loads them into MySQL
-// (source of truth) and Qdrant (search copy).
+// Package corpus keeps the legacy Go parser, chunker, and in-memory loader used by seed-check.
+// Live corpus synchronization is owned by the Python data pipeline.
 //
 // File format: a small header between "---" lines, then plain text with blank lines between
 // paragraphs.

@@ -12,17 +12,12 @@ package store
 import (
 	"context"
 	"database/sql"
-	"embed"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
-	"github.com/pressly/goose/v3"
 )
-
-//go:embed migrations/*.sql
-var migrations embed.FS
 
 const dateLayout = "2006-01-02"
 
@@ -76,15 +71,6 @@ func Open(ctx context.Context, dsn string, sessionTTL time.Duration, monthlyCap 
 func (s *Store) Close() error                   { return s.db.Close() }
 func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 func (s *Store) DB() *sql.DB                    { return s.db }
-
-// Migrate applies the embedded goose migrations.
-func (s *Store) Migrate(ctx context.Context) error {
-	goose.SetBaseFS(migrations)
-	if err := goose.SetDialect("mysql"); err != nil {
-		return err
-	}
-	return goose.UpContext(ctx, s.db, "migrations")
-}
 
 func (s *Store) utc() time.Time { return s.now().UTC() }
 

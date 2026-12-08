@@ -60,7 +60,8 @@ gamatachi-pipeline crawl --seed-file data/review-input/vinmec.txt --out-dir data
 gamatachi-pipeline triage --input-dir data/raw/web --out-dir data/review-drafts
 
 # After permission and clinical review, update the draft metadata and move approved files to
-# data/curated by hand. Only then publish them to backend, starter seed, SQLite, and mobile outputs.
+# data/curated by hand. seed-all keeps preparing legacy exports and mobile outputs; live MySQL/Qdrant
+# writes use the dedicated backend-sync Docker image described below.
 gamatachi-pipeline seed-all
 ```
 
@@ -96,16 +97,37 @@ gamatachi-pipeline index-qdrant --db-file data/corpus.sqlite --qdrant-url http:/
 gamatachi-pipeline export-mobile --input-dir data/curated
 ```
 
+## Live backend synchronization
+
+The live MySQL/Qdrant operation is packaged separately from the general data-preparation image.
+Compose runs the one-shot backend-sync image before the Go API; rerun it from `backend-go/` after
+updating approved content:
+
+```bash
+cd ../backend-go
+docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
+  backend-sync backend-sync --input-dir /data/curated
+
+# Re-embed unchanged documents while rebuilding a fresh collection
+QDRANT_COLLECTION=guidelines-v2 docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
+  backend-sync backend-sync --input-dir /data/curated --force-reembed
+```
+
+For standalone operator use, `run-backend-sync.sh` runs the Python CLI directly through
+`uv` (despite the historical script name). Provide `DATABASE_URL`, `DATABASE_ADMIN_URL`, embedding,
+and Qdrant settings in the environment or with `--env-file`; the configured MySQL and Qdrant
+endpoints must be reachable from the host.
+
 The bilingual app-usage guides, `data/curated/gaamtachi-app-guide-en.md` and
 `data/curated/gaamtachi-app-guide-vi.md`, are included in this standard mobile export. They use
 `doc_type: education` and `category: app_guide` and describe the app's default user-facing flows.
 Keep non-default features out of the guides; rebuild the bundle after updating either guide.
 
-Triage drafts carry `license: REVIEW REQUIRED` and `permission_status: pending`. The Go corpus
+Triage drafts carry `license: REVIEW REQUIRED` and `permission_status: pending`. The Python backend
 parser rejects both review-required licenses and explicitly non-cleared permission statuses. A
 permissions owner and clinician must approve the source and content before a reviewer changes those
-fields and moves a draft into `data/curated`; `seed-all` and the distributors are for approved files
-only. Triage records the configured threshold in its summary; override it with `--bert-threshold`.
+fields and moves a draft into `data/curated`; `seed-all` and the backend-sync job are for approved
+files only. Triage records the configured threshold in its summary; override it with `--bert-threshold`.
 
 For `books`, place a `manifest.json` in the input directory with metadata keyed by each PDF filename;
 set `permission_status` to `cleared` only when you have verified permission to use that book. The

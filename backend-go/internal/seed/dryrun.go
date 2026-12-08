@@ -44,10 +44,9 @@ type memIndex struct{ chunks int }
 func (m *memIndex) Upsert(_ context.Context, c []corpus.Chunk) error { m.chunks += len(c); return nil }
 func (m *memIndex) DeleteDocument(context.Context, string) error     { return nil }
 
-// DryRun pushes the built-in notes through the real loader (parsing, chunking, checksum skip)
-// into memory instead of Postgres and the search index. It needs no network, database or keys,
-// so it shows whether `advisor seed` would accept the notes. It proves nothing about real
-// embeddings or the real index.
+// DryRun pushes the built-in notes through the legacy loader (parsing, chunking, checksum skip)
+// into memory instead of MySQL and Qdrant. It needs no network, database or keys, and is only an
+// offline check for the historical Go notes; it does not exercise live backend sync.
 func DryRun(ctx context.Context) (Report, error) {
 	docs, err := Docs()
 	if err != nil {

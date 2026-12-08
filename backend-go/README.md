@@ -29,31 +29,29 @@ results with RRF; it does not replace retrieval or use a dedicated ranking API.
 ## Layout
 
 ```
-cmd/advisor            serve | initdb | migrate | ingest <dir> | pubmed <dir>
+cmd/advisor            serve | pubmed <dir>
 internal/config        env → Config (+ validation)
-internal/dbinit        creates the database and application account (stdlib only, unit-tested)
 internal/auth          Google/Apple ID-token check (stdlib RS256 + JWKS cache), gs1. session tokens, subject HMAC
-internal/store         MySQL: sessions, consent, usage cap, corpus catalog; goose migrations; initdb
-internal/search        Qdrant hybrid index
+internal/store         MySQL runtime reads and auth/session writes
+internal/search        Qdrant hybrid-search reads
 internal/sparse        Vietnamese-aware sparse encoder
 internal/llm           Genkit ChatModel and typed query, rewrite, embed and rerank services
 internal/advisor       pipeline, prompts (embedded), output guard, grounding
 internal/flows         Genkit flow around the pipeline
 internal/httpapi       handlers, rate limits, static signed files
-internal/corpus        guideline file parser, chunker, loader
+internal/corpus        legacy Go parser/chunker compatibility tests
 internal/pubmed        PubMed (NCBI E-utilities) search + fetch → review files in the corpus format
 ```
 
 ## Run
 
-After approving documents in `data-pipeline/data/curated`, run `gamatachi-pipeline seed-all` from
-`data-pipeline/` to export them to `backend-go/corpus-markdown/`. The `make ingest` target loads that
-generated corpus; it does not ingest review-draft data.
+The Go advisor consumes the schema and index created by the Python backend-sync job. Compose runs
+that one-shot job before the API; rerun it explicitly after changing the curated corpus or backend
+configuration.
 
 ```
 cp .env.example .env     # fill keys; IDENTITY_HMAC_KEY = openssl rand -base64 32
-go mod tidy              # first time: resolves dependencies, writes go.sum
-make up initdb migrate ingest run
+make -C .. up            # starts MySQL/Qdrant, syncs the backend, then starts the API
 ```
 
 The HTTP API listener is configured with `HTTP_HOST` and `HTTP_PORT`. The default host is blank
@@ -103,14 +101,26 @@ under [Rebuilding embeddings](#rebuilding-embeddings) before serving from the ne
 
 ## Database (MySQL 8.0.16+)
 
-`advisor initdb` is the first-time setup. It reads only `DATABASE_URL`, `DATABASE_ADMIN_URL` and `DATABASE_USER_HOST`, so it runs before any model or identity setting exists:
+The Python `backend-sync` one-shot service owns database/account provisioning, Alembic migrations,
+corpus writes, and Qdrant collection setup. `make up` runs it before the Go API. Rerun it from
+`backend-go/` with:
 
-1. connects with the **admin** account (`DATABASE_ADMIN_URL`, for example root);
-2. `CREATE DATABASE IF NOT EXISTS` for the name in `DATABASE_URL`, utf8mb4 / `utf8mb4_unicode_ci`;
-3. creates the application account from `DATABASE_URL` (user, password, host from `DATABASE_USER_HOST`), sets its password, and grants `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES` on that database only. Skipped when the application account is the admin account;
-4. applies the goose migrations with the application account.
+```bash
+docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
+  backend-sync backend-sync --input-dir /data/curated
+```
 
-It is safe to run again. Names are validated before they go into a statement (MySQL takes no placeholders for identifiers) and the password is sent as an argument, never inside the SQL text or the logs. After that, `advisor migrate` (each deploy) applies new migrations and creates the Qdrant collection. Keep `DATABASE_ADMIN_URL` out of the running service's environment.
+For operator runs outside Compose, use
+`data-pipeline/run-backend-sync.sh` with host-reachable database and Qdrant endpoints in
+the environment or an env file.
+
+Fresh databases are provisioned with the admin account, then the app-scoped account receives only
+the required database grants. Existing Goose v3 databases are schema-validated before Alembic
+adoption; mismatched or partially initialized databases fail closed without dropping data. The
+service is repeatable: unchanged corpus checksums are skipped and changed documents replace their
+prior chunks and points. Keep `DATABASE_ADMIN_URL` out of the Go API service environment; only the
+one-shot sync job receives it. In production, `SEED_CONTENT` must be explicitly enabled after
+clinical review.
 
 MySQL notes: all times are UTC (`time_zone` is set to `+00:00` on every connection); the monthly cap is one `INSERT ... ON DUPLICATE KEY UPDATE` whose `IF()` stops at the cap, and `RowsAffected` = 0 means the cap was reached (the DSN must keep `clientFoundRows` off, which `store.ParseDSN` forces); document titles compare exactly (`utf8mb4_bin`) so Vietnamese titles that differ only by a mark stay separate. `VALUES()` in the upserts also works on MariaDB 10.5+.
 
@@ -123,10 +133,12 @@ export NCBI_EMAIL=you@example.org            # required: NCBI asks every tool to
 export NCBI_API_KEY=...                      # optional: 10 requests/s instead of 3
 go run ./cmd/advisor pubmed ./corpus-pubmed  # 1. fetch
 # 2. a clinician reads ./corpus-pubmed, deletes files that should not be used
-go run ./cmd/advisor ingest ./corpus-pubmed  # 3. load what is left (same loader as guidelines)
+# 3. copy approved files into ../data-pipeline/data/curated, then run:
+docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
+  backend-sync backend-sync --input-dir /data/curated
 ```
 
-Make shortcuts: `make pubmed`, then `make ingest-pubmed`.
+`make -C .. pubmed` is a shortcut for the review-first export. The Go command never writes the live corpus.
 
 **Rules built in**
 - **Offline only.** Nothing is looked up while a question is answered, and a user's question is never sent to NCBI. The queries are fixed text (`DefaultQueries`, or your own file in `PUBMED_QUERIES_FILE`, one per line). This keeps the spec's promise that nothing about a question leaves the service.
@@ -143,17 +155,21 @@ Make shortcuts: `make pubmed`, then `make ingest-pubmed`.
 1. **System prompt.** It says "use only the passages" and does not say what to do when a study and a guideline disagree. Adding "if a guideline passage and a `PubMed:` passage disagree, follow the guideline" is a clinical-safety change, so it is not made here; it needs review (OPEN-6). Until then, keep guideline files in the corpus and treat PubMed as support.
 2. **Copyright.** Abstracts belong to their publishers. They are indexed for retrieval and paraphrased in answers; the app shows only title, PMID and year. Ask counsel if you plan to show or redistribute abstract text.
 3. **Language.** Passages are English; the Advisor answers in the asker's language (the model translates). Check Vietnamese answers built from English abstracts with a clinician.
-4. **Freshness.** Re-run the export now and then into a fresh folder; articles retracted later are flagged by NCBI and filtered on the next run, but already-loaded ones need removing by hand (delete the document, re-ingest).
+4. **Freshness.** Re-run the export now and then into a fresh folder; articles retracted later are flagged by NCBI and filtered on the next run, but already-loaded ones need removing from the curated corpus and cleaning up through the Python backend sync process.
 5. **Verified here:** the three query forms I tried were accepted by PubMed and returned results (32, 337 and 339 matches). The HTTP client was tested against a local fake server, not against NCBI (the sandbox cannot reach it), so run one export with a small `PUBMED_MAX_PER_QUERY=3` first.
 
-## Starter knowledge (seed content)
+## Curated corpus
 
-`internal/seed/content/*.md` are short notes on PrEP/PEP in Vietnam (30 files: 29 Vietnamese and 1 English on the WHO lenacapavir guideline; PrEP and PEP, missed doses, testing, treatment and U=U, syphilis, gonorrhoea, chlamydia, hepatitis A, B and C, trichomonas, HPV, mpox, depression, doxy-PEP, mother-to-child, chemsex). They are compiled into the program (`go:embed`), so edit the files and rebuild. `internal/seed/SOURCES.md` lists where each came from and under what licence.
+`data-pipeline/data/curated/` is the live backend corpus source. The Python backend-sync job reads
+approved `.md` and `.txt` files from that directory; `gamatachi-pipeline seed-all` remains a
+preparation/export workflow for the legacy backend Markdown and mobile outputs, not the live MySQL
+or Qdrant writer. Keep review drafts, raw crawl output, and unapproved sources out of the curated
+directory. Production seeding is skipped unless `SEED_CONTENT=true` is explicitly configured after
+clinical review.
 
-- `advisor initdb` loads them as its last step (embeds, creates the Qdrant collection, writes MySQL), **except in production**, where it skips unless `SEED_CONTENT=true`. If the model or Qdrant settings are missing it skips with a message.
-- `advisor seed` (or `make seed`) runs the same load on its own. It is safe to repeat: unchanged files are skipped, a changed file replaces its old passages. Bump `version` (`seed-2`) when you change text so citations show it.
-- They are **drafts written by the team, not clinically reviewed**; every file says so in its `source`. Have a clinician read them before `SEED_CONTENT=true` in production.
-- Deliberately absent: drug interactions and side-effect management. Those need a clinician's wording.
+The Go `internal/seed/content/` files remain only for the offline `seed-check` utility; they are not
+loaded by the advisor service. New or updated live content must be maintained under the Python
+curated corpus and synchronized through the dedicated Docker image.
 
 ### Rebuilding embeddings
 
@@ -162,22 +178,23 @@ Changing the embedding provider, model, or dimension requires a complete re-embe
 new collection and populate it before switching the serving backend to it:
 
 ```bash
-QDRANT_COLLECTION=guidelines-gemini-v1 go run ./cmd/advisor migrate
-QDRANT_COLLECTION=guidelines-gemini-v1 go run ./cmd/advisor ingest --force-reembed ./corpus-markdown
-# Or rebuild the bundled seed corpus instead:
-QDRANT_COLLECTION=guidelines-gemini-v1 go run ./cmd/advisor seed --force-reembed
+QDRANT_COLLECTION=guidelines-gemini-v1 docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
+  backend-sync backend-sync --input-dir /data/curated --force-reembed
 ```
 
-Use the same new collection name for the complete ingest and the serving backend, and only switch
-traffic after the re-embedding command succeeds. `--force-reembed` is also available for loading
-unchanged documents into the active collection; normal ingest and seed runs continue to skip them.
+The Compose one-shot service creates the new collection, synchronizes all curated documents, and
+leaves the old collection untouched. Use the same new collection name for the serving backend and
+only switch traffic after the sync succeeds. `--force-reembed` refreshes unchanged documents;
+normal runs skip documents whose checksums have not changed.
 
-**Check the notes without a database:** `make seed-check` (or `go run ./cmd/seedcheck`) pushes all notes through the real parser, chunker and checksum skip into memory and prints a report (notes, passages, second run loads 0). It needs no database, keys or network. It does not test real embeddings or the real search index; only `make seed` against your stack does.
+**Legacy offline check:** `make -C .. seed-check` (or `go run ./cmd/seedcheck`) validates the historical Go
+starter notes in memory. It does not validate or write the live curated corpus; use the Python
+backend-sync tests and Compose job for that.
 
 ## Web collection and triage
 
-Web discovery, fetching, and triage are owned by the Python `data-pipeline` CLI. The Go backend
-provides only the final corpus parser and rejects drafts with `license: REVIEW REQUIRED` or a
+Web discovery, fetching, triage, corpus parsing, and live synchronization are owned by the Python
+`data-pipeline` CLI. The backend-sync parser rejects drafts with `license: REVIEW REQUIRED` or a
 non-cleared `permission_status`.
 
 Run the staged workflow from `data-pipeline/` after activating the local Conda environment:
@@ -199,9 +216,9 @@ Markdown only to a separate review-draft directory; it never sends drafts to a d
 
 `REVIEW REQUIRED` and `permission_status: pending` drafts are not corpus content. A permissions
 owner must verify reuse terms and evidence, and a clinician must review the content. Only then may a
-reviewer update the metadata and move the approved file into a corpus input directory. Do not point
-`advisor ingest` at raw or review-draft directories. For medical journals, `advisor pubmed` remains
-the separate review-first export.
+reviewer update the metadata and move the approved file into `data-pipeline/data/curated/`. Never
+mount raw or review-draft directories as the backend-sync corpus input. For medical journals,
+`advisor pubmed` remains the separate review-first export.
 
 **If a site blocks the crawler, do not work around it.** Do not hide its identity, rotate addresses,
 or solve CAPTCHAs. Contact the site owner and request permission or a shareable feed; until then,
@@ -212,8 +229,9 @@ servers only; check the output of a first small run before continuing.
 
 `docs/BOOK_CANDIDATES.md` tracks proposed Tier A/B sources, licences, permission state and
 evidence. `corpus-books/SOURCES.md` records only cleared, converted and clinically reviewed books.
-Raw books and generated book text are ignored by git and by `ingest`; only manifests and the ledger
-are committed.
+Raw books and generated book text are ignored by git and are not live backend corpus input until
+they are approved and copied into the Python curated directory; only manifests and the ledger are
+committed.
 
 ## Privacy rules kept in code
 
@@ -226,7 +244,7 @@ are committed.
 Run the full test suite from `backend-go/` with Docker available:
 
 ```bash
-make test
+make -C .. test
 ```
 
-This runs `go vet` and the full Go test suite with the `integration` build tag. In addition to unit tests, Testcontainers starts disposable MySQL 8.4 and Qdrant containers for integration tests, then removes them when the tests finish. The integration tests cover MySQL migrations and persistence (including consent, erasure, usage refunds and the concurrent usage cap), Qdrant indexing and search, and the composed in-process HTTP advisor flow. Model requests go to a deterministic local OpenAI-compatible test server; no provider credentials or paid API calls are needed.
+This runs `go vet` and the full Go test suite with the `integration` build tag. Testcontainers starts disposable MySQL 8.4 and Qdrant containers; Python/Alembic setup helpers prepare the schema and the stack test loads its fixture through Python backend sync before exercising the Go reader. The tests cover runtime persistence (consent, erasure, usage refunds and the concurrent usage cap), Qdrant search, and the composed in-process HTTP advisor flow. Model requests go to a deterministic local OpenAI-compatible test server; no provider credentials or paid API calls are needed. The tagged suite also requires `uv`.

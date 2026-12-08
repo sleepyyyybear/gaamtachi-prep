@@ -1,13 +1,11 @@
-// Package seed holds the starter knowledge for the Advisor, compiled into the program so a new
-// installation has something to answer from the first time `advisor initdb` runs.
+// Package seed holds historical starter notes used by the offline seed-check utility. Live corpus
+// content is maintained and synchronized by the Python data-pipeline backend-sync job.
 //
-// The files in content/ are the source: edit them, and the next `advisor seed` (or initdb) loads
-// the change (same loader as `advisor ingest`, so unchanged files are skipped and a changed file
-// replaces its old passages). SOURCES.md says where each file came from.
+// The files in content/ remain available for Go parser compatibility checks; the advisor service
+// does not embed or load them. SOURCES.md says where each file came from.
 //
 // These are team notes written from public pages, NOT reviewed clinical text. Every file's
-// `source` header says so, and the Advisor's citations show the title and version ("seed-1").
-// Production installations load them only when SEED_CONTENT=true, after a clinician has read them.
+// `source` header says so. They are not written to the live Advisor corpus.
 package seed
 
 import (

@@ -1,0 +1,1 @@
+"""MySQL schema migration support for the backend sync workflow."""

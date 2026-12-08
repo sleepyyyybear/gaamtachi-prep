@@ -308,8 +308,8 @@ func TestCacheFilesDoNotContainSecrets(t *testing.T) {
 	}
 }
 
-// The files must be exactly what `advisor ingest` expects, and a run must not leave anything
-// the loader would choke on (the review list is a .csv for that reason).
+// The files use the corpus format consumed by Python backend-sync; the review list is a .csv and
+// is ignored by the input loader.
 func TestExportedFilesLoadThroughTheCorpusParser(t *testing.T) {
 	var hits int32
 	srv := newServer(t, &hits)

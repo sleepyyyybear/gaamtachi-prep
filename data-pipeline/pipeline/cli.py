@@ -329,6 +329,16 @@ def cmd_seed_all(args):
     print("=== Data Pipeline Seeding Completed Successfully! ===")
 
 
+def cmd_backend_sync(args):
+    from .backend_sync import run_backend_sync
+
+    result = run_backend_sync(Path(args.input_dir), force_reembed=args.force_reembed)
+    print(
+        f"Backend sync finished: schema {result.schema_action}; "
+        f"{result.documents_loaded}/{result.documents_total} documents loaded"
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pipeline", description="Gaâmtachi Unified Data Pipeline CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -433,6 +443,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="Mobile Zvec bundle consumed by the Flutter app",
     )
     p_seed_all.set_defaults(func=cmd_seed_all)
+
+    # backend-sync
+    p_backend_sync = subparsers.add_parser(
+        "backend-sync",
+        help="Provision and migrate MySQL, then sync curated corpus documents",
+    )
+    p_backend_sync.add_argument("--input-dir", "-i", default="data/curated", help="Curated directory")
+    p_backend_sync.add_argument(
+        "--force-reembed",
+        action="store_true",
+        help="Re-embed and replace documents even when their source checksum is unchanged",
+    )
+    p_backend_sync.set_defaults(func=cmd_backend_sync)
 
     return parser
 

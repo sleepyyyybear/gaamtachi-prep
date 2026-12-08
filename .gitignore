@@ -17,3 +17,4 @@ data-pipeline/**/__pycache__/**
 data-pipeline/**/.venv/**
 flutter/.dart_tool/**
 .DS_Store
+.env

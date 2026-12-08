@@ -1,21 +1,20 @@
+name: deploy
+
 x-advisor-common: &advisor-common
   build:
-    context: ..
+    context: ./backend-go
     dockerfile: Dockerfile
   image: advisor:latest
-  env_file:
-    - path: ../.env
-      required: false
   environment:
     - APP_ENV=${APP_ENV:-development}
     - HTTP_HOST=${HTTP_HOST:-}
     - HTTP_PORT=${HTTP_PORT:-8080}
     - ADMIN_ADDR=0.0.0.0:9090
     - DATABASE_URL=${DOCKER_DATABASE_URL:-advisor:advisor@tcp(mysql:3306)/advisor?parseTime=true&loc=UTC}
-    - DATABASE_ADMIN_URL=${DOCKER_DATABASE_ADMIN_URL:-root:${MYSQL_ROOT_PASSWORD:-root}@tcp(mysql:3306)/}
-    - DATABASE_USER_HOST=%
     - QDRANT_HOST=${DOCKER_QDRANT_HOST:-qdrant}
     - QDRANT_GRPC_PORT=${QDRANT_GRPC_PORT:-6334}
+    - QDRANT_API_KEY=${QDRANT_API_KEY:-}
+    - QDRANT_TLS=${QDRANT_TLS:-false}
     - QDRANT_COLLECTION=${QDRANT_COLLECTION:-guidelines}
     - SIGNED_FILES_DIR=${SIGNED_FILES_DIR:-/signed}
     - IDENTITY_HMAC_KEY=${IDENTITY_HMAC_KEY:-}
@@ -51,7 +50,40 @@ x-advisor-common: &advisor-common
     - RERANK_TOP_N=${RERANK_TOP_N:-}
     - RERANK_MIN_SCORE=${RERANK_MIN_SCORE:-}
   volumes:
-    - ../signed:/signed:ro
+    - ./backend-go/signed:/signed:ro
+
+x-backend-sync-common: &backend-sync-common
+  build:
+    context: ./data-pipeline
+    dockerfile: Dockerfile.backend-sync
+  image: gamatachi-backend-sync:local
+  env_file:
+    - path: ./backend-go/.env
+      required: false
+  environment:
+    - APP_ENV=${APP_ENV:-development}
+    - SEED_CONTENT=${SEED_CONTENT:-}
+    - DATABASE_URL=${DOCKER_DATABASE_URL:-advisor:advisor@tcp(mysql:3306)/advisor?parseTime=true&loc=UTC}
+    - DATABASE_ADMIN_URL=${DOCKER_DATABASE_ADMIN_URL:-root:${MYSQL_ROOT_PASSWORD:-root}@tcp(mysql:3306)/}
+    - DATABASE_USER_HOST=%
+    - EMBED_PROVIDER=${EMBED_PROVIDER:-openai}
+    - EMBED_BASE_URL=${EMBED_BASE_URL:-https://integrate.api.nvidia.com/v1}
+    - EMBED_API_KEY=${EMBED_API_KEY:-}
+    - EMBED_MODEL=${EMBED_MODEL:-}
+    - EMBED_DIM=${EMBED_DIM:-1024}
+    - EMBED_SEND_DIMENSIONS=${EMBED_SEND_DIMENSIONS:-true}
+    - EMBED_INPUT_TYPE_MODE=${EMBED_INPUT_TYPE_MODE:-field}
+    - EMBED_PASSAGE_TASK_TYPE=${EMBED_PASSAGE_TASK_TYPE:-}
+    - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    - GEMINI_BASE_URL=${GEMINI_BASE_URL:-}
+    - QDRANT_HOST=${DOCKER_QDRANT_HOST:-qdrant}
+    - QDRANT_HTTP_PORT=${QDRANT_HTTP_PORT:-6333}
+    - QDRANT_GRPC_PORT=${QDRANT_GRPC_PORT:-6334}
+    - QDRANT_API_KEY=${QDRANT_API_KEY:-}
+    - QDRANT_TLS=${QDRANT_TLS:-false}
+    - QDRANT_COLLECTION=${QDRANT_COLLECTION:-guidelines}
+  volumes:
+    - ./data-pipeline/data/curated:/data/curated:ro
 
 services:
   mysql:
@@ -75,9 +107,9 @@ services:
     volumes: [qdrant:/qdrant/storage]
     ports: ["127.0.0.1:6333:6333", "127.0.0.1:6334:6334"]
 
-  migrate:
-    <<: *advisor-common
-    command: ["migrate"]
+  backend-sync:
+    <<: *backend-sync-common
+    command: ["backend-sync", "--input-dir", "/data/curated"]
     restart: "no"
     depends_on:
       mysql:
@@ -97,26 +129,8 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_started
-      migrate:
+      backend-sync:
         condition: service_completed_successfully
-
-  initdb:
-    <<: *advisor-common
-    command: ["initdb"]
-    profiles: ["tools"]
-    depends_on:
-      mysql:
-        condition: service_healthy
-
-  seed:
-    <<: *advisor-common
-    command: ["seed"]
-    profiles: ["tools"]
-    depends_on:
-      mysql:
-        condition: service_healthy
-      qdrant:
-        condition: service_started
 
 volumes:
   mysqldata: {}
