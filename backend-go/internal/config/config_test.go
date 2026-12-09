@@ -35,6 +35,78 @@ func TestLoadHTTPHostAndPort(t *testing.T) {
 	})
 }
 
+func TestLoadAccountStoreSettings(t *testing.T) {
+	t.Run("defaults to MySQL", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+
+		c, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if c.AccountStore != "mysql" {
+			t.Fatalf("AccountStore = %q, want mysql", c.AccountStore)
+		}
+		if c.FirestoreDatabaseID != "" {
+			t.Fatalf("FirestoreDatabaseID = %q, want default database", c.FirestoreDatabaseID)
+		}
+	})
+
+	t.Run("MySQL requires database URL", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+		t.Setenv("DATABASE_URL", "")
+
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DATABASE_URL is required") {
+			t.Fatalf("Load() error = %v, want missing DATABASE_URL error", err)
+		}
+	})
+
+	t.Run("Firestore does not require MySQL database URL", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+		t.Setenv("ACCOUNT_STORE", "firestore")
+		t.Setenv("DATABASE_URL", "")
+		t.Setenv("FIRESTORE_PROJECT_ID", "test-project")
+		t.Setenv("FIRESTORE_DATABASE_ID", "test-database")
+
+		c, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if c.AccountStore != "firestore" || c.DatabaseURL != "" {
+			t.Fatalf("account store config = %q, database URL %q", c.AccountStore, c.DatabaseURL)
+		}
+		if c.FirestoreProjectID != "test-project" {
+			t.Fatalf("FirestoreProjectID = %q, want test-project", c.FirestoreProjectID)
+		}
+		if c.FirestoreDatabaseID != "test-database" {
+			t.Fatalf("FirestoreDatabaseID = %q, want test-database", c.FirestoreDatabaseID)
+		}
+	})
+
+	t.Run("Firestore requires project ID", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+		t.Setenv("ACCOUNT_STORE", "firestore")
+		t.Setenv("FIRESTORE_PROJECT_ID", "")
+
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "FIRESTORE_PROJECT_ID is required when ACCOUNT_STORE=firestore") {
+			t.Fatalf("Load() error = %v, want missing Firestore project ID error", err)
+		}
+	})
+
+	t.Run("rejects unsupported store", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+		t.Setenv("ACCOUNT_STORE", "unknown")
+
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ACCOUNT_STORE must be mysql or firestore") {
+			t.Fatalf("Load() error = %v, want unsupported account store error", err)
+		}
+	})
+}
+
 func TestLoadRejectsInvalidHTTPPort(t *testing.T) {
 	for _, value := range []string{"0", "65536", "not-a-port"} {
 		t.Run(value, func(t *testing.T) {
@@ -314,7 +386,11 @@ func TestLoadRejectsInvalidRerankSettings(t *testing.T) {
 
 func setRequiredEnv(t *testing.T) {
 	t.Helper()
+	t.Setenv("ACCOUNT_STORE", "")
 	t.Setenv("DATABASE_URL", "advisor:advisor@tcp(localhost:3306)/advisor?parseTime=true")
+	t.Setenv("FIRESTORE_PROJECT_ID", "")
+	t.Setenv("FIRESTORE_DATABASE_ID", "")
+	t.Setenv("FIRESTORE_EMULATOR_HOST", "")
 	t.Setenv("GOOGLE_CLIENT_IDS", "test-google-client")
 	t.Setenv("APPLE_CLIENT_IDS", "test-apple-client")
 	t.Setenv("SIGNED_FILES_DIR", "/tmp/signed")

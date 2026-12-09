@@ -20,23 +20,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gaamtachi/advisor/internal/accountstore"
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/auth"
 )
-
-// Accounts is the identity, consent and usage store (MySQL in production).
-type Accounts interface {
-	CreateSession(ctx context.Context, tokenHash, subject []byte, provider string) error
-	// LookupSession returns the subject for a live session and extends its lifetime.
-	LookupSession(ctx context.Context, tokenHash []byte) (subject []byte, ok bool, err error)
-	RevokeSession(ctx context.Context, tokenHash []byte) error
-	SetConsent(ctx context.Context, subject []byte, granted bool) error
-	HasConsent(ctx context.Context, subject []byte) (bool, error)
-	EraseSubject(ctx context.Context, subject []byte) error
-	// TakeUsage counts one question; false means the monthly cap is reached.
-	TakeUsage(ctx context.Context, subject []byte) (bool, error)
-	RefundUsage(ctx context.Context, subject []byte) error
-}
 
 type Asker interface {
 	Ask(ctx context.Context, in advisor.AskInput) (advisor.AskOutput, error)
@@ -47,7 +34,7 @@ type IDVerifier interface {
 }
 
 type Options struct {
-	Accounts       Accounts
+	Accounts       accountstore.Accounts
 	Asker          Asker
 	Classifier     advisor.Classifier
 	Google, Apple  IDVerifier

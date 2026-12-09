@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gaamtachi/advisor/internal/accountstore"
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/auth"
 	"github.com/gaamtachi/advisor/internal/config"
@@ -27,7 +28,6 @@ import (
 	"github.com/gaamtachi/advisor/internal/llm"
 	"github.com/gaamtachi/advisor/internal/pubmed"
 	"github.com/gaamtachi/advisor/internal/search"
-	"github.com/gaamtachi/advisor/internal/store"
 )
 
 func main() {
@@ -62,9 +62,9 @@ func run(ctx context.Context, cmd string, args []string) error {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(log)
 
-	db, err := store.Open(ctx, cfg.DatabaseURL, cfg.SessionTTL, cfg.AdvisorMonthCap)
+	db, err := accountstore.Open(ctx, cfg)
 	if err != nil {
-		return fmt.Errorf("mysql: %w", err)
+		return err
 	}
 	defer db.Close()
 	idx, err := search.New(search.Config{
@@ -84,7 +84,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 	}
 }
 
-func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.Store, idx *search.Index) error {
+func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, db accountstore.RuntimeStore, idx *search.Index) error {
 	classifier, err := llm.BuildAdvisorClassifier(cfg)
 	if err != nil {
 		return err
@@ -153,7 +153,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.
 	return srv.Shutdown(shutdown)
 }
 
-func dailyCleanup(ctx context.Context, db *store.Store, log *slog.Logger) {
+func dailyCleanup(ctx context.Context, db accountstore.RuntimeStore, log *slog.Logger) {
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
 	for {

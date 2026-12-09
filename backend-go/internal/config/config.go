@@ -20,7 +20,10 @@ type Config struct {
 	AdminAddr string
 	AppEnv    string
 
-	DatabaseURL string
+	AccountStore        string
+	DatabaseURL         string
+	FirestoreProjectID  string
+	FirestoreDatabaseID string
 
 	// Identity.
 	IdentityHMACKey []byte
@@ -147,6 +150,20 @@ func Load() (*Config, error) {
 		}
 		return out
 	}
+	accountStore := str("ACCOUNT_STORE", "mysql")
+	databaseURL := ""
+	firestoreProjectID := ""
+	switch accountStore {
+	case "mysql":
+		databaseURL = req("DATABASE_URL")
+	case "firestore":
+		firestoreProjectID = strings.TrimSpace(os.Getenv("FIRESTORE_PROJECT_ID"))
+		if firestoreProjectID == "" {
+			errs = append(errs, errors.New("FIRESTORE_PROJECT_ID is required when ACCOUNT_STORE=firestore"))
+		}
+	default:
+		errs = append(errs, errors.New("ACCOUNT_STORE must be mysql or firestore"))
+	}
 
 	c := &Config{
 		HTTPHost:  str("HTTP_HOST", ""),
@@ -154,7 +171,10 @@ func Load() (*Config, error) {
 		AdminAddr: str("ADMIN_ADDR", "127.0.0.1:9090"),
 		AppEnv:    str("APP_ENV", "production"),
 
-		DatabaseURL: req("DATABASE_URL"),
+		AccountStore:        accountStore,
+		DatabaseURL:         databaseURL,
+		FirestoreProjectID:  firestoreProjectID,
+		FirestoreDatabaseID: str("FIRESTORE_DATABASE_ID", ""),
 
 		GoogleClientIDs: list(req("GOOGLE_CLIENT_IDS")),
 		AppleClientIDs:  list(req("APPLE_CLIENT_IDS")),

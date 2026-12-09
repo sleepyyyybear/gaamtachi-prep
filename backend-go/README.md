@@ -1,10 +1,10 @@
-# Gaâmtachi Advisor backend (Go · MySQL · Qdrant · Genkit)
+# Gaâmtachi Advisor backend (Go · MySQL/Firestore · Qdrant · Genkit)
 
 Implements BACKEND_SPEC v3.3 / `openapi.yaml` 3.2.0, with two changes to the spec's §7–§8:
 
 | Spec said | This code does |
 |---|---|
-| pgvector + Postgres full-text, fused in SQL | **Qdrant** collection with a dense and a sparse vector, fused with RRF inside Qdrant (one Query API call). MySQL keeps identity, sessions, consent, usage and the guideline text. |
+| pgvector + Postgres full-text, fused in SQL | **Qdrant** collection with a dense and a sparse vector, fused with RRF inside Qdrant (one Query API call). The Go API stores runtime account data in the selected MySQL or Firestore backend; MySQL keeps the guideline text. |
 | hand-rolled `openai-go` client | **Genkit** `googleai` and `openai` provider strategies for rewrite, answer generation, and embeddings; direct Google Decisions API adapters handle optional reranking and optional front-door classification. The whole medical question pipeline is wrapped as one Genkit flow. |
 
 Optional reranking uses Google Gemini Decision 1 after Qdrant combines dense and sparse results
@@ -53,9 +53,11 @@ usage.
 
 ```
 cmd/advisor            serve | pubmed <dir>
+internal/accountstore  runtime account contracts and backend factory
 internal/config        env → Config (+ validation)
 internal/auth          Google/Apple ID-token check (stdlib RS256 + JWKS cache), gs1. session tokens, subject HMAC
-internal/store         MySQL runtime reads and auth/session writes
+internal/store         MySQL runtime account adapter
+internal/firestore     Firestore runtime account adapter
 internal/search        Qdrant hybrid-search reads
 internal/sparse        Vietnamese-aware sparse encoder
 internal/llm           Genkit ChatModel, Decision 1 classifier and reranker, query/rewrite/embed services
@@ -68,14 +70,18 @@ internal/pubmed        PubMed (NCBI E-utilities) search + fetch → review files
 
 ## Run
 
-The Go advisor consumes the schema and index created by the Python backend-sync job. Compose runs
-that one-shot job before the API; rerun it explicitly after changing the curated corpus or backend
-configuration.
+The Go advisor consumes the index created by the Python `backend-sync` job. Compose runs that
+one-shot job before the API; rerun it explicitly after changing the curated corpus or backend
+configuration. `backend-sync` remains MySQL-based regardless of the Go API's `ACCOUNT_STORE`.
 
 ```
 cp .env.example .env     # fill keys; IDENTITY_HMAC_KEY = openssl rand -base64 32
 make -C .. up            # starts MySQL/Qdrant, syncs the backend, then starts the API
 ```
+
+`ACCOUNT_STORE` defaults to `mysql`. For Firestore, set `ACCOUNT_STORE=firestore` and
+`FIRESTORE_PROJECT_ID`; this changes only the Go API's runtime account/session store. Compose still
+starts MySQL because the separate `backend-sync` job uses it for schema and corpus synchronization.
 
 The HTTP API listener is configured with `HTTP_HOST` and `HTTP_PORT`. The default host is blank
 (listen on all interfaces) and the default port is `8080`; valid ports are `1`–`65535`. With Docker
@@ -132,7 +138,51 @@ error delivery and request cancellation remain unchanged.
 When changing the embedding provider, model, or dimension, follow the fresh-collection procedure
 under [Rebuilding embeddings](#rebuilding-embeddings) before serving from the new index.
 
-## Database (MySQL 8.0.16+)
+## Runtime account store
+
+Each Go API process initializes exactly one account store, selected at startup by `ACCOUNT_STORE`:
+`mysql` (the default) or `firestore`. `httpapi` uses a provider-neutral account interface; readiness,
+daily cleanup, and shutdown are performed through the selected runtime-store implementation. The
+unselected account backend is not initialized.
+
+### MySQL
+
+When `ACCOUNT_STORE=mysql`, set `DATABASE_URL` to a MySQL 8.0.16+ Go driver DSN. It is required only
+for this selection. The Go adapter preserves existing session, consent, monthly usage, and erasure
+behavior and does not change the MySQL schema.
+
+### Firestore
+
+When `ACCOUNT_STORE=firestore`, set `FIRESTORE_PROJECT_ID`; `FIRESTORE_DATABASE_ID` is optional and
+defaults to Firestore's `(default)` database. The official Go client uses server-side Application
+Default Credentials (ADC), including workload identity or the attached service account on a managed
+runtime. Grant that runtime identity only the required Firestore data access (for example,
+`roles/datastore.user`) and avoid service-account key files in images or deployments. For local
+non-emulator runs, ADC can be initialized with `gcloud auth application-default login`.
+
+The adapter stores keyed subject/token hashes and only the account consent, session provider/expiry/
+revocation, and per-UTC-month usage metadata. It does not persist raw identity tokens or Advisor
+questions/answers. Firestore is server-side only; no Firestore credentials or account data are added
+to Flutter.
+
+For local emulator use, start the Firestore emulator separately:
+
+```bash
+gcloud emulators firestore start --project=demo-advisor --host-port=0.0.0.0:8080
+```
+
+Set `ACCOUNT_STORE=firestore`, `FIRESTORE_PROJECT_ID=demo-advisor`, and
+`FIRESTORE_EMULATOR_HOST=host.docker.internal:8080` for the Go API in Docker Desktop. When running
+the Go API directly on the host, use `localhost:8080` instead. The standard emulator environment
+variable makes the client use the emulator without production credentials.
+
+Switching `ACCOUNT_STORE` is **not a migration**: MySQL and Firestore hold separate account state,
+with no dual writes or automatic backfill. Existing sessions, consent, and usage stay in the prior
+store and will not be visible after switching. MySQL remains required by the Python `backend-sync`
+workflow for corpus schema and synchronization; this option does not move that workflow or the
+corpus catalog to Firestore.
+
+## Backend-sync database (MySQL 8.0.16+)
 
 The Python `backend-sync` one-shot service owns database/account provisioning, Alembic migrations,
 corpus writes, and Qdrant collection setup. `make up` runs it before the Go API. Rerun it from
@@ -308,4 +358,4 @@ Run the full test suite from `backend-go/` with Docker available:
 make -C .. test
 ```
 
-This runs `go vet` and the full Go test suite with the `integration` build tag. Testcontainers starts disposable MySQL 8.4 and Qdrant containers; Python/Alembic setup helpers prepare the schema and the stack test loads its fixture through Python backend sync before exercising the Go reader. The tests cover runtime persistence (consent, erasure, usage refunds and the concurrent usage cap), Qdrant search, and the composed in-process HTTP advisor flow. Model requests go to a deterministic local OpenAI-compatible test server; no provider credentials or paid API calls are needed. The tagged suite also requires `uv`.
+This runs `go vet` and the full Go test suite with the `integration` build tag. Testcontainers starts disposable MySQL 8.4, Qdrant, and Firestore emulator containers; Python/Alembic setup helpers prepare the MySQL schema and the stack test loads its fixture through Python backend sync before exercising the Go reader. The tests cover runtime persistence and factory selection (consent, erasure, usage refunds and concurrent caps), Firestore sessions/UTC usage/erasure/cleanup, Qdrant search, and the composed in-process HTTP advisor flow. Model requests go to a deterministic local OpenAI-compatible test server; no provider credentials or paid API calls are needed. The tagged suite also requires `uv`.

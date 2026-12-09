@@ -10,7 +10,11 @@ x-advisor-common: &advisor-common
     - HTTP_HOST=${HTTP_HOST:-}
     - HTTP_PORT=${HTTP_PORT:-8080}
     - ADMIN_ADDR=0.0.0.0:9090
+    - ACCOUNT_STORE=${ACCOUNT_STORE:-mysql}
     - DATABASE_URL=${DOCKER_DATABASE_URL:-advisor:advisor@tcp(mysql:3306)/advisor?parseTime=true&loc=UTC}
+    - FIRESTORE_PROJECT_ID=${FIRESTORE_PROJECT_ID:-}
+    - FIRESTORE_DATABASE_ID=${FIRESTORE_DATABASE_ID:-}
+    - FIRESTORE_EMULATOR_HOST=${FIRESTORE_EMULATOR_HOST:-}
     - QDRANT_HOST=${DOCKER_QDRANT_HOST:-qdrant}
     - QDRANT_GRPC_PORT=${QDRANT_GRPC_PORT:-6334}
     - QDRANT_API_KEY=${QDRANT_API_KEY:-}
@@ -125,8 +129,6 @@ services:
       - "${PORT:-8080}:${HTTP_PORT:-8080}"
       - "${ADMIN_PORT:-9090}:9090"
     depends_on:
-      mysql:
-        condition: service_healthy
       qdrant:
         condition: service_started
       backend-sync:

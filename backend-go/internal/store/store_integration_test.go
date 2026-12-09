@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gaamtachi/advisor/internal/accountstore"
+	"github.com/gaamtachi/advisor/internal/config"
 	"github.com/gaamtachi/advisor/internal/store"
 	"github.com/gaamtachi/advisor/internal/testkit"
 )
@@ -19,6 +21,24 @@ func TestMySQLPersistence(t *testing.T) {
 	testkit.RunPythonSchemaMigrations(t, dsn)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+
+	runtimeStore, err := accountstore.Open(ctx, &config.Config{
+		AccountStore: "mysql", DatabaseURL: dsn, SessionTTL: time.Hour, AdvisorMonthCap: 3,
+	})
+	if err != nil {
+		t.Fatalf("open MySQL through runtime factory: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := runtimeStore.Close(); err != nil {
+			t.Errorf("close runtime MySQL store: %v", err)
+		}
+	})
+	if err := runtimeStore.Ping(ctx); err != nil {
+		t.Fatalf("ping runtime MySQL store: %v", err)
+	}
+	if err := runtimeStore.Cleanup(ctx); err != nil {
+		t.Fatalf("cleanup runtime MySQL store: %v", err)
+	}
 
 	s, err := store.Open(ctx, dsn, time.Hour, 3)
 	if err != nil {
