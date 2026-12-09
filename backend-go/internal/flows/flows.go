@@ -46,7 +46,7 @@ func (a *Ask) Ask(ctx context.Context, in advisor.AskInput) (advisor.AskOutput, 
 	case err != nil:
 		return advisor.AskOutput{}, advisor.ErrUnavailable
 	case r.NoEvidence:
-		return advisor.AskOutput{}, advisor.ErrNoEvidence
+		return advisor.NoEvidenceResponse(in.Language), nil
 	case r.Unavailable:
 		return advisor.AskOutput{}, advisor.ErrUnavailable
 	}

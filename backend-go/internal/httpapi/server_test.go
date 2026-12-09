@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -25,11 +26,12 @@ type memAccounts struct {
 	sessions map[string][]byte // token hash -> subject
 	consent  map[string]bool
 	usage    map[string]int
+	refunds  map[string]int
 	cap      int
 }
 
 func newMem(cap int) *memAccounts {
-	return &memAccounts{sessions: map[string][]byte{}, consent: map[string]bool{}, usage: map[string]int{}, cap: cap}
+	return &memAccounts{sessions: map[string][]byte{}, consent: map[string]bool{}, usage: map[string]int{}, refunds: map[string]int{}, cap: cap}
 }
 
 func (m *memAccounts) CreateSession(_ context.Context, h, s []byte, _ string) error {
@@ -85,6 +87,7 @@ func (m *memAccounts) TakeUsage(_ context.Context, s []byte) (bool, error) {
 func (m *memAccounts) RefundUsage(_ context.Context, s []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.refunds[string(s)]++
 	if m.usage[string(s)] > 0 {
 		m.usage[string(s)]--
 	}
@@ -104,38 +107,103 @@ func (f fakeVerifier) Verify(_ context.Context, tok, nonce string) (string, erro
 }
 
 type fakeAsker struct {
-	out   advisor.AskOutput
-	err   error
-	got   advisor.AskInput
-	calls int
+	out     advisor.AskOutput
+	err     error
+	got     advisor.AskInput
+	calls   int
+	started chan struct{}
+	release chan struct{}
+}
+
+type fakeClassifier struct {
+	category  advisor.Category
+	err       error
+	calls     int
+	questions []string
+}
+
+func (f *fakeClassifier) Classify(_ context.Context, question string) (advisor.Category, error) {
+	f.calls++
+	f.questions = append(f.questions, question)
+	return f.category, f.err
 }
 
 func (f *fakeAsker) Ask(ctx context.Context, in advisor.AskInput) (advisor.AskOutput, error) {
-	advisor.Report(ctx, advisor.StageSearching)
-	advisor.Report(ctx, advisor.StageWriting)
 	f.calls++
 	f.got = in
+	if f.started != nil {
+		close(f.started)
+		if f.release != nil {
+			<-f.release
+			return f.out, f.err
+		}
+		<-ctx.Done()
+		return f.out, ctx.Err()
+	}
 	return f.out, f.err
 }
 
+type disconnectWriter struct {
+	ctx                context.Context
+	header             http.Header
+	body               bytes.Buffer
+	status             int
+	writesAfterCancel  int
+	flushesAfterCancel int
+}
+
+func (w *disconnectWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
+	}
+	return w.header
+}
+
+func (w *disconnectWriter) WriteHeader(status int) { w.status = status }
+
+func (w *disconnectWriter) Write(p []byte) (int, error) {
+	if w.ctx.Err() != nil {
+		w.writesAfterCancel++
+		return 0, io.ErrClosedPipe
+	}
+	return w.body.Write(p)
+}
+
+func (w *disconnectWriter) FlushError() error {
+	if w.ctx.Err() != nil {
+		w.flushesAfterCancel++
+		return io.ErrClosedPipe
+	}
+	return nil
+}
+
 type env struct {
-	srv   *httptest.Server
-	acc   *memAccounts
-	asker *fakeAsker
-	logs  *bytes.Buffer
-	now   *time.Time
+	srv        *httptest.Server
+	acc        *memAccounts
+	asker      *fakeAsker
+	classifier *fakeClassifier
+	logs       *bytes.Buffer
+	now        *time.Time
 }
 
 func setup(t *testing.T, cap int) *env {
+	return setupWithClassifier(t, cap, nil)
+}
+
+func setupWithClassifier(t *testing.T, cap int, classifier *fakeClassifier) *env {
 	t.Helper()
 	dir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(dir, "clinics.signed.json"), []byte(`{"keyId":"k"}`), 0o600)
-	e := &env{acc: newMem(cap), logs: &bytes.Buffer{}}
+	e := &env{acc: newMem(cap), classifier: classifier, logs: &bytes.Buffer{}}
 	e.asker = &fakeAsker{out: advisor.AskOutput{Answer: "ok", Citations: []advisor.Citation{{Title: "T", Version: "1"}}}}
 	now := time.Now()
 	e.now = &now
+	var classifierOption advisor.Classifier
+	if classifier != nil {
+		classifierOption = classifier
+	}
 	s := New(Options{
-		Accounts: e.acc, Asker: e.asker, Google: fakeVerifier{"g-sub-SECRET"}, Apple: fakeVerifier{"a-sub"},
+		Accounts: e.acc, Asker: e.asker, Classifier: classifierOption, Google: fakeVerifier{"g-sub-SECRET"}, Apple: fakeVerifier{"a-sub"},
 		SubjectKey: bytes.Repeat([]byte{1}, 32), SessionTTL: 30 * 24 * time.Hour, AskTimeout: time.Second,
 		SignedDir: dir, RateAuth: 100, RateAdvisor: 100, RateIdentity: 100,
 		Log: slog.New(slog.NewTextHandler(e.logs, nil)), Now: func() time.Time { return *e.now },
@@ -243,6 +311,173 @@ func TestLogoutRevokes(t *testing.T) {
 	}
 }
 
+func TestNonMedicalRoutesBypassUsageAndMatchJSONAndSSE(t *testing.T) {
+	categories := []advisor.Category{
+		advisor.CategoryGreeting, advisor.CategoryCasualChat, advisor.CategoryProfanity,
+		advisor.CategoryPromptAttack, advisor.CategorySuicidalIntent, advisor.CategoryAppHelp,
+	}
+	for _, category := range categories {
+		for _, endpoint := range []struct {
+			name string
+			path string
+		}{
+			{name: "json", path: "/v1/advisor/ask"},
+			{name: "sse", path: "/v1/advisor/ask/stream"},
+		} {
+			t.Run(string(category)+"/"+endpoint.name, func(t *testing.T) {
+				classifier := &fakeClassifier{category: category}
+				e := setupWithClassifier(t, 0, classifier)
+				token := e.login(t)
+				e.do(t, "PUT", "/v1/advisor/consent", token, map[string]bool{"granted": true})
+				code, body := e.do(t, "POST", endpoint.path, token, askBodyOK())
+				if code != http.StatusOK {
+					t.Fatalf("route status = %d, body=%s", code, body)
+				}
+				var got advisor.AskOutput
+				if endpoint.name == "sse" {
+					got = decodeAnswerFrame(t, body)
+				} else if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("decode response: %v", err)
+				}
+				want, ok := advisor.NonMedicalResponse(category, "vi")
+				if !ok || got.Route != want.Route || got.Topic != want.Topic || got.Answer != want.Answer || len(got.Citations) != 0 {
+					t.Fatalf("response = %+v, want %+v", got, want)
+				}
+				if classifier.calls != 1 || classifier.questions[0] != askBodyOK()["question"] {
+					t.Fatalf("classifier calls/questions = %d/%q", classifier.calls, classifier.questions)
+				}
+				if e.asker.calls != 0 || len(e.acc.usage) != 0 {
+					t.Fatalf("nonmedical route invoked asker or charged usage: calls=%d usage=%v", e.asker.calls, e.acc.usage)
+				}
+			})
+		}
+	}
+}
+
+func TestMedicalRouteChargesAndUsesAskerForJSONAndSSE(t *testing.T) {
+	classifier := &fakeClassifier{category: advisor.CategoryMedical}
+	e := setupWithClassifier(t, 2, classifier)
+	token := e.login(t)
+	e.do(t, "PUT", "/v1/advisor/consent", token, map[string]bool{"granted": true})
+	for _, endpoint := range []struct {
+		name string
+		path string
+	}{
+		{name: "json", path: "/v1/advisor/ask"},
+		{name: "sse", path: "/v1/advisor/ask/stream"},
+	} {
+		code, body := e.do(t, "POST", endpoint.path, token, askBodyOK())
+		if code != http.StatusOK {
+			t.Fatalf("%s status = %d, body=%s", endpoint.name, code, body)
+		}
+		var got advisor.AskOutput
+		if endpoint.name == "sse" {
+			got = decodeAnswerFrame(t, body)
+		} else if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if got.Route != advisor.RouteAnswer || got.Answer != "ok" {
+			t.Fatalf("%s response = %+v", endpoint.name, got)
+		}
+	}
+	totalUsage := 0
+	for _, count := range e.acc.usage {
+		totalUsage += count
+	}
+	if classifier.calls != 2 || e.asker.calls != 2 || totalUsage != 2 {
+		t.Fatalf("medical route calls/usage = classifier %d, asker %d, usage %d", classifier.calls, e.asker.calls, totalUsage)
+	}
+}
+
+func TestClassifierFailuresFailClosedBeforeUsage(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		category   advisor.Category
+		err        error
+		wantLogTag string
+	}{
+		{name: "provider error", category: advisor.CategoryMedical, err: errors.New("provider failure private question"), wantLogTag: "classifier_error"},
+		{name: "invalid category", category: advisor.Category("unknown"), wantLogTag: "invalid_category"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			classifier := &fakeClassifier{category: test.category, err: test.err}
+			e := setupWithClassifier(t, 5, classifier)
+			token := e.login(t)
+			e.do(t, "PUT", "/v1/advisor/consent", token, map[string]bool{"granted": true})
+			for _, path := range []string{"/v1/advisor/ask", "/v1/advisor/ask/stream"} {
+				code, body := e.do(t, "POST", path, token, askBodyOK())
+				if code != http.StatusServiceUnavailable {
+					t.Fatalf("%s failure status = %d, body=%s", path, code, body)
+				}
+				if strings.Contains(string(body), "private question") {
+					t.Fatalf("failure response leaked classifier details: %s", body)
+				}
+			}
+			if e.asker.calls != 0 || len(e.acc.usage) != 0 || classifier.calls != 2 {
+				t.Fatalf("failure caused asker/usage or skipped classification: asker=%d usage=%v classifier=%d", e.asker.calls, e.acc.usage, classifier.calls)
+			}
+			if !strings.Contains(e.logs.String(), test.wantLogTag) || strings.Contains(e.logs.String(), "private question") {
+				t.Fatalf("bounded routing diagnostics = %q", e.logs.String())
+			}
+		})
+	}
+}
+
+func TestAuthConsentAndRequestThrottlePrecedeClassification(t *testing.T) {
+	classifier := &fakeClassifier{category: advisor.CategoryAppHelp}
+	e := setupWithClassifier(t, 0, classifier)
+	if code, _ := e.do(t, "POST", "/v1/advisor/ask", "", askBodyOK()); code != http.StatusUnauthorized || classifier.calls != 0 {
+		t.Fatalf("unauthenticated request status/calls = %d/%d", code, classifier.calls)
+	}
+	token := e.login(t)
+	if code, _ := e.do(t, "POST", "/v1/advisor/ask", token, askBodyOK()); code != http.StatusForbidden || classifier.calls != 0 {
+		t.Fatalf("unconsented request status/calls = %d/%d", code, classifier.calls)
+	}
+	e.do(t, "PUT", "/v1/advisor/consent", token, map[string]bool{"granted": true})
+	limited := New(Options{
+		Accounts: e.acc, Asker: e.asker, Classifier: classifier, Google: fakeVerifier{"g-sub-SECRET"}, Apple: fakeVerifier{"a-sub"},
+		SubjectKey: bytes.Repeat([]byte{1}, 32), SessionTTL: 30 * 24 * time.Hour, AskTimeout: time.Second,
+		SignedDir: t.TempDir(), RateAuth: 100, RateAdvisor: 1, RateIdentity: 100,
+		Log: slog.New(slog.NewTextHandler(e.logs, nil)), Now: func() time.Time { return *e.now },
+	})
+	server := httptest.NewServer(limited.Handler())
+	defer server.Close()
+	for i, want := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		request, _ := http.NewRequest(http.MethodPost, server.URL+"/v1/advisor/ask", strings.NewReader(`{"schema":1,"question":"How to use app?","summary":{}}`))
+		request.Header.Set("Authorization", "Bearer "+token)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("request %d status = %d, want %d", i, response.StatusCode, want)
+		}
+	}
+	if classifier.calls != 1 || len(e.acc.usage) != 0 {
+		t.Fatalf("throttled request reached classifier or charged usage: calls=%d usage=%v", classifier.calls, e.acc.usage)
+	}
+}
+
+func decodeAnswerFrame(t *testing.T, body []byte) advisor.AskOutput {
+	t.Helper()
+	text := string(body)
+	if !strings.HasPrefix(text, "event: answer\n") {
+		t.Fatalf("SSE answer frame missing: %q", text)
+	}
+	marker := "\ndata: "
+	index := strings.Index(text, marker)
+	if index < 0 {
+		t.Fatalf("SSE data missing: %q", text)
+	}
+	data := strings.TrimSpace(text[index+len(marker):])
+	var output advisor.AskOutput
+	if err := json.Unmarshal([]byte(data), &output); err != nil {
+		t.Fatalf("decode SSE answer: %v", err)
+	}
+	return output
+}
+
 func TestValidation(t *testing.T) {
 	e := setup(t, 30)
 	tok := e.login(t)
@@ -295,13 +530,14 @@ func TestCapAndRefund(t *testing.T) {
 	}
 }
 
-func TestNoEvidenceIs422(t *testing.T) {
+func TestNoEvidenceReturnsFixedDeferralWithoutCitations(t *testing.T) {
 	e := setup(t, 30)
 	tok := e.login(t)
 	e.do(t, "PUT", "/v1/advisor/consent", tok, map[string]bool{"granted": true})
 	e.asker.err = advisor.ErrNoEvidence
-	if code, _ := e.do(t, "POST", "/v1/advisor/ask", tok, askBodyOK()); code != 422 {
-		t.Fatalf("want 422, got %d", code)
+	code, body := e.do(t, "POST", "/v1/advisor/ask", tok, askBodyOK())
+	if code != http.StatusOK || !strings.Contains(string(body), advisor.NoEvidenceResponse("vi").Answer) || !strings.Contains(string(body), `"citations":[]`) {
+		t.Fatalf("no-evidence response = %d %s", code, body)
 	}
 }
 
@@ -415,6 +651,65 @@ func sse(t *testing.T, e *env, tok string, body any) (int, string) {
 	return code, string(b)
 }
 
+func TestDisconnectCancelsAskAndRefundsExactlyOnce(t *testing.T) {
+	for _, path := range []string{"/v1/advisor/ask/stream", "/v1/advisor/ask"} {
+		t.Run(path, func(t *testing.T) {
+			e := setup(t, 30)
+			tok := e.login(t)
+			e.do(t, "PUT", "/v1/advisor/consent", tok, map[string]bool{"granted": true})
+			e.asker.started = make(chan struct{})
+			e.asker.release = make(chan struct{})
+			body, err := json.Marshal(askBodyOK())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body)).WithContext(ctx)
+			req.Header.Set("Authorization", "Bearer "+tok)
+			writer := &disconnectWriter{ctx: ctx}
+			done := make(chan struct{})
+			go func() {
+				e.srv.Config.Handler.ServeHTTP(writer, req)
+				close(done)
+			}()
+			select {
+			case <-e.asker.started:
+			case <-time.After(time.Second):
+				t.Fatal("Asker was not started")
+			}
+			cancel()
+			close(e.asker.release) // simulate an LLM/provider that returns despite cancellation
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+				t.Fatal("handler or SSE heartbeat did not stop after disconnect")
+			}
+
+			output := writer.body.String()
+			if strings.Contains(output, "event: answer") || strings.Contains(output, "event: error") {
+				t.Fatalf("canceled request wrote a late result: %s", output)
+			}
+			if path == "/v1/advisor/ask" && output != "" {
+				t.Fatalf("plain endpoint wrote a late response: %s", output)
+			}
+			if writer.writesAfterCancel != 0 || writer.flushesAfterCancel != 0 {
+				t.Fatalf("handler attempted writes after disconnect: writes=%d flushes=%d", writer.writesAfterCancel, writer.flushesAfterCancel)
+			}
+			e.acc.mu.Lock()
+			var subject string
+			for subject = range e.acc.consent {
+				break
+			}
+			usage, refunds := e.acc.usage[subject], e.acc.refunds[subject]
+			e.acc.mu.Unlock()
+			if usage != 0 || refunds != 1 {
+				t.Fatalf("canceled request usage=%d refunds=%d, want 0 and exactly 1", usage, refunds)
+			}
+		})
+	}
+}
+
 func TestStreamHappyPathOrder(t *testing.T) {
 	e := setup(t, 30)
 	tok := e.login(t)
@@ -423,12 +718,9 @@ func TestStreamHappyPathOrder(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("code %d", code)
 	}
-	u := strings.Index(out, `"stage":"understanding"`)
-	s := strings.Index(out, `"stage":"searching"`)
-	w := strings.Index(out, `"stage":"writing"`)
 	a := strings.Index(out, "event: answer")
-	if u < 0 || !(u < s && s < w && w < a) {
-		t.Fatalf("events out of order:\n%s", out)
+	if a < 0 || strings.Contains(out, "event: stage") || strings.Contains(out, "event: step") {
+		t.Fatalf("stream must contain only answer/error events, got:\n%s", out)
 	}
 	if !strings.Contains(out, `"citations"`) || strings.Contains(out, "event: error") {
 		t.Fatalf("bad stream:\n%s", out)
@@ -465,10 +757,10 @@ func TestStreamErrorsAreEventsAndRefund(t *testing.T) {
 	}
 	e.asker.err = advisor.ErrNoEvidence
 	_, out = sse(t, e, tok, askBodyOK())
-	if !strings.Contains(out, `"status":422`) {
-		t.Fatalf("want a 422 error event:\n%s", out)
+	if !strings.Contains(out, "event: answer") || !strings.Contains(out, advisor.NoEvidenceResponse("vi").Answer) || !strings.Contains(out, `"citations":[]`) || strings.Contains(out, "event: error") {
+		t.Fatalf("no-evidence should be a fixed answer event:\n%s", out)
 	}
-	// The 500 was refunded; the 422 used the one allowed question.
+	// The 500 was refunded; the no-evidence answer used the one allowed question.
 	e.asker.err = nil
 	if code, _ := sse(t, e, tok, askBodyOK()); code != 429 {
 		t.Fatalf("cap used by the 422, want 429, got %d", code)

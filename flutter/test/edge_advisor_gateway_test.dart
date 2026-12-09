@@ -133,18 +133,13 @@ void main() {
         final stages = <String>[];
         final gateway = EdgeAdvisorGateway(llm: llm, rag: rag);
 
-        final reply = await gateway.askStaged(
+        final reply = await gateway.askWithProgress(
           question: 'Uống PrEP hàng ngày như thế nào?',
           summary: {'regimen': 'PrEP daily', 'language': 'vi'},
           onStage: stages.add,
         );
 
-        expect(stages, [
-          'understanding',
-          'searching',
-          'ranking',
-          'writing',
-        ]);
+        expect(stages, ['understanding', 'searching', 'ranking', 'writing']);
         expect(rag.lastQuery, contains('PrEP'));
         expect(
           reply.text,
@@ -277,10 +272,7 @@ void main() {
 
         // Model complete() was NEVER called because deferral occurred in ranking
         expect(llm.capturedMessages, isEmpty);
-        expect(
-          reply.text,
-          EdgeAdvisorGateway.clinicalDeferralMessage('vi'),
-        );
+        expect(reply.text, EdgeAdvisorGateway.clinicalDeferralMessage('vi'));
         expect(reply.citation, 'Hướng dẫn y tế Gaâmtachi');
       },
     );
@@ -297,7 +289,7 @@ void main() {
         final stages = <String>[];
         final gateway = EdgeAdvisorGateway(llm: llm, rag: rag);
 
-        final reply = await gateway.askStaged(
+        final reply = await gateway.askWithProgress(
           question: 'Kể cho mình một câu chuyện vui được không?',
           summary: {'streak': 5, 'language': 'vi'},
           onStage: stages.add,
@@ -305,10 +297,7 @@ void main() {
 
         expect(stages, ['understanding', 'searching', 'ranking']);
         expect(rag.lastQuery, 'Kể cho mình một câu chuyện vui được không?');
-        expect(
-          reply.text,
-          EdgeAdvisorGateway.clinicalDeferralMessage('vi'),
-        );
+        expect(reply.text, EdgeAdvisorGateway.clinicalDeferralMessage('vi'));
         expect(reply.citation, 'Hướng dẫn y tế Gaâmtachi');
         expect(llm.capturedMessages, isEmpty);
       },
@@ -432,10 +421,7 @@ void main() {
           summary: {'language': 'en'},
         );
 
-        expect(
-          reply.text,
-          EdgeAdvisorGateway.clinicalDeferralMessage('en'),
-        );
+        expect(reply.text, EdgeAdvisorGateway.clinicalDeferralMessage('en'));
         expect(reply.citation, 'Gaâmtachi Medical Guidelines');
       },
     );

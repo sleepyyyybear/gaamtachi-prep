@@ -54,20 +54,34 @@ void main() {
       expect(find.byType(AskScreen), findsOneWidget);
       expect(find.byType(FaqContent), findsOneWidget);
       expect(find.text('Frequently asked questions'), findsOneWidget);
-      expect(find.text('AI Advisor'), findsOneWidget);
+      expect(find.text('Chat'), findsWidgets);
       expect(find.text('Search questions'), findsOneWidget);
       expect(setupAttempts, 0);
 
-      await tester.tap(find.text('AI Advisor'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(WTabs).last,
+          matching: find.text('Chat'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(AdvisorChatScreen), findsOneWidget);
+      expect(find.text('Chat: AI Advisor'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(WTabs).last,
+          matching: find.text('AI Advisor'),
+        ),
+        findsOneWidget,
+      );
+      expect(setupAttempts, 0);
 
       await tester.pumpWidget(const SizedBox.shrink());
       store.dispose();
     },
   );
 
-  testWidgets('eligible inference keeps the Chat tab and opens AskScreen', (
+  testWidgets('eligible inference leaves FAQs intact and opens Advisor by default', (
     tester,
   ) async {
     final store = AppStore(
@@ -99,17 +113,48 @@ void main() {
     await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
 
+    expect(find.byType(AskScreen), findsOneWidget);
+    expect(find.byType(FaqContent), findsOneWidget);
+    expect(find.text('Frequently asked questions'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(WTabs).last,
+        matching: find.text('Chat'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AdvisorChatScreen), findsOneWidget);
+    expect(find.byType(FaqContent), findsNothing);
+    expect(find.text('Chat: AI Advisor'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(WTabs).last,
-        matching: find.text('Gaâmtachi'),
+        matching: find.text('AI Advisor'),
       ),
       findsOneWidget,
     );
-    expect(find.text('AI Advisor'), findsOneWidget);
+    expect(
+      find
+          .descendant(
+            of: find.byType(WTabs).last,
+            matching: find.text('Gaâmtachi'),
+          )
+          .evaluate()
+          .isNotEmpty,
+      isTrue,
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(WTabs).at(1),
+        matching: find.text('FAQs'),
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(find.byType(AskScreen), findsOneWidget);
-    expect(find.byType(FaqContent), findsNothing);
-    expect(find.text('Chat: Gaâmtachi'), findsOneWidget);
+    expect(find.byType(FaqContent), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     store.dispose();

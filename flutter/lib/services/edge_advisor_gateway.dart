@@ -4,7 +4,7 @@ import 'advisor_redactor.dart';
 import 'llm_trace.dart';
 import 'rag_knowledge_service.dart';
 
-/// On-device implementation of [StagedAdvisorGateway].
+/// On-device implementation of [PetChatProgressGateway].
 ///
 /// Executes an end-to-end edge AI pipeline:
 /// 1. PII Redaction & Sanitization.
@@ -12,7 +12,7 @@ import 'rag_knowledge_service.dart';
 /// 3. Offline RAG retrieval with vector & BM25 hybrid search.
 /// 4. Zero-hallucination Clinical Deferral if guideline evidence is insufficient.
 /// 5. On-device LLM generation with constitutional prompt grounding.
-class EdgeAdvisorGateway implements StagedAdvisorGateway {
+class EdgeAdvisorGateway implements PetChatProgressGateway {
   const EdgeAdvisorGateway({
     required this.llm,
     this.rag,
@@ -56,10 +56,10 @@ class EdgeAdvisorGateway implements StagedAdvisorGateway {
   Future<AdvisorReply> ask({
     required String question,
     required Map<String, Object?> summary,
-  }) => askStaged(question: question, summary: summary);
+  }) => askWithProgress(question: question, summary: summary);
 
   @override
-  Future<AdvisorReply> askStaged({
+  Future<AdvisorReply> askWithProgress({
     required String question,
     required Map<String, Object?> summary,
     void Function(String stage)? onStage,

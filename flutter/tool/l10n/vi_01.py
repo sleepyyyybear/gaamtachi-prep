@@ -109,6 +109,7 @@ VI = {
 "Agree and continue": "Đồng ý và tiếp tục",
 "No thanks": "Không, cảm ơn",
 "Chat: AI Advisor": "Trò chuyện: Trợ lý AI",
+"Cancel request": "Hủy yêu cầu",
 "AI Advisor · not a doctor": "Trợ lý AI · không phải bác sĩ",
 "That helped": "Câu trả lời này hữu ích",
 "Flag for human review": "Gửi để người thật xem lại",

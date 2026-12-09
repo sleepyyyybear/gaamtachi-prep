@@ -23,6 +23,7 @@ func TestQdrantHybridSearchReadsPythonIndex(t *testing.T) {
 		{Title: "Hướng dẫn đau đầu", Version: "2025", Language: "vi", DocType: "guideline", Text: "Hướng dẫn điều trị đau đầu", Dense: []float32{0, 0, 1}},
 	}
 	pointIDs := make([]string, len(fixtures))
+	documentIDs := make([]string, len(fixtures))
 	for index, fixture := range fixtures {
 		source := fmt.Sprintf(
 			"---\ntitle: %s\nversion: %s\nlanguage: %s\ndoc_type: %s\n---\n%s",
@@ -37,6 +38,7 @@ func TestQdrantHybridSearchReadsPythonIndex(t *testing.T) {
 			t.Fatalf("fixture %q has %d chunks, want 1", fixture.Title, len(pieces))
 		}
 		pointIDs[index] = pieces[0].ID
+		documentIDs[index] = document.ID
 	}
 	testkit.RunPythonQdrantFixture(t, host, httpPort, grpcPort, "advisor-integration", 3, fixtures)
 	index, err := search.New(search.Config{Host: host, Port: grpcPort, Collection: "advisor-integration"})
@@ -66,6 +68,8 @@ func TestQdrantHybridSearchReadsPythonIndex(t *testing.T) {
 			t.Fatalf("unexpected guideline result ID %q", result.ID)
 		}
 		if result.Language != "en" || result.DocType != "guideline" ||
+			(result.ID == pointIDs[0] && result.DocumentID != documentIDs[0]) ||
+			(result.ID == pointIDs[1] && result.DocumentID != documentIDs[1]) ||
 			(result.ID == pointIDs[0] && result.Title != fixtures[0].Title) ||
 			(result.ID == pointIDs[1] && result.Title != fixtures[1].Title) {
 			t.Fatalf("filtered result = %+v, want English guideline passage", result)

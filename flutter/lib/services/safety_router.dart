@@ -1,11 +1,11 @@
-/// Sits in front of EVERY text and voice input, including the AI Advisor box.
+/// Shared by Pet Chat and for non-crisis local safety checks in the AI Advisor.
 /// Order in production:
 ///   1. language-free triggers (help button, chips, structured triggers)
 ///   2. [RuleSafetyRouter]: fast rules, English and Vietnamese, works offline
 ///   3. [SemanticSafetyNet] (embedding similarity, optional): can only ADD a help-card hit
 ///   4. everything else
-/// A help-card hit short-circuits to the fixed help card. No model writes
-/// anything for self-harm, and flagged text is never sent to the server.
+/// Pet Chat and non-crisis Advisor hits short-circuit to the fixed help card.
+/// The Advisor sends crisis questions to its gateway for remote handling.
 enum SafetyLevel { none, sympathy, helpCard }
 
 class SafetyResult {

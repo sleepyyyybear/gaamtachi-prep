@@ -5,10 +5,10 @@ Implements BACKEND_SPEC v3.3 / `openapi.yaml` 3.2.0, with two changes to the spe
 | Spec said | This code does |
 |---|---|
 | pgvector + Postgres full-text, fused in SQL | **Qdrant** collection with a dense and a sparse vector, fused with RRF inside Qdrant (one Query API call). MySQL keeps identity, sessions, consent, usage and the guideline text. |
-| hand-rolled `openai-go` client | **Genkit** `googleai` and `openai` provider strategies, selected independently for rewrite, answer generation, embeddings and optional reranking; typed services call `ChatModel`, and the whole question is wrapped as one Genkit flow. |
+| hand-rolled `openai-go` client | **Genkit** `googleai` and `openai` provider strategies for rewrite, answer generation, and embeddings; direct Google Decisions API adapters handle optional reranking and optional front-door classification. The whole medical question pipeline is wrapped as one Genkit flow. |
 
-Optional reranking is a prompt-based Genkit model operation after Qdrant combines dense and sparse
-results with RRF; it does not replace retrieval or use a dedicated ranking API.
+Optional reranking uses Google Gemini Decision 1 after Qdrant combines dense and sparse results
+with RRF; it does not replace retrieval.
 
 ## What came from ai-chatbot, and what did not
 
@@ -17,14 +17,37 @@ results with RRF; it does not replace retrieval or use a dedicated ranking API.
 | `query_rewriter` (type + standalone + keyword query) | `advisor.Rewriter`, one cheap call, fail-soft. History is gone (one anonymous question), so it only distils keywords in both languages and tags a topic. |
 | `retriever_vector` hybrid dense + BM25 | `search.Index.Search`: dense + sparse prefetch, RRF. Sparse vectors are built in Go (`internal/sparse`): accent-folded Vietnamese words + word pairs, hashed; Qdrant applies IDF. |
 | `retriever_fuse` RRF | done by Qdrant |
-| `reranker` | optional `llm.RerankService` prompt-based ranking, fail-soft to Qdrant's fused order |
+| `reranker` | optional direct Google Gemini Decision 1 ranking, fail-soft to Qdrant's fused order |
 | `generator` structured JSON + `[n]` citations | `llm.QueryService.Generate` → `{answer, used}`; citations are built from the **documents** of the passages used, not model text |
 | `citation_grounding` lexical check | `advisor.Grounding`, a score logged per answer; enforced only if `GROUNDING_MIN_SCORE` > 0 |
 | graph retrieval (Neo4j), decomposer, research loop, RMM memory, MCP/web lookup, multi-tenant docs, WebSocket streaming | **Left out on purpose.** The spec forbids storing anything about a question, the phone has no streaming, and an anonymous single question has no tenant or history. Each can be added later behind the same interfaces. |
 
 ## Streaming
 
-`POST /v1/advisor/ask/stream` answers as server-sent events: `stage` events while the work runs (`understanding`, `searching`, `ranking`, `writing`, `checking`), then one `answer` or one `error`. Progress is streamed; the answer text is sent once, after the output guard accepted it, so the phone never shows text the guard would have rejected. `POST /v1/advisor/ask` stays for older apps. Behind a reverse proxy, turn off response buffering and compression for this route. Stages reach the pipeline through the request context; if Genkit does not pass context values into the flow function, stage events stop (answers still arrive), so check this on first run.
+`POST /v1/advisor/ask/stream` returns one `answer` or one `error` server-sent event. Its answer data uses the same `route`, `topic`, `answer`, and `citations` contract as the JSON endpoint; medical answer text is sent once after the output guard accepts it, while fixed templates and navigation routes bypass generation. `POST /v1/advisor/ask` stays for older apps. Behind a reverse proxy, turn off response buffering and compression for this route; the client handles its loading animation locally.
+
+## Front-door Advisor routing
+
+The optional Decision 1 intent router is separate from the retrieval reranker. The backend keeps it
+disabled unless `ADVISOR_ROUTER_PROVIDER=google_decisions` and
+`ADVISOR_ROUTER_MODEL=gemini-decision-1` are set; it reuses `GEMINI_API_KEY`. Build the Flutter app
+with `--dart-define=ADVISOR_ROUTER_ENABLED=true` only when the backend is enabled and the updated
+consent disclosure has been reviewed. The Flutter flag defaults to false; Advisor crisis questions
+still reach the gateway, where a deterministic urgent-question check runs before answer generation.
+
+When cloud routing is enabled, eligible consented online requests classify the redacted question
+into greeting, casual chat, profanity, prompt attack, suicidal intent, app help, or medical before
+monthly usage accounting. Greeting/chat/boundary cases return fixed localized text
+(`route=template`); app help opens the existing FAQ (`route=faq`); suicidal intent opens Help
+(`route=help`, `topic=crisis`).
+These nonmedical routes do not invoke retrieval or answer generation and do not consume monthly
+Advisor usage. Only medical requests return `route=answer` and use the existing pipeline. Per-IP and
+per-user request throttles still apply to every category. Decision 1 may incur Google provider usage
+or cost even when no answer-generation call or monthly Advisor usage occurs. The redacted question,
+including potentially sensitive or crisis content, is sent to Google for classification; review
+applicable privacy and data-handling requirements before enabling cloud routing. Errors, policy
+blocks, and invalid categories fail closed with a retryable service error and do not consume monthly
+usage.
 
 ## Layout
 
@@ -35,8 +58,8 @@ internal/auth          Google/Apple ID-token check (stdlib RS256 + JWKS cache), 
 internal/store         MySQL runtime reads and auth/session writes
 internal/search        Qdrant hybrid-search reads
 internal/sparse        Vietnamese-aware sparse encoder
-internal/llm           Genkit ChatModel and typed query, rewrite, embed and rerank services
-internal/advisor       pipeline, prompts (embedded), output guard, grounding
+internal/llm           Genkit ChatModel, Decision 1 classifier and reranker, query/rewrite/embed services
+internal/advisor       pipeline, classification contract, prompts (embedded), output guard, grounding
 internal/flows         Genkit flow around the pipeline
 internal/httpapi       handlers, rate limits, static signed files
 internal/corpus        legacy Go parser/chunker compatibility tests
@@ -77,24 +100,34 @@ select `openai` for the relevant operations and fill in the existing `CHAT_*` an
 endpoint credentials. Unset selectors continue to use the OpenAI-compatible endpoints by default.
 
 `BuildModels` registers the selected provider strategies and composes the named operation profiles.
-`RewriteService`, `QueryService`, `EmbedService`, and the optional `RerankService` call `ChatModel`;
-the advisor pipeline remains responsible for orchestration. Query and passage embeddings share one
-configured embedding model and dimension so they remain comparable in Qdrant.
+`RewriteService`, `QueryService`, and `EmbedService` use `ChatModel`; the optional Decision 1
+reranker calls Google's Decisions REST API directly. The advisor pipeline remains responsible for
+orchestration. Query and passage embeddings share one configured embedding model and dimension so
+they remain comparable in Qdrant.
 
-The example also enables the optional reranker with `RERANK_PROVIDER=googleai` and
-`RERANK_MODEL=googleai/gemma-4-26b-a4b-it`; it uses the same `GEMINI_API_KEY`. Gemma is a general
-instruction model used here by an application prompt to assess relevance, not Google's dedicated
-Ranking API. Qdrant still performs dense+sparse retrieval and RRF first; the model only reorders the
-retrieved candidates, and failures or invalid rankings keep the fused Qdrant order. Leave
-`RERANK_PROVIDER` empty to disable model reranking.
+Reranking is disabled by default. To opt in, set `RERANK_PROVIDER=google_decisions` and
+`RERANK_MODEL=gemini-decision-1`; this direct Google Gemini Decisions API call uses
+`GEMINI_API_KEY` and the existing `RERANK_MAX_CANDIDATES` limit. `RERANK_TOP_N` controls how many
+selected passages reach answer generation. Qdrant still performs dense+sparse retrieval and RRF
+first; Decision 1 sends one choice question over the bounded fused candidate pool, using opaque
+labels to map probabilities back to candidates. Probabilities are relative to that candidate set,
+and equal scores retain fused input order.
 
-`RERANK_MAX_CANDIDATES` bounds how many fused passages are sent to the model, while `RERANK_TOP_N`
-limits how many ranked passages reach answer generation. `RERANK_TEMPERATURE` and
-`RERANK_MAX_TOKENS` tune only the rerank call. An `openai` rerank profile uses the existing
-`CHAT_BASE_URL` and `CHAT_API_KEY`; no reranker endpoint or separate key is used. The former
-`RERANK_URL`, `RERANK_API_KEY`, and `RERANK_STYLE` HTTP settings are retired and are not compatible;
-replace them with `RERANK_PROVIDER` and `RERANK_MODEL`. Model scores are heuristic, not calibrated
-probabilities, so keep `RERANK_MIN_SCORE` unset unless it has been tuned for the selected model.
+The Decisions request has a separate two-second deadline. API failures, policy blocks, timeouts, or
+invalid/incomplete responses fail reranking only; the answer pipeline keeps the fused Qdrant order.
+Question and passage contents are sent to Google, so confirm the applicable medical-data and vendor
+approval requirements before enabling it in production. Keep `RERANK_MIN_SCORE` unset unless its
+probability threshold has been calibrated for the selected model and candidate pool.
+
+RAG-Fusion is the required retrieval path: the Advisor always attempts query rewriting for in-scope
+questions, searches the original question as an independent anchor alongside validated variants,
+and fuses successful result lists with weighted reciprocal-rank fusion before optional reranking.
+If rewriting fails or returns invalid output, the original question remains the runtime fallback;
+there is no configurable single-query retrieval mode.
+
+While waiting, the Advisor shows a generic localized loading label with punctuation animated
+locally. It does not make a progress-only model call or stream backend progress details; answer and
+error delivery and request cancellation remain unchanged.
 
 When changing the embedding provider, model, or dimension, follow the fresh-collection procedure
 under [Rebuilding embeddings](#rebuilding-embeddings) before serving from the new index.
@@ -238,6 +271,34 @@ committed.
 - Questions, passages, prompts and answers are never logged or stored; errors are logged by kind, never by text (tests assert this).
 - Genkit traces hold prompts and answers. No exporter is configured, and `GENKIT_ENV=dev` is **refused** when `APP_ENV=production`.
 - Only `sub` is read from identity tokens; stored identity is `HMAC(key, provider:sub)`; session tokens are stored as SHA-256 only.
+
+## Retrieval evaluation
+
+`cmd/retrieval-eval` runs the required RAG-Fusion pipeline against the synthetic bilingual cases
+in `internal/advisor/testdata/retrieval_eval.json`. It captures the selected passage IDs with a
+local no-network generator and prints aggregate Recall@6, MRR@6, and p95 latency by language and
+question category; it does not print case text or passage content. The dataset labels point to
+stable IDs generated from the curated corpus, so update the labels if those source passages change.
+
+Run from `backend-go/` with an initialized current Qdrant collection and the model settings from
+your local environment. The default split is the held-out portion; reranking is controlled for each
+run so the baseline can be compared both ways:
+
+```bash
+set -a
+. ../.env
+set +a
+go run ./cmd/retrieval-eval -split holdout -reranker=off
+go run ./cmd/retrieval-eval -split holdout -reranker=on
+```
+
+`-reranker=off` clears the reranker settings; `-reranker=on` selects Decision 1 and requires
+`GEMINI_API_KEY`. `RETRIEVE_K` must be at least 6. The JSON report identifies `rag_fusion` as its
+retrieval mode and reports `reranker_mode` as `off` or `google_decisions`. Use `-split all` for
+development diagnostics. This synthetic dataset is a smoke comparison, not a quality evaluation;
+production decisions require clinician-reviewed bilingual cases plus rerank latency, error/block
+rate, and cost measurements. Off-topic cases have no relevant passage IDs and are excluded from
+Recall@6 and MRR@6 averages, but remain included in case counts and latency percentiles.
 
 ## Testing the Go backend
 

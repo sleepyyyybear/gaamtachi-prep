@@ -10,12 +10,13 @@ import (
 	"github.com/firebase/genkit/go/core/api"
 	"github.com/firebase/genkit/go/genkit"
 
+	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/config"
 )
 
 // BuildModels resolves operation settings, registers only the selected providers, and composes
 // the typed model services used by the advisor and corpus loader.
-func BuildModels(ctx context.Context, c *config.Config) (*genkit.Genkit, *ChatModel, *QueryService, *RewriteService, *EmbedService, *RerankService, error) {
+func BuildModels(ctx context.Context, c *config.Config) (*genkit.Genkit, *ChatModel, *QueryService, *RewriteService, *EmbedService, advisor.Reranker, error) {
 	if c == nil {
 		return nil, nil, nil, nil, nil, nil, fmt.Errorf("model configuration is nil")
 	}
@@ -45,31 +46,38 @@ func BuildModels(ctx context.Context, c *config.Config) (*genkit.Genkit, *ChatMo
 	embedModel := c.EmbedModel
 	rerankProvider := strings.TrimSpace(c.RerankProvider)
 	rerankModel := strings.TrimSpace(c.RerankModel)
-	rerankMaxCandidates := defaultInt(c.RerankMaxCandidates, 20)
+	rerankMaxCandidates := defaultInt(c.RerankMaxCandidates, 30)
 	if rewriteModel == "" || generateModel == "" || embedModel == "" {
 		return nil, nil, nil, nil, nil, nil, fmt.Errorf("rewrite, generate and embedding model names are required")
 	}
-	if rerankProvider != "" && rerankModel == "" {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("rerank model name is required when a rerank provider is selected")
-	}
-	if rerankProvider != "" && rerankMaxCandidates < 1 {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("rerank candidate limit must be positive")
+	if rerankProvider != "" {
+		if rerankProvider != "google_decisions" {
+			return nil, nil, nil, nil, nil, nil, fmt.Errorf("RERANK_PROVIDER must be empty or google_decisions")
+		}
+		if rerankModel != "gemini-decision-1" {
+			return nil, nil, nil, nil, nil, nil, fmt.Errorf("RERANK_MODEL must be gemini-decision-1 when RERANK_PROVIDER=google_decisions")
+		}
+		if strings.TrimSpace(c.GeminiAPIKey) == "" {
+			return nil, nil, nil, nil, nil, nil, fmt.Errorf("GEMINI_API_KEY is required when RERANK_PROVIDER=google_decisions")
+		}
+		if rerankMaxCandidates < 1 {
+			return nil, nil, nil, nil, nil, nil, fmt.Errorf("RERANK_MAX_CANDIDATES must be positive")
+		}
 	}
 	if c.EmbedDim <= 0 {
 		return nil, nil, nil, nil, nil, nil, fmt.Errorf("EMBED_DIM must be positive")
 	}
 	rewriteMaxTokens := defaultInt(c.RewriteMaxTokens, 250)
 	generateMaxTokens := defaultInt(c.GenerateMaxTokens, 700)
-	rerankMaxTokens := defaultInt(c.RerankMaxTokens, 256)
 	generateTemperature := c.GenerateTemperature
 	if c.GenerateProvider == "" && c.GenerateModel == "" && generateTemperature == 0 {
 		generateTemperature = 0.2
 	}
-	if rewriteMaxTokens < 1 || generateMaxTokens < 1 || rerankMaxTokens < 1 {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("rewrite, generation and rerank max tokens must be positive")
+	if rewriteMaxTokens < 1 || generateMaxTokens < 1 {
+		return nil, nil, nil, nil, nil, nil, fmt.Errorf("rewrite and generation max tokens must be positive")
 	}
-	if !validTemperature(c.RewriteTemperature) || !validTemperature(generateTemperature) || !validTemperature(c.RerankTemperature) {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("rewrite, generation and rerank temperatures must be finite numbers from 0 to 2")
+	if !validTemperature(c.RewriteTemperature) || !validTemperature(generateTemperature) {
+		return nil, nil, nil, nil, nil, nil, fmt.Errorf("rewrite and generation temperatures must be finite numbers from 0 to 2")
 	}
 
 	rewriteStrategy, _, err := pluginFor(rewriteProvider, "chat")
@@ -84,14 +92,6 @@ func BuildModels(ctx context.Context, c *config.Config) (*genkit.Genkit, *ChatMo
 	if err != nil {
 		return nil, nil, nil, nil, nil, nil, err
 	}
-	var rerankStrategy providerStrategy
-	if rerankProvider != "" {
-		rerankStrategy, _, err = pluginFor(rerankProvider, "chat")
-		if err != nil {
-			return nil, nil, nil, nil, nil, nil, err
-		}
-	}
-
 	g := genkit.Init(ctx, genkit.WithPlugins(plugins...))
 
 	embedOpts := &ai.EmbedderOptions{Label: embedModel, Dimensions: c.EmbedDim}
@@ -130,12 +130,6 @@ func BuildModels(ctx context.Context, c *config.Config) (*genkit.Genkit, *ChatMo
 		rewriteProfileName: rewriteProfile,
 		queryProfileName:   queryProfile,
 	}
-	if rerankStrategy != nil {
-		generationProfiles[rerankProfileName] = generationProfile{
-			modelName: rerankStrategy.modelName("chat", rerankModel),
-			config:    rerankStrategy.generationConfig(c.RerankTemperature, rerankMaxTokens),
-		}
-	}
 	chatModel := &ChatModel{
 		g:                  g,
 		generationProfiles: generationProfiles,
@@ -149,11 +143,36 @@ func BuildModels(ctx context.Context, c *config.Config) (*genkit.Genkit, *ChatMo
 		},
 	}
 
-	var rerankService *RerankService
+	var rerankService advisor.Reranker
 	if rerankProvider != "" {
-		rerankService = &RerankService{model: chatModel, maxCandidates: rerankMaxCandidates}
+		rerankService = &DecisionReranker{
+			apiKey: strings.TrimSpace(c.GeminiAPIKey), modelName: rerankModel, baseURL: c.GeminiBaseURL,
+			maxCandidates: rerankMaxCandidates, timeout: decisionTimeout,
+		}
 	}
 	return g, chatModel, &QueryService{model: chatModel}, &RewriteService{model: chatModel}, &EmbedService{model: chatModel, dim: c.EmbedDim}, rerankService, nil
+}
+
+func BuildAdvisorClassifier(c *config.Config) (advisor.Classifier, error) {
+	if c == nil {
+		return nil, fmt.Errorf("advisor classifier configuration is nil")
+	}
+	provider := strings.TrimSpace(c.AdvisorRouterProvider)
+	if provider == "" {
+		return nil, nil
+	}
+	if provider != "google_decisions" {
+		return nil, fmt.Errorf("ADVISOR_ROUTER_PROVIDER must be empty or google_decisions")
+	}
+	model := strings.TrimSpace(c.AdvisorRouterModel)
+	if model != "gemini-decision-1" {
+		return nil, fmt.Errorf("ADVISOR_ROUTER_MODEL must be gemini-decision-1 when ADVISOR_ROUTER_PROVIDER=google_decisions")
+	}
+	apiKey := strings.TrimSpace(c.GeminiAPIKey)
+	if apiKey == "" {
+		return nil, fmt.Errorf("GEMINI_API_KEY is required when ADVISOR_ROUTER_PROVIDER=google_decisions")
+	}
+	return &DecisionClassifier{apiKey: apiKey, modelName: model, baseURL: c.GeminiBaseURL, timeout: decisionTimeout}, nil
 }
 
 func defaultString(value, fallback string) string {

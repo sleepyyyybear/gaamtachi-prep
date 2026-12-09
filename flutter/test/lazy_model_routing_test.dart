@@ -14,32 +14,79 @@ import 'package:gaamtachi/ui/screens/model_setup.dart';
 
 void main() {
   test(
-    'default build blocks local provisioning and bundle installation',
+    'configured local model setup is available without a build opt-in',
     () async {
       final downloader = _ProvisioningProbe();
       var bundleInstalls = 0;
       final store = AppStore(
         seedDemo: false,
+        deviceProfile: const DeviceProfile(
+          platform: DevicePlatformKind.linux,
+          totalMemoryMb: 8192,
+        ),
         modelManifestJson: '{}',
         installModelBundle: () async => bundleInstalls++,
         isModelBundleInstalled: () async => true,
         modelDownloader: downloader,
       );
 
-      expect(store.supportsDeviceModelSetup, isFalse);
-      expect(await store.checkModelsProvisioned(), isFalse);
-      await expectLater(
-        store.installBundledModelAssets(),
-        throwsA(isA<StateError>()),
-      );
-      expect(await store.downloadAndLoadModels(), isFalse);
-      expect(bundleInstalls, 0);
-      expect(downloader.provisionChecks, 0);
-      expect(downloader.provisionAttempts, 0);
+      expect(store.supportsDeviceModelSetup, isTrue);
+      expect(await store.checkModelsProvisioned(), isTrue);
+      await store.installBundledModelAssets();
+      expect(bundleInstalls, 1);
+      expect(downloader.provisionChecks, 1);
       store.dispose();
     },
-    skip: kLocalAiAlphaEnabled,
   );
+
+  test('unsupported hardware still blocks local model setup', () async {
+    final downloader = _ProvisioningProbe();
+    var bundleInstalls = 0;
+    final store = AppStore(
+      seedDemo: false,
+      deviceProfile: const DeviceProfile(
+        platform: DevicePlatformKind.android,
+        totalMemoryMb: 4096,
+        hasArmDotProd: false,
+      ),
+      modelManifestJson: '{}',
+      installModelBundle: () async => bundleInstalls++,
+      isModelBundleInstalled: () async => true,
+      modelDownloader: downloader,
+    );
+
+    expect(store.supportsDeviceModelSetup, isFalse);
+    expect(await store.checkModelsProvisioned(), isFalse);
+    await expectLater(
+      store.installBundledModelAssets(),
+      throwsA(isA<StateError>()),
+    );
+    store.beginPetSession();
+    expect(await store.downloadAndLoadModels(), isFalse);
+    expect(bundleInstalls, 0);
+    expect(downloader.provisionChecks, 0);
+    expect(downloader.provisionAttempts, 0);
+    store.dispose();
+  });
+
+  testWidgets('unsupported hardware hides model setup from performance', (
+    tester,
+  ) async {
+    final store = AppStore(
+      seedDemo: false,
+      deviceProfile: const DeviceProfile(
+        platform: DevicePlatformKind.android,
+        totalMemoryMb: 4096,
+        hasArmDotProd: false,
+      ),
+    );
+
+    await _pumpRoute(tester, store, R.performance);
+
+    expect(find.text('Set up on-device AI in Gaâmtachi chat'), findsNothing);
+    expect(find.text('Download models on Wi-Fi only'), findsNothing);
+    store.dispose();
+  });
 
   testWidgets(
     'account routing and app startup do not initialize local models',
@@ -87,32 +134,30 @@ void main() {
       await _pumpRoute(tester, store, R.ask);
       expect(
         find.byType(ModelSetupPanel),
-        kLocalAiAlphaEnabled ? findsOneWidget : findsNothing,
+        findsNothing,
       );
       expect(
         find.byType(FaqContent),
-        kLocalAiAlphaEnabled ? findsNothing : findsOneWidget,
+        findsOneWidget,
       );
       _expectNoModelInitialization(store);
 
       await _pumpRoute(tester, store, R.settings);
-      if (kLocalAiAlphaEnabled) {
-        await tester.scrollUntilVisible(
-          find.text('Phone performance'),
-          250,
-          scrollable: find.byType(Scrollable).first,
-        );
-      }
+      await tester.scrollUntilVisible(
+        find.text('Phone performance'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
         find.text('Phone performance'),
-        kLocalAiAlphaEnabled ? findsOneWidget : findsNothing,
+        findsOneWidget,
       );
       _expectNoModelInitialization(store);
 
       await _pumpRoute(tester, store, R.performance);
       expect(
         find.text('Set up on-device AI in Gaâmtachi chat'),
-        kLocalAiAlphaEnabled ? findsOneWidget : findsNothing,
+        findsOneWidget,
       );
       _expectNoModelInitialization(store);
       store.dispose();

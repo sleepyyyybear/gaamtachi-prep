@@ -439,7 +439,7 @@ Future<void> _runEvaluation(
       String? evaluationError;
       try {
         reply = await gateway
-            .askStaged(question: example.query, summary: summary)
+            .askWithProgress(question: example.query, summary: summary)
             .timeout(
               _modelInferenceTimeout,
               onTimeout: () => throw TimeoutException(

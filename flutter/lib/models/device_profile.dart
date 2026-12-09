@@ -1,10 +1,5 @@
 import 'dart:io' show File, Platform;
 
-const bool kLocalAiAlphaEnabled = bool.fromEnvironment(
-  'LOCAL_AI_ALPHA',
-  defaultValue: false,
-);
-
 /// High-level device platform kind.
 enum DevicePlatformKind { ios, android, macos, linux, windows, other }
 

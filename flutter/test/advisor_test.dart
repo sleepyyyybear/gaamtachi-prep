@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
@@ -9,21 +10,45 @@ import 'package:gaamtachi/services/advisor_gateway.dart';
 import 'package:gaamtachi/services/advisor_redactor.dart';
 import 'package:gaamtachi/services/http_advisor_gateway.dart';
 import 'package:gaamtachi/store/app_store.dart';
+import 'package:gaamtachi/store/store_scope.dart';
+import 'package:gaamtachi/ui/kit.dart' show WTabs;
+import 'package:gaamtachi/ui/screens/chat.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 const redactor = AdvisorRedactor();
 
-http.Response ok({Object? answer = 'Take it with water.', Object? citations}) => http.Response(
-    jsonEncode({
-      'answer': answer,
-      'citations': citations ?? [{'title': 'WHO PrEP guideline', 'version': '2025'}],
-    }),
-    200,
-    headers: {'content-type': 'application/json; charset=utf-8'});
+http.Response ok({
+  Object? answer = 'Take it with water.',
+  Object? citations,
+  String route = 'answer',
+  String? topic,
+}) =>
+    http.Response(
+      jsonEncode({
+        'route': route,
+        if (topic != null) 'topic': topic,
+        'answer': answer,
+        'citations':
+            citations ??
+            [
+              {'title': 'WHO PrEP guideline', 'version': '2025'},
+            ],
+      }),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
 
-HttpAdvisorGateway gw(MockClient c, {Future<String?> Function()? token, Duration? timeout}) => HttpAdvisorGateway(
-    baseUrl: Uri.parse('https://advisor.test'), client: c, token: token, timeout: timeout ?? const Duration(seconds: 5));
+HttpAdvisorGateway gw(
+  MockClient c, {
+  Future<String?> Function()? token,
+  Duration? timeout,
+}) => HttpAdvisorGateway(
+  baseUrl: Uri.parse('https://advisor.test'),
+  client: c,
+  token: token,
+  timeout: timeout ?? const Duration(seconds: 5),
+);
 
 Future<String> reasonOf(Future<Object?> f) async {
   try {
@@ -36,19 +61,64 @@ Future<String> reasonOf(Future<Object?> f) async {
 
 class ScriptedGateway implements AdvisorGateway {
   ScriptedGateway(this.script);
-  Future<AdvisorReply> Function(String question, Map<String, Object?> summary) script;
+  Future<AdvisorReply> Function(String question, Map<String, Object?> summary)
+  script;
   final List<String> questions = [];
   final List<Map<String, Object?>> summaries = [];
   @override
-  Future<AdvisorReply> ask({required String question, required Map<String, Object?> summary}) {
+  Future<AdvisorReply> ask({
+    required String question,
+    required Map<String, Object?> summary,
+  }) {
     questions.add(question);
     summaries.add(summary);
     return script(question, summary);
   }
 }
 
-AppStore store(ScriptedGateway g, {int limit = 30, bool consent = true}) {
-  final s = AppStore(seedDemo: false, advisor: g, advisorMonthlyLimit: limit, start: DateTime(2026, 10, 23, 20, 5));
+class ScriptedCloudTriageGateway extends ScriptedGateway
+    implements CloudTriageAdvisorGateway {
+  ScriptedCloudTriageGateway(
+    Future<AdvisorReply> Function(String question, Map<String, Object?> summary)
+    script,
+  ) : super(script);
+
+  @override
+  bool get cloudTriageEnabled => true;
+}
+
+typedef CancellableScript =
+    Future<AdvisorReply> Function(
+      String question,
+      Map<String, Object?> summary,
+      AdvisorRequestCancellation cancellation,
+    );
+
+class ScriptedCancellableGateway implements CancellableAdvisorGateway {
+  ScriptedCancellableGateway(this.script);
+  final CancellableScript script;
+
+  @override
+  Future<AdvisorReply> ask({
+    required String question,
+    required Map<String, Object?> summary,
+  }) => script(question, summary, AdvisorRequestCancellation());
+
+  @override
+  Future<AdvisorReply> askCancellable({
+    required String question,
+    required Map<String, Object?> summary,
+    required AdvisorRequestCancellation cancellation,
+  }) => script(question, summary, cancellation);
+}
+
+AppStore store(AdvisorGateway g, {int limit = 30, bool consent = true}) {
+  final s = AppStore(
+    seedDemo: false,
+    advisor: g,
+    advisorMonthlyLimit: limit,
+    start: DateTime(2026, 10, 23, 20, 5),
+  );
   if (consent) s.setConsent('advisor', true);
   return s;
 }
@@ -58,7 +128,9 @@ void main() {
 
   group('redactor', () {
     test('phone numbers, emails, links, handles and dates go', () {
-      final r = redactor.redact('Call me on 0912 345 678 or +84 28 1234 5678, mail a.b@mail.com, see www.x.vn and https://y.org/z, @someone, born 03/04/1999');
+      final r = redactor.redact(
+        'Call me on 0912 345 678 or +84 28 1234 5678, mail a.b@mail.com, see www.x.vn and https://y.org/z, @someone, born 03/04/1999',
+      );
       expect(r.text, isNot(contains('0912')));
       expect(r.text, isNot(contains('1234')));
       expect(r.text, isNot(contains('@')));
@@ -73,16 +145,22 @@ void main() {
     });
 
     test('ordinary medical numbers stay', () {
-      const q = 'Is 2-1-1 ok if I take 2 pills 24 hours before, within 72 hours, at 8:30?';
+      const q =
+          'Is 2-1-1 ok if I take 2 pills 24 hours before, within 72 hours, at 8:30?';
       final r = redactor.redact(q);
       expect(r.text, q);
       expect(r.changes, 0);
     });
 
     test('names the app knows are removed as whole words only', () {
-      final r = redactor.redact('Mochi made me forget, and Mochis are cute. Clinic Sunrise is far.',
-          known: ['Mochi', 'Clinic Sunrise']);
-      expect(r.text, '[name] made me forget, and Mochis are cute. [name] is far.');
+      final r = redactor.redact(
+        'Mochi made me forget, and Mochis are cute. Clinic Sunrise is far.',
+        known: ['Mochi', 'Clinic Sunrise'],
+      );
+      expect(
+        r.text,
+        '[name] made me forget, and Mochis are cute. [name] is far.',
+      );
     });
 
     test('very short names are not used (they would cut ordinary words)', () {
@@ -102,27 +180,80 @@ void main() {
   });
 
   group('http gateway', () {
-    test('sends only the question and summary, with the token, to the right place', () async {
-      late http.Request seen;
-      final c = MockClient((r) async {
-        seen = r;
-        return ok();
-      });
-      final reply = await gw(c, token: () async => 'abc').ask(question: 'Q?', summary: {'streak': 3});
-      expect(seen.method, 'POST');
-      expect(seen.url.toString(), 'https://advisor.test/v1/advisor/ask');
-      expect(seen.headers['authorization'], 'Bearer abc');
-      expect(jsonDecode(seen.body), {'schema': 1, 'question': 'Q?', 'summary': {'streak': 3}});
-      expect(reply.text, 'Take it with water.');
-      expect(reply.citation, 'WHO PrEP guideline · 2025');
+    test(
+      'sends only the question and summary, with the token, to the right place',
+      () async {
+        late http.Request seen;
+        final c = MockClient((r) async {
+          seen = r;
+          return ok();
+        });
+        final reply = await gw(
+          c,
+          token: () async => 'abc',
+        ).ask(question: 'Q?', summary: {'streak': 3});
+        expect(seen.method, 'POST');
+        expect(seen.url.toString(), 'https://advisor.test/v1/advisor/ask');
+        expect(seen.headers['authorization'], 'Bearer abc');
+        expect(jsonDecode(seen.body), {
+          'schema': 1,
+          'question': 'Q?',
+          'summary': {'streak': 3},
+        });
+        expect(reply.text, 'Take it with water.');
+        expect(reply.citation, 'WHO PrEP guideline · 2025');
+      },
+    );
+
+    test('parses template, FAQ and crisis actions from JSON', () async {
+      for (final test in [
+        (route: 'template', topic: null, answer: 'Hello!', wantCitation: ''),
+        (route: 'faq', topic: null, answer: '', wantCitation: ''),
+        (route: 'help', topic: 'crisis', answer: '', wantCitation: ''),
+      ]) {
+        final reply = await gw(
+          MockClient(
+            (_) async => ok(
+              route: test.route,
+              topic: test.topic,
+              answer: test.answer,
+              citations: const [],
+            ),
+          ),
+        ).ask(question: 'Q?', summary: const {});
+        expect(reply.route, test.route);
+        expect(reply.topic, test.topic);
+        expect(reply.text, test.answer);
+        expect(reply.citation, test.wantCitation);
+      }
+    });
+
+    test('unknown route and empty template are rejected', () async {
+      for (final response in [
+        ok(route: 'unknown'),
+        ok(route: 'template', answer: '', citations: const []),
+        ok(route: 'help', topic: 'other', answer: '', citations: const []),
+      ]) {
+        expect(
+          await reasonOf(
+            gw(MockClient((_) async => response)).ask(
+              question: 'Q?',
+              summary: const {},
+            ),
+          ),
+          'badAnswer',
+        );
+      }
     });
 
     test('no token means no authorization header', () async {
       late http.Request seen;
-      await gw(MockClient((r) async {
-        seen = r;
-        return ok();
-      })).ask(question: 'Q', summary: {});
+      await gw(
+        MockClient((r) async {
+          seen = r;
+          return ok();
+        }),
+      ).ask(question: 'Q', summary: {});
       expect(seen.headers.containsKey('authorization'), isFalse);
     });
 
@@ -132,7 +263,12 @@ void main() {
         called = true;
         return ok();
       });
-      expect(await reasonOf(gw(c, token: () async => null).ask(question: 'q', summary: {})), 'signIn');
+      expect(
+        await reasonOf(
+          gw(c, token: () async => null).ask(question: 'q', summary: {}),
+        ),
+        'signIn',
+      );
       expect(called, isFalse);
     });
 
@@ -149,10 +285,23 @@ void main() {
     });
 
     test('Vietnamese answers keep their accents', () async {
-      final c = MockClient((r) async => http.Response.bytes(
-          utf8.encode(jsonEncode({'answer': 'Hãy uống khi bạn nhớ ra.', 'citations': [{'title': 'Hướng dẫn', 'version': '1'}]})),
-          200));
-      expect((await gw(c).ask(question: 'q', summary: {})).text, 'Hãy uống khi bạn nhớ ra.');
+      final c = MockClient(
+        (r) async => http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'answer': 'Hãy uống khi bạn nhớ ra.',
+              'citations': [
+                {'title': 'Hướng dẫn', 'version': '1'},
+              ],
+            }),
+          ),
+          200,
+        ),
+      );
+      expect(
+        (await gw(c).ask(question: 'q', summary: {})).text,
+        'Hãy uống khi bạn nhớ ra.',
+      );
     });
 
     test('status codes become reasons', () async {
@@ -167,18 +316,35 @@ void main() {
         (404, 'server'),
       ]) {
         final c = MockClient((r) async => http.Response('', code));
-        expect(await reasonOf(gw(c).ask(question: 'q', summary: {})), reason, reason: '$code');
+        expect(
+          await reasonOf(gw(c).ask(question: 'q', summary: {})),
+          reason,
+          reason: '$code',
+        );
       }
     });
 
     test('no network and a slow server both mean offline', () async {
-      final down = MockClient((r) async => throw http.ClientException('no route'));
-      expect(await reasonOf(gw(down).ask(question: 'q', summary: {})), 'offline');
+      final down = MockClient(
+        (r) async => throw http.ClientException('no route'),
+      );
+      expect(
+        await reasonOf(gw(down).ask(question: 'q', summary: {})),
+        'offline',
+      );
       final slow = MockClient((r) async {
         await Future<void>.delayed(const Duration(milliseconds: 200));
         return ok();
       });
-      expect(await reasonOf(gw(slow, timeout: const Duration(milliseconds: 20)).ask(question: 'q', summary: {})), 'offline');
+      expect(
+        await reasonOf(
+          gw(
+            slow,
+            timeout: const Duration(milliseconds: 20),
+          ).ask(question: 'q', summary: {}),
+        ),
+        'offline',
+      );
     });
 
     test('malformed response bodies are rejected', () async {
@@ -191,13 +357,23 @@ void main() {
       ];
       for (final r in malformed) {
         final c = MockClient((_) async => r);
-        expect(await reasonOf(gw(c).ask(question: 'q', summary: {})), 'badAnswer', reason: r.body);
+        expect(
+          await reasonOf(gw(c).ask(question: 'q', summary: {})),
+          'badAnswer',
+          reason: r.body,
+        );
       }
     });
 
     test('well-formed generated content is not screened by the app', () async {
-      for (final answer in ['Visit https://example.com', 'Call 0912345678', '']) {
-        final c = MockClient((_) async => ok(answer: answer, citations: <Object>[]));
+      for (final answer in [
+        'Visit https://example.com',
+        'Call 0912345678',
+        '',
+      ]) {
+        final c = MockClient(
+          (_) async => ok(answer: answer, citations: <Object>[]),
+        );
         final reply = await gw(c).ask(question: 'q', summary: {});
         expect(reply.text, answer);
       }
@@ -205,8 +381,10 @@ void main() {
   });
 
   group('store', () {
-    AdvisorReply good(String q, Map<String, Object?> s) => const AdvisorReply('Fine.', 'WHO · 2025');
-    Future<AdvisorReply> Function(String, Map<String, Object?>) answers() => (q, s) async => good(q, s);
+    AdvisorReply good(String q, Map<String, Object?> s) =>
+        const AdvisorReply('Fine.', 'WHO · 2025');
+    Future<AdvisorReply> Function(String, Map<String, Object?>) answers() =>
+        (q, s) async => good(q, s);
 
     test('needs consent and internet, and never calls without them', () async {
       final g = ScriptedGateway(answers());
@@ -219,36 +397,134 @@ void main() {
       expect(g.questions, isEmpty);
     });
 
-    test('a good answer shows with its source; the question is sent redacted', () async {
+    test(
+      'a good answer shows with its source; the question is sent redacted',
+      () async {
+        final g = ScriptedGateway(answers());
+        final s = store(g);
+        s.drafts
+          ..['pills'] = '30'
+          ..['nickname'] = 'Mochi';
+        s.startDaily();
+        expect(
+          await s.sendAdvisor('Mochi: my phone is 0912345678, can I drink?'),
+          kStay,
+        );
+        expect(
+          g.questions.single,
+          '[name]: my phone is [number], can I drink?',
+        );
+        expect(
+          s.aiChat.first.text,
+          'Mochi: my phone is 0912345678, can I drink?',
+        ); // the person's own words stay as typed
+        expect(s.aiChat.last.who, 'ai');
+        expect(s.aiChat.last.text, 'AI: Fine. · Source: WHO · 2025');
+        expect(s.aiChat.where((m) => m.text == 'Thinking…'), isEmpty);
+      },
+    );
+
+    test(
+      'only a small structured summary goes along, with the language',
+      () async {
+        final g = ScriptedGateway(answers());
+        final s = store(g);
+        s.setLanguage(AppLang.vi);
+        await s.sendAdvisor('Can I drink?');
+        expect(g.summaries.single.keys.toSet(), {
+          'streak',
+          'regimen',
+          'language',
+        });
+        expect(g.summaries.single['language'], 'vi');
+      },
+    );
+
+    test('crisis text reaches the gateway without a local Help flag', () async {
       final g = ScriptedGateway(answers());
       final s = store(g);
-      s.drafts
-        ..['pills'] = '30'
-        ..['nickname'] = 'Mochi';
-      s.startDaily();
-      expect(await s.sendAdvisor('Mochi: my phone is 0912345678, can I drink?'), kStay);
-      expect(g.questions.single, '[name]: my phone is [number], can I drink?');
-      expect(s.aiChat.first.text, 'Mochi: my phone is 0912345678, can I drink?'); // the person's own words stay as typed
-      expect(s.aiChat.last.who, 'ai');
-      expect(s.aiChat.last.text, 'AI: Fine. · Source: WHO · 2025');
-      expect(s.aiChat.where((m) => m.text == 'Thinking…'), isEmpty);
+      expect(await s.sendAdvisor('I want to kill myself'), kStay);
+      expect(g.questions, ['I want to kill myself']);
+      expect(s.takePendingHelpTopic(), isNull);
+      final event = s.log.lastWhere((e) => e.type == EventType.chatSent);
+      expect(event.payload['flag'], 'none');
+      expect(event.payload.containsKey('category'), isFalse);
+      expect(event.payload['sent'], isTrue);
     });
 
-    test('only a small structured summary goes along, with the language', () async {
-      final g = ScriptedGateway(answers());
-      final s = store(g);
-      s.setLanguage(AppLang.vi);
-      await s.sendAdvisor('Can I drink?');
-      expect(g.summaries.single.keys.toSet(), {'streak', 'regimen', 'language'});
-      expect(g.summaries.single['language'], 'vi');
+    test('cloud action routes bypass monthly use and citations', () async {
+      for (final test in [
+        (
+          route: 'template',
+          topic: null,
+          response: const AdvisorReply('Hello!', '', route: 'template'),
+          expectedRoute: kStay,
+          expectedText: 'AI: Hello!',
+        ),
+        (
+          route: 'faq',
+          topic: null,
+          response: const AdvisorReply('', '', route: 'faq'),
+          expectedRoute: R.ask,
+          expectedText: 'Opening the app guide.',
+        ),
+        (
+          route: 'help',
+          topic: 'crisis',
+          response: const AdvisorReply('', '', route: 'help', topic: 'crisis'),
+          expectedRoute: R.help,
+          expectedText:
+              'This matters more than an answer from me. Let\'s find the right help.',
+        ),
+      ]) {
+        final gateway = ScriptedCloudTriageGateway(
+          (_, _) async => test.response,
+        );
+        final s = store(gateway, limit: 0);
+        expect(await s.sendAdvisor('hello there'), test.expectedRoute);
+        expect(gateway.questions, ['hello there']);
+        expect(s.advisorQuestionsLeft, 0);
+        expect(s.aiChat.last.text, test.expectedText);
+        expect(s.advisorCanRate, isFalse);
+        final event = s.log.lastWhere((e) => e.type == EventType.chatSent);
+        expect(event.payload['sent'], isFalse);
+        expect(jsonEncode(event.payload), isNot(contains('hello there')));
+      }
     });
 
-    test('red-flag text never reaches the gateway, and the help card is aimed', () async {
-      final g = ScriptedGateway(answers());
-      final s = store(g);
+    test('cloud Help is honored but local crisis fallbacks are not applied', () async {
+      final gateway = ScriptedCloudTriageGateway((question, _) async {
+        expect(question, 'I want to kill myself');
+        return const AdvisorReply('', '', route: 'help', topic: 'crisis');
+      });
+      final s = store(gateway, limit: 0);
       expect(await s.sendAdvisor('I want to kill myself'), R.help);
-      expect(g.questions, isEmpty);
+      expect(gateway.questions, ['I want to kill myself']);
       expect(s.takePendingHelpTopic(), 'crisis');
+      expect(s.advisorQuestionsLeft, 0);
+
+      final failedGateway = ScriptedCloudTriageGateway(
+        (_, _) async => throw const AdvisorUnavailable('offline'),
+      );
+      final failedStore = store(failedGateway, limit: 0);
+      expect(await failedStore.sendAdvisor('I want to kill myself'), kStay);
+      expect(failedGateway.questions, ['I want to kill myself']);
+      expect(failedStore.takePendingHelpTopic(), isNull);
+      expect(failedStore.aiChat.last.text, contains('could not reach'));
+      expect(failedStore.advisorQuestionsLeft, 0);
+
+      final misclassifiedGateway = ScriptedCloudTriageGateway(
+        (_, _) async => const AdvisorReply('Medical answer', 'Source'),
+      );
+      final misclassifiedStore = store(misclassifiedGateway, limit: 3);
+      expect(await misclassifiedStore.sendAdvisor('I want to kill myself'), kStay);
+      expect(misclassifiedStore.aiChat.last.text, contains('Medical answer'));
+      expect(misclassifiedStore.advisorCanRate, isTrue);
+      final event = misclassifiedStore.log.lastWhere(
+        (e) => e.type == EventType.chatSent,
+      );
+      expect(event.payload['sent'], isTrue);
+      expect(event.payload['flag'], 'none');
     });
 
     test('questions left counts only what was sent, per month', () async {
@@ -272,32 +548,39 @@ void main() {
       expect(s.advisorQuestionsLeft, 3);
     });
 
-    test('each failure has its own kind message, and nothing is half shown', () async {
-      final expected = {
-        'offline': 'I could not reach the Advisor',
-        'capReached': 'reached its limit',
-        'noConsent': 'agree first',
-        'signIn': 'sign in again',
-        'rejected': 'could not take that question',
-        'badAnswer': 'could not give a safe answer',
-        'server': 'not working right now',
-      };
-      for (final e in expected.entries) {
-        final g = ScriptedGateway((q, s) async => throw AdvisorUnavailable(e.key));
+    test(
+      'each failure has its own kind message, and nothing is half shown',
+      () async {
+        final expected = {
+          'offline': 'I could not reach the Advisor',
+          'capReached': 'reached its limit',
+          'noConsent': 'agree first',
+          'signIn': 'sign in again',
+          'rejected': 'could not take that question',
+          'badAnswer': 'could not give a safe answer',
+          'server': 'not working right now',
+        };
+        for (final e in expected.entries) {
+          final g = ScriptedGateway(
+            (q, s) async => throw AdvisorUnavailable(e.key),
+          );
+          final s = store(g);
+          await s.sendAdvisor('hello there');
+          expect(s.aiChat.last.text, contains(e.value), reason: e.key);
+          expect(s.aiChat.where((m) => m.text == 'Thinking…'), isEmpty);
+        }
+        final g = ScriptedGateway((q, s) async => throw StateError('boom'));
         final s = store(g);
         await s.sendAdvisor('hello there');
-        expect(s.aiChat.last.text, contains(e.value), reason: e.key);
-        expect(s.aiChat.where((m) => m.text == 'Thinking…'), isEmpty);
-      }
-      final g = ScriptedGateway((q, s) async => throw StateError('boom'));
-      final s = store(g);
-      await s.sendAdvisor('hello there');
-      expect(s.aiChat.last.text, contains('not working right now'));
-      expect(s.advisorBusy, isFalse);
-    });
+        expect(s.aiChat.last.text, contains('not working right now'));
+        expect(s.advisorBusy, isFalse);
+      },
+    );
 
     test('a bad answer used a question; other failures did not', () async {
-      final g = ScriptedGateway((q, s) async => throw const AdvisorUnavailable('badAnswer'));
+      final g = ScriptedGateway(
+        (q, s) async => throw const AdvisorUnavailable('badAnswer'),
+      );
       final s = store(g, limit: 5);
       await s.sendAdvisor('hello there');
       expect(s.advisorQuestionsLeft, 4);
@@ -319,6 +602,299 @@ void main() {
       expect(s.aiChat.last.text, 'AI: Fine. · Source: WHO');
     });
 
+    test('a non-cancelable gateway does not expose a cancel handle', () async {
+      final done = Completer<AdvisorReply>();
+      final g = ScriptedGateway((question, summary) => done.future);
+      final s = store(g);
+      final pending = s.sendAdvisor('ordinary question');
+      await Future<void>.delayed(Duration.zero);
+      expect(s.advisorBusy, isTrue);
+      expect(s.advisorCanCancel, isFalse);
+      done.complete(const AdvisorReply('Fine.', 'WHO'));
+      await pending;
+    });
+
+    test(
+      'cancel clears the placeholder and late results cannot affect retry',
+      () async {
+        final first = Completer<AdvisorReply>();
+        final second = Completer<AdvisorReply>();
+        var calls = 0;
+        AdvisorRequestCancellation? firstCancellation;
+        final g = ScriptedCancellableGateway((question, summary, cancellation) {
+          calls++;
+          if (calls == 1) {
+            firstCancellation = cancellation;
+            return first.future;
+          }
+          return second.future;
+        });
+        final s = store(g);
+        final pending = s.sendAdvisor('first question');
+        await Future<void>.delayed(Duration.zero);
+
+        expect(s.advisorCanCancel, isTrue);
+        final completedEventsBefore = s.log
+            .where((event) => event.type == EventType.chatSent)
+            .length;
+        s.cancelAdvisor();
+        expect(firstCancellation!.isUserCancelled, isTrue);
+        expect(
+          s.advisorBusy,
+          isTrue,
+        ); // retry waits until the aborted call settles
+        expect(s.advisorCanCancel, isFalse);
+        expect(
+          s.aiChat.map((message) => message.text),
+          contains('first question'),
+        );
+        expect(s.aiChat.where((message) => message.who == 'ai'), isEmpty);
+
+        first.complete(const AdvisorReply('Late answer', 'WHO'));
+        await pending;
+        expect(s.advisorBusy, isFalse);
+        expect(
+          s.aiChat.map((message) => message.text),
+          isNot(contains('AI: Late answer · Source: WHO')),
+        );
+        expect(
+          s.log.where((event) => event.type == EventType.chatSent).length,
+          completedEventsBefore,
+        );
+        expect(s.advisorQuestionsLeft, 30);
+
+        final retry = s.sendAdvisor('retry question');
+        await Future<void>.delayed(Duration.zero);
+        expect(s.aiChat.last.text, 'Thinking…');
+        second.complete(const AdvisorReply('Fresh answer', 'WHO'));
+        await retry;
+        expect(s.aiChat.last.text, 'AI: Fresh answer · Source: WHO');
+        expect(s.advisorQuestionsLeft, 29);
+      },
+    );
+
+    testWidgets(
+      'composer switches between send and cancel icons while request is active',
+      (tester) async {
+        final pending = Completer<AdvisorReply>();
+        final gateway = ScriptedCancellableGateway(
+          (question, summary, cancellation) => pending.future,
+        );
+        final s = AppStore(
+          seedDemo: false,
+          advisor: gateway,
+          start: DateTime(2026, 10, 23, 20, 5),
+        );
+        s.setConsent('advisor', true);
+        await tester.pumpWidget(
+          StoreScope(
+            store: s,
+            child: const LangScope(
+              lang: AppLang.en,
+              child: MaterialApp(home: AdvisorChatScreen()),
+            ),
+          ),
+        );
+        expect(find.byIcon(Icons.send), findsOneWidget);
+        expect(find.byTooltip('Cancel request'), findsNothing);
+
+        final request = s.sendAdvisor('Can I ask about PrEP?');
+        await tester.pump();
+        expect(find.byIcon(Icons.stop), findsOneWidget);
+        expect(find.byIcon(Icons.send), findsNothing);
+        expect(find.byTooltip('Cancel request'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.stop));
+        await tester.pump();
+        expect(find.byIcon(Icons.send), findsOneWidget);
+        expect(find.byTooltip('Cancel request'), findsNothing);
+        expect(find.textContaining('Thinking'), findsNothing);
+        expect(
+          s.aiChat.map((message) => message.text),
+          contains('Can I ask about PrEP?'),
+        );
+
+        pending.complete(const AdvisorReply('Late answer', 'WHO'));
+        await request;
+        await tester.pump();
+        expect(find.byIcon(Icons.send), findsOneWidget);
+        expect(find.byIcon(Icons.stop), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        s.dispose();
+      },
+    );
+
+    testWidgets('cancel icon returns to send after answer completes', (
+      tester,
+    ) async {
+      final pending = Completer<AdvisorReply>();
+      final gateway = ScriptedCancellableGateway(
+        (question, summary, cancellation) => pending.future,
+      );
+      final s = AppStore(
+        seedDemo: false,
+        advisor: gateway,
+        start: DateTime(2026, 10, 23, 20, 5),
+      );
+      s.setConsent('advisor', true);
+      await tester.pumpWidget(
+        StoreScope(
+          store: s,
+          child: const LangScope(
+            lang: AppLang.en,
+            child: MaterialApp(home: AdvisorChatScreen()),
+          ),
+        ),
+      );
+
+      final request = s.sendAdvisor('Can I ask about PrEP?');
+      await tester.pump();
+      expect(find.byIcon(Icons.stop), findsOneWidget);
+
+      pending.complete(const AdvisorReply('Please ask your clinic.', 'WHO'));
+      await request;
+      await tester.pump();
+      expect(find.byIcon(Icons.send), findsOneWidget);
+      expect(find.byIcon(Icons.stop), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      s.dispose();
+    });
+
+    testWidgets('exhausted Advisor remains selectable and blocks the gateway', (
+      tester,
+    ) async {
+      final gateway = ScriptedGateway(answers());
+      final s = store(gateway, limit: 0);
+      await tester.pumpWidget(
+        StoreScope(
+          store: s,
+          child: const LangScope(
+            lang: AppLang.en,
+            child: MaterialApp(home: AdvisorChatScreen()),
+          ),
+        ),
+      );
+
+      expect(s.advisorQuestionsLeft, 0);
+      expect(
+        find.descendant(
+          of: find.byType(WTabs).last,
+          matching: find.text('AI Advisor'),
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byType(TextField), 'Can I ask about PrEP?');
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.questions, isEmpty);
+      expect(
+        s.aiChat.last.text,
+        contains('used all your Advisor questions for this month'),
+      );
+      expect(s.advisorQuestionsLeft, 0);
+      expect(
+        find.descendant(
+          of: find.byType(WTabs).last,
+          matching: find.text('AI Advisor'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      s.dispose();
+    });
+
+    test('cancel request label is translated into Vietnamese', () {
+      L10n.lang = AppLang.vi;
+      expect(tr('Cancel request'), 'Hủy yêu cầu');
+      expect(tr('Thinking'), 'Đang suy nghĩ');
+    });
+
+    testWidgets(
+      'Advisor placeholder cycles locally and stops when the answer arrives',
+      (tester) async {
+        final pending = Completer<AdvisorReply>();
+        final g = ScriptedCancellableGateway(
+          (question, summary, cancellation) => pending.future,
+        );
+        final s = AppStore(
+          seedDemo: false,
+          advisor: g,
+          start: DateTime(2026, 10, 23, 20, 5),
+        );
+        s.setConsent('advisor', true);
+        await tester.pumpWidget(
+          StoreScope(
+            store: s,
+            child: const LangScope(
+              lang: AppLang.en,
+              child: MaterialApp(home: AdvisorChatScreen()),
+            ),
+          ),
+        );
+
+        final request = s.sendAdvisor('I missed a daily PrEP dose.');
+        await tester.pump();
+        expect(find.text('Thinking'), findsOneWidget);
+        for (var periods = 1; periods <= 4; periods++) {
+          await tester.pump(const Duration(milliseconds: 450));
+          expect(
+            find.text('Thinking${List.filled(periods, '.').join()}'),
+            findsOneWidget,
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(find.text('Thinking'), findsOneWidget);
+
+        pending.complete(const AdvisorReply('Please ask your clinic.', 'WHO'));
+        await request;
+        await tester.pump();
+        expect(s.aiChat.last.text, 'AI: Please ask your clinic. · Source: WHO');
+        expect(find.textContaining('Thinking'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        s.dispose();
+      },
+    );
+
+    testWidgets('Advisor placeholder stops after a request error', (
+      tester,
+    ) async {
+      final pending = Completer<AdvisorReply>();
+      final g = ScriptedCancellableGateway(
+        (question, summary, cancellation) => pending.future,
+      );
+      final s = AppStore(
+        seedDemo: false,
+        advisor: g,
+        start: DateTime(2026, 10, 23, 20, 5),
+      );
+      s.setConsent('advisor', true);
+      await tester.pumpWidget(
+        StoreScope(
+          store: s,
+          child: const LangScope(
+            lang: AppLang.en,
+            child: MaterialApp(home: AdvisorChatScreen()),
+          ),
+        ),
+      );
+
+      final request = s.sendAdvisor('Where can I find HIV testing guidance?');
+      await tester.pump();
+      expect(find.text('Thinking'), findsOneWidget);
+
+      pending.completeError(const AdvisorUnavailable('offline'));
+      await request;
+      await tester.pump();
+      expect(find.textContaining('Thinking'), findsNothing);
+      expect(s.aiChat.last.text, contains('could not reach'));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+      s.dispose();
+    });
+
     test('the event keeps length, rule and "sent", never the text', () async {
       final g = ScriptedGateway(answers());
       final s = store(g);
@@ -338,8 +914,14 @@ void main() {
       expect(s.aiChat.last.text, 'AI: Fine. · Nguồn: WHO · 2025');
       g.script = (q, sm) async => throw const AdvisorUnavailable('offline');
       await s.sendAdvisor('Hỏi nữa');
-      expect(s.aiChat.last.text, 'I could not reach the Advisor. Please try again when you are online.'); // translated when shown
-      expect(tr(s.aiChat.last.text), 'Mình không kết nối được với Trợ lý. Hãy thử lại khi có mạng nhé.');
+      expect(
+        s.aiChat.last.text,
+        'I could not reach the Advisor. Please try again when you are online.',
+      ); // translated when shown
+      expect(
+        tr(s.aiChat.last.text),
+        'Mình không kết nối được với Trợ lý. Hãy thử lại khi có mạng nhé.',
+      );
     });
   });
 }

@@ -204,7 +204,7 @@ void main() {
       expect(e.payload.values, isNot(contains('the condom broke last night')));
     });
 
-    test('Advisor: flagged text never reaches the gateway, even offline or without consent', () async {
+    test('Advisor: non-crisis local safety flags still route before the gateway', () async {
       final gw = _CountingGateway();
       final s = AppStore(advisor: gw);
       s.toggleOnline(false);

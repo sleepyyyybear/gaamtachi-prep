@@ -355,7 +355,8 @@ Future<LoadedModels> loadModels({
       }
     }
 
-    if (kLocalAiAlphaEnabled) {
+    final profile = deviceProfile ?? DeviceProfiler.current();
+    if (profile.isSupportedForLlm) {
       final eb = ModelSpec.tryParse(m['embedding']);
       if (eb != null) {
         final modelFile = await ctx(eb).file('model');
@@ -378,7 +379,6 @@ Future<LoadedModels> loadModels({
         final modelFile = await verify(lb.files['model'] ?? '');
         if (modelFile != null) {
           try {
-            final profile = deviceProfile ?? DeviceProfiler.current();
             llmEngine = await LlmEngineFactory.loadWithFallback(
               profile: profile,
               modelPath: modelFile.path,

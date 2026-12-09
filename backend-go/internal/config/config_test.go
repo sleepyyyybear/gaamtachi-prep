@@ -72,9 +72,12 @@ func TestLoadKeepsLegacyProviderAndModelDefaults(t *testing.T) {
 	if c.RewriteTemperature != 0 || c.RewriteMaxTokens != 250 || c.GenerateTemperature != 0.2 || c.GenerateMaxTokens != 700 {
 		t.Fatalf("generation defaults = rewrite(%v, %d), generate(%v, %d)", c.RewriteTemperature, c.RewriteMaxTokens, c.GenerateTemperature, c.GenerateMaxTokens)
 	}
-	if c.RerankProvider != "" || c.RerankModel != "" || c.RerankTemperature != 0 || c.RerankMaxTokens != 256 || c.RerankMaxCandidates != 20 || c.RerankTopN != 5 {
-		t.Fatalf("rerank defaults = provider %q, model %q, temperature %v, max tokens %d, max candidates %d, top N %d",
-			c.RerankProvider, c.RerankModel, c.RerankTemperature, c.RerankMaxTokens, c.RerankMaxCandidates, c.RerankTopN)
+	if c.RerankProvider != "" || c.RerankModel != "" || c.RerankMaxCandidates != 30 || c.RerankTopN != 6 {
+		t.Fatalf("rerank defaults = provider %q, model %q, max candidates %d, top N %d",
+			c.RerankProvider, c.RerankModel, c.RerankMaxCandidates, c.RerankTopN)
+	}
+	if c.AdvisorRouterProvider != "" || c.AdvisorRouterModel != "" {
+		t.Fatalf("advisor router should default off: provider %q, model %q", c.AdvisorRouterProvider, c.AdvisorRouterModel)
 	}
 }
 
@@ -187,13 +190,11 @@ func TestLoadRejectsInvalidTemperatureSettings(t *testing.T) {
 }
 
 func TestLoadRerankProviderAndSettings(t *testing.T) {
-	t.Run("Google AI profile", func(t *testing.T) {
+	t.Run("Decision 1", func(t *testing.T) {
 		setRequiredEnv(t)
 		setLegacyModelEnv(t)
-		t.Setenv("RERANK_PROVIDER", "googleai")
-		t.Setenv("RERANK_MODEL", "gemma-4-26b-a4b-it")
-		t.Setenv("RERANK_TEMPERATURE", "0.1")
-		t.Setenv("RERANK_MAX_TOKENS", "320")
+		t.Setenv("RERANK_PROVIDER", "google_decisions")
+		t.Setenv("RERANK_MODEL", "gemini-decision-1")
 		t.Setenv("RERANK_MAX_CANDIDATES", "12")
 		t.Setenv("GEMINI_API_KEY", "test-key")
 
@@ -201,87 +202,113 @@ func TestLoadRerankProviderAndSettings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Load() error = %v", err)
 		}
-		if c.RerankProvider != "googleai" || c.RerankModel != "gemma-4-26b-a4b-it" || c.RerankTemperature != 0.1 || c.RerankMaxTokens != 320 || c.RerankMaxCandidates != 12 {
+		if c.RerankProvider != "google_decisions" || c.RerankModel != "gemini-decision-1" || c.RerankMaxCandidates != 12 {
 			t.Fatalf("rerank config = %+v", c)
-		}
-	})
-	t.Run("compatible profile", func(t *testing.T) {
-		setRequiredEnv(t)
-		setLegacyModelEnv(t)
-		t.Setenv("RERANK_PROVIDER", "openai")
-		t.Setenv("RERANK_MODEL", "rerank-chat")
-
-		c, err := Load()
-		if err != nil {
-			t.Fatalf("Load() error = %v", err)
-		}
-		if c.RerankProvider != "openai" || c.RerankModel != "rerank-chat" {
-			t.Fatalf("rerank route = %q/%q", c.RerankProvider, c.RerankModel)
 		}
 	})
 	t.Run("missing model", func(t *testing.T) {
 		setRequiredEnv(t)
 		setLegacyModelEnv(t)
-		t.Setenv("RERANK_PROVIDER", "googleai")
+		t.Setenv("RERANK_PROVIDER", "google_decisions")
 		t.Setenv("GEMINI_API_KEY", "test-key")
 		_, err := Load()
-		if err == nil || !strings.Contains(err.Error(), "RERANK_MODEL is required") {
+		if err == nil || !strings.Contains(err.Error(), "RERANK_MODEL must be gemini-decision-1") {
 			t.Fatalf("Load() error = %v, want missing rerank model error", err)
 		}
 	})
 	t.Run("missing Gemini key", func(t *testing.T) {
 		setRequiredEnv(t)
 		setLegacyModelEnv(t)
-		t.Setenv("RERANK_PROVIDER", "googleai")
-		t.Setenv("RERANK_MODEL", "gemma-4-26b-a4b-it")
+		t.Setenv("RERANK_PROVIDER", "google_decisions")
+		t.Setenv("RERANK_MODEL", "gemini-decision-1")
 		_, err := Load()
-		if err == nil || !strings.Contains(err.Error(), "GEMINI_API_KEY is required") {
+		if err == nil || !strings.Contains(err.Error(), "GEMINI_API_KEY is required when RERANK_PROVIDER=google_decisions") {
 			t.Fatalf("Load() error = %v, want missing rerank Gemini credential error", err)
 		}
 	})
-	t.Run("missing compatible chat credentials", func(t *testing.T) {
+	t.Run("wrong model", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+		t.Setenv("RERANK_PROVIDER", "google_decisions")
+		t.Setenv("RERANK_MODEL", "gemini-flash-latest")
+		t.Setenv("GEMINI_API_KEY", "test-key")
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "RERANK_MODEL must be gemini-decision-1") {
+			t.Fatalf("Load() error = %v, want unsupported Decision model error", err)
+		}
+	})
+	t.Run("prompt provider is unsupported", func(t *testing.T) {
 		setRequiredEnv(t)
 		setLegacyModelEnv(t)
 		t.Setenv("RERANK_PROVIDER", "openai")
 		t.Setenv("RERANK_MODEL", "rerank-chat")
-		t.Setenv("CHAT_BASE_URL", "")
-		t.Setenv("CHAT_API_KEY", "")
 		_, err := Load()
-		if err == nil || !strings.Contains(err.Error(), "CHAT_BASE_URL is required") || !strings.Contains(err.Error(), "CHAT_API_KEY is required") {
-			t.Fatalf("Load() error = %v, want compatible chat credential errors", err)
+		if err == nil || !strings.Contains(err.Error(), "RERANK_PROVIDER must be empty or google_decisions") {
+			t.Fatalf("Load() error = %v, want invalid rerank provider error", err)
 		}
 	})
-	t.Run("invalid provider", func(t *testing.T) {
+	t.Run("unknown provider", func(t *testing.T) {
 		setRequiredEnv(t)
 		setLegacyModelEnv(t)
 		t.Setenv("RERANK_PROVIDER", "unknown")
 		t.Setenv("RERANK_MODEL", "model")
 		_, err := Load()
-		if err == nil || !strings.Contains(err.Error(), "RERANK_PROVIDER must be openai or googleai") {
+		if err == nil || !strings.Contains(err.Error(), "RERANK_PROVIDER must be empty or google_decisions") {
 			t.Fatalf("Load() error = %v, want invalid rerank provider error", err)
 		}
 	})
 }
 
+func TestLoadAdvisorRouterSettings(t *testing.T) {
+	t.Run("configured independently of reranking", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+		t.Setenv("ADVISOR_ROUTER_PROVIDER", "google_decisions")
+		t.Setenv("ADVISOR_ROUTER_MODEL", "gemini-decision-1")
+		t.Setenv("GEMINI_API_KEY", "test-key")
+
+		c, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if c.AdvisorRouterProvider != "google_decisions" || c.AdvisorRouterModel != "gemini-decision-1" || c.RerankProvider != "" {
+			t.Fatalf("router/reranker config = %q/%q and %q", c.AdvisorRouterProvider, c.AdvisorRouterModel, c.RerankProvider)
+		}
+	})
+	t.Run("model required", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+		t.Setenv("ADVISOR_ROUTER_PROVIDER", "google_decisions")
+		t.Setenv("GEMINI_API_KEY", "test-key")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ADVISOR_ROUTER_MODEL must be gemini-decision-1") {
+			t.Fatalf("Load() error = %v, want missing router model error", err)
+		}
+	})
+	t.Run("Gemini key required", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+		t.Setenv("ADVISOR_ROUTER_PROVIDER", "google_decisions")
+		t.Setenv("ADVISOR_ROUTER_MODEL", "gemini-decision-1")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GEMINI_API_KEY is required when ADVISOR_ROUTER_PROVIDER=google_decisions") {
+			t.Fatalf("Load() error = %v, want missing router credential error", err)
+		}
+	})
+	t.Run("unsupported provider", func(t *testing.T) {
+		setRequiredEnv(t)
+		setLegacyModelEnv(t)
+		t.Setenv("ADVISOR_ROUTER_PROVIDER", "openai")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ADVISOR_ROUTER_PROVIDER must be empty or google_decisions") {
+			t.Fatalf("Load() error = %v, want unsupported router provider error", err)
+		}
+	})
+}
+
 func TestLoadRejectsInvalidRerankSettings(t *testing.T) {
-	for name, value := range map[string]string{
-		"RERANK_MAX_TOKENS":     "0",
-		"RERANK_MAX_CANDIDATES": "0",
-	} {
-		t.Run(name, func(t *testing.T) {
-			setRequiredEnv(t)
-			setLegacyModelEnv(t)
-			t.Setenv(name, value)
-			if _, err := Load(); err == nil {
-				t.Fatalf("Load() accepted %s=%s", name, value)
-			}
-		})
-	}
 	setRequiredEnv(t)
 	setLegacyModelEnv(t)
-	t.Setenv("RERANK_TEMPERATURE", "2.1")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "RERANK_TEMPERATURE") {
-		t.Fatalf("Load() error = %v, want invalid rerank temperature error", err)
+	t.Setenv("RERANK_MAX_CANDIDATES", "0")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() accepted RERANK_MAX_CANDIDATES=0")
 	}
 }
 
@@ -307,10 +334,10 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("EMBED_PROVIDER", "")
 	t.Setenv("GEMINI_API_KEY", "")
 	t.Setenv("GEMINI_BASE_URL", "")
+	t.Setenv("ADVISOR_ROUTER_PROVIDER", "")
+	t.Setenv("ADVISOR_ROUTER_MODEL", "")
 	t.Setenv("RERANK_PROVIDER", "")
 	t.Setenv("RERANK_MODEL", "")
-	t.Setenv("RERANK_TEMPERATURE", "")
-	t.Setenv("RERANK_MAX_TOKENS", "")
 	t.Setenv("RERANK_MAX_CANDIDATES", "")
 	t.Setenv("RERANK_TOP_N", "")
 }

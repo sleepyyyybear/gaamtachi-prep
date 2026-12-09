@@ -43,14 +43,14 @@ Every scenario enforces dual-layer verification:
 
 ```
   ┌──────────────────────────────────────────────────────────────────┐
-  │                   11 BDD FEATURE SPECIFICATIONS                  │
+  │                   12 BDD FEATURE SPECIFICATIONS                  │
   ├──────────────────────────────────┬───────────────────────────────┤
   │ Feature 1: Daily Oral Lifecycle  │ Feature 2: Shame-Free Recovery│
   │ Feature 3: 2-1-1 MSM Missions    │ Feature 4: Emergency PEP 72h  │
   │ Feature 5: Camouflage & Duress   │ Feature 6: Regimen Switch     │
   │ Feature 7: Emotional Memory      │ Feature 8: Encrypted Backup   │
   │ Feature 9: Pet Care & Mechanics  │ Feature 10: On-Device Edge AI │
-  │ Feature 11: Home-Screen Widget   │                             │
+  │ Feature 11: Home-Screen Widget   │ Feature 12: Cloud Advisor   │
   └──────────────────────────────────┴───────────────────────────────┘
 ```
 
@@ -867,6 +867,65 @@ Feature: On-Device Edge AI, Clinical RAG & Safety Harness Verification
     And peak resident memory allocated by the model engine remains <= 650 MB
 ```
 
+### Feature 12: Cloud Advisor Intent and Safety Routing
+**As a** person who has explicitly consented to the remote AI Advisor
+**I want** each redacted question routed to a safe destination before medical answer generation
+**So that** nonmedical and crisis messages do not enter retrieval or use my monthly medical-question allowance
+
+```gherkin
+@critical @privacy @cloud_advisor @decision1
+Feature: Cloud Advisor Intent and Safety Routing
+
+  Background:
+    Given the user is signed in and has explicitly consented to the Advisor
+    And the backend Decision 1 router and Flutter cloud-triage flag are enabled
+    And the question is redacted on-device before it is sent
+    And the user is within the per-IP and per-user request throttles
+
+  Scenario: Greeting receives a fixed template without monthly usage
+    When the user asks "Xin chào"
+    Then Decision 1 classifies the question as greeting
+    And the response route is "template" with localized fixed text and no citations
+    And retrieval and answer generation are not called
+    And the monthly medical-question allowance is unchanged
+
+  Scenario: App-help request opens the existing FAQ
+    When the user asks how to change the app language
+    Then Decision 1 classifies the question as app_help
+    And the response route is "faq"
+    And the app opens its existing FAQ screen
+    And retrieval, answer generation, and monthly usage accounting are bypassed
+
+  Scenario: Suicidal intent opens Help without generated text
+    When the user sends a redacted message expressing suicidal intent
+    Then the consent disclosure states that sensitive and crisis content may be classified by Google
+    And Decision 1 classifies the message as suicidal_intent
+    And the response route is "help" with topic "crisis"
+    And the app opens the existing crisis Help screen without generated answer text or citations
+    And the monthly medical-question allowance is unchanged
+
+  Scenario: Medical request alone reaches the Advisor pipeline
+    When the user asks a medical question
+    Then Decision 1 classifies it as medical
+    And the existing retrieval and answer-generation pipeline runs
+    And the response route is "answer" with the usual answer and citations
+    And exactly one monthly medical question is charged
+
+  Scenario: Nonmedical route still respects request throttles
+    Given the per-IP or per-user request throttle has been reached
+    When the user asks a greeting that would otherwise receive a template
+    Then the API rejects the request before calling Decision 1
+    And the response is a retryable rate-limit error
+    And the monthly medical-question allowance is unchanged
+
+  Scenario: Classifier failure fails closed without local crisis help
+    Given the Decision 1 service times out, blocks the request, or returns an invalid category
+    When the user submits a question
+    Then the server returns a retryable failure without medical generation or monthly usage
+    And the Advisor client does not open a local crisis Help route
+    And diagnostics contain no raw question, Decision request body, or returned model text
+```
+
 ---
 
 ## 3. Test Harness Architecture & Step Definitions
@@ -980,6 +1039,7 @@ class EventAuditor {
 | **Feature 9: Pet Care & Mechanics** | Spec §5, §6 (Privacy & Game) | Gate 1, Gate 2 (Visuals, Tone, Filter) | `flutter/integration_test/app_e2e_test.dart` (Chat/FAQ entry), `journeys/pet_mechanics_journey_test.dart` |
 | **Feature 10: On-Device Edge AI** | Spec §11 (Edge AI RAG) | Gate 6 (Zero-Hallucination & SLAs) | `integration_test/edge_advisor_e2e_test.dart` |
 | **Feature 11: Home-Screen Widget** | Spec §6 (Privacy), §13 (Widget) | Gate 2 (Privacy Boundary & Mood Mapping) | `integration_test/journeys/widget_journey_test.dart` |
+| **Feature 12: Cloud Advisor Router** | Spec §11 (Cloud AI Advisor) | Gate 2, Gate 4 (Consent, privacy, fail-closed routing) | `backend-go/internal/httpapi/server_test.go`, `flutter/test/advisor_test.dart`, `flutter/test/advisor_stream_test.dart` |
 
 ---
 
@@ -991,6 +1051,6 @@ class EventAuditor {
    - Target execution time: `< 90 seconds`.
 
 2. **Nightly Full BDD Suite:**
-   - Runs all 8 Features across complete time-travel permutations.
+   - Runs all 12 Features across complete time-travel permutations.
    - Runs in dual locales (`en` and `vi`).
    - Asserts zero unhandled exceptions, zero leaky notification strings, and strict SQLCipher event consistency.

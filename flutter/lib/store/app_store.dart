@@ -111,6 +111,7 @@ class AppStore extends ChangeNotifier {
     this.background = const NoopBackgroundBackup(),
     this.backupJitter = _noJitter,
     ModelDownloadServicePort? modelDownloader,
+    this.petModelLoader,
     DeviceProfile? deviceProfile,
     this.modelManifestJson,
     this.installModelBundle,
@@ -123,8 +124,8 @@ class AppStore extends ChangeNotifier {
            ? backupChoices ??
                  const <BackupProviderKind>[BackupProviderKind.drive]
            : const <BackupProviderKind>[],
-       llm = kLocalAiAlphaEnabled ? llm : null,
-       rag = kLocalAiAlphaEnabled ? rag : null,
+       llm = llm,
+       rag = rag,
        pinGuard = pin ?? PinGuard(MemoryPinStorage(), iterations: 1000),
        petPinGuard =
            petPin ??
@@ -136,6 +137,7 @@ class AppStore extends ChangeNotifier {
        modelDownloader = modelDownloader ?? ModelDownloadService(),
        prototype = seedDemo,
        _base = start ?? DateTime(2026, 10, 23, 20, 5) {
+    _baselineSemantic = semantic;
     if (seedDemo) _seed();
     _rebuild();
     _syncReminders();
@@ -175,12 +177,109 @@ class AppStore extends ChangeNotifier {
 
   /// A second look after the rules (optional; off when the model files are not shipped).
   SemanticSafetyNet semantic;
+  late final SemanticSafetyNet _baselineSemantic;
 
   /// Optional on-device generative LLM engine (e.g. VisionPsy2 850M).
   LocalLlmEngine? llm;
 
   /// Optional precomputed RAG knowledge service (SQLite or Zvec).
   RagKnowledgeService? rag;
+
+  final Future<LoadedModels> Function()? petModelLoader;
+  int _petResourceGeneration = 0;
+  bool _petSessionActive = false;
+  Future<void>? _petUnloadOperation;
+  int _petActiveGenerations = 0;
+  final Set<ChatMessage> _petPendingMessages = <ChatMessage>{};
+
+  bool get petSessionActive => _petSessionActive;
+
+  void beginPetSession() {
+    if (_petSessionActive) return;
+    _petSessionActive = true;
+    _petResourceGeneration++;
+    notifyListeners();
+  }
+
+  Future<void> unloadPetResources() {
+    final runningUnload = _petUnloadOperation;
+    if (runningUnload != null) {
+      if (_petSessionActive) {
+        _petSessionActive = false;
+        _petResourceGeneration++;
+        _cancelPetGeneration();
+        notifyListeners();
+      }
+      return runningUnload;
+    }
+
+    if (!_petSessionActive &&
+        llm == null &&
+        rag == null &&
+        petPendingAnswer == null) {
+      return Future<void>.value();
+    }
+
+    _petSessionActive = false;
+    _petResourceGeneration++;
+    final engine = llm;
+    final knowledge = rag;
+    final stopGeneration =
+        _petActiveGenerations > 0 || petPendingAnswer != null;
+    llm = null;
+    rag = null;
+    semantic = _baselineSemantic;
+    _cancelPetGeneration();
+
+    late final Future<void> operation;
+    operation =
+        _releasePetResources(
+          engine,
+          knowledge,
+          stopGeneration: stopGeneration,
+        ).whenComplete(() {
+          if (identical(_petUnloadOperation, operation)) {
+            _petUnloadOperation = null;
+          }
+        });
+    _petUnloadOperation = operation;
+    notifyListeners();
+    return operation;
+  }
+
+  void _cancelPetGeneration() {
+    petPendingAnswer = null;
+    _petActiveGenerations = 0;
+    for (final pendingMessage in _petPendingMessages) {
+      final index = petChat.indexWhere(
+        (message) => identical(message, pendingMessage),
+      );
+      if (index >= 0) petChat.removeAt(index);
+    }
+    _petPendingMessages.clear();
+  }
+
+  Future<void> _releasePetResources(
+    LocalLlmEngine? engine,
+    RagKnowledgeService? knowledge, {
+    required bool stopGeneration,
+  }) async {
+    if (engine != null) {
+      if (stopGeneration) {
+        try {
+          await engine.stop();
+        } catch (_) {}
+      }
+      try {
+        await engine.dispose();
+      } catch (_) {}
+    }
+    if (knowledge != null) {
+      try {
+        await knowledge.close();
+      } catch (_) {}
+    }
+  }
 
   /// The models load after the app has started; the checks switch on when they are ready.
   void useModels({
@@ -189,10 +288,8 @@ class AppStore extends ChangeNotifier {
     RagKnowledgeService? rag,
   }) {
     if (semantic != null) this.semantic = semantic;
-    if (kLocalAiAlphaEnabled) {
-      if (llm != null) this.llm = llm;
-      if (rag != null) this.rag = rag;
-    }
+    if (llm != null) this.llm = llm;
+    if (rag != null) this.rag = rag;
   }
 
   final ModelDownloadServicePort modelDownloader;
@@ -205,13 +302,13 @@ class AppStore extends ChangeNotifier {
   String? modelDownloadError;
 
   bool get supportsDeviceModelSetup =>
-      kLocalAiAlphaEnabled &&
+      deviceProfile.isSupportedForLlm &&
       modelManifestJson != null &&
       installModelBundle != null &&
       isModelBundleInstalled != null;
 
   Future<bool> checkModelsProvisioned() async =>
-      kLocalAiAlphaEnabled && await modelDownloader.isProvisioned();
+      deviceProfile.isSupportedForLlm && await modelDownloader.isProvisioned();
 
   Future<bool> checkDeviceSetupComplete() async {
     if (!supportsDeviceModelSetup) return true;
@@ -224,8 +321,8 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> installBundledModelAssets() async {
-    if (!kLocalAiAlphaEnabled) {
-      throw StateError('Local AI is disabled in this build.');
+    if (!deviceProfile.isSupportedForLlm) {
+      throw StateError('Local AI is not supported on this device.');
     }
     final installer = installModelBundle;
     if (installer == null) {
@@ -235,10 +332,16 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> loadProvisionedModels() async {
-    final models = await loadModels(
-      allowUnpinnedManifest: true,
-      deviceProfile: deviceProfile,
-    );
+    if (!deviceProfile.isSupportedForLlm) return;
+    final generation = _petResourceGeneration;
+    final pendingUnload = _petUnloadOperation;
+    if (pendingUnload != null) await pendingUnload;
+    if (!_isActivePetSession(generation)) return;
+    final models = await _loadPetModels();
+    if (!_isActivePetSession(generation)) {
+      await _releasePetResources(models.llm, models.rag, stopGeneration: false);
+      return;
+    }
     useModels(semantic: models.semantic, llm: models.llm, rag: models.rag);
     debugPrint(
       '[model-setup] provisioned load result: '
@@ -252,8 +355,13 @@ class AppStore extends ChangeNotifier {
     String? branch,
     Map<String, String>? customFileUrls,
   }) async {
-    if (!kLocalAiAlphaEnabled) return false;
+    if (!deviceProfile.isSupportedForLlm) return false;
     if (isDownloadingModel) return false;
+    final generation = _petResourceGeneration;
+    final pendingUnload = _petUnloadOperation;
+    if (pendingUnload != null) await pendingUnload;
+    if (!_isActivePetSession(generation)) return false;
+
     isDownloadingModel = true;
     modelDownloadProgress = 0.0;
     modelDownloadStatus = 'Starting download…';
@@ -267,19 +375,22 @@ class AppStore extends ChangeNotifier {
         manifestJson: modelManifestJson,
         customFileUrls: {...kModelDownloadUrls, ...?customFileUrls},
         onProgress: (p) {
+          if (!_isActivePetSession(generation)) return;
           modelDownloadProgress = p.fraction;
           modelDownloadStatus = 'Downloading language models…';
           notifyListeners();
         },
       );
+      if (!_isActivePetSession(generation)) return false;
 
       modelDownloadStatus = 'Loading models…';
       notifyListeners();
 
-      final m = await loadModels(
-        allowUnpinnedManifest: true,
-        deviceProfile: deviceProfile,
-      );
+      final m = await _loadPetModels();
+      if (!_isActivePetSession(generation)) {
+        await _releasePetResources(m.llm, m.rag, stopGeneration: false);
+        return false;
+      }
       useModels(semantic: m.semantic, llm: m.llm, rag: m.rag);
 
       final ready = m.llm != null && m.rag != null;
@@ -297,18 +408,26 @@ class AppStore extends ChangeNotifier {
         modelDownloadError =
             'The required language and knowledge models could not be loaded.$details';
       }
-      isDownloadingModel = false;
-      notifyListeners();
       return ready;
     } catch (e) {
       debugPrint('[model-setup] download/load failed: $e');
-      modelDownloadError = e.toString();
-      modelDownloadStatus = 'Download failed';
+      if (_isActivePetSession(generation)) {
+        modelDownloadError = e.toString();
+        modelDownloadStatus = 'Download failed';
+      }
+      return false;
+    } finally {
       isDownloadingModel = false;
       notifyListeners();
-      return false;
     }
   }
+
+  bool _isActivePetSession(int generation) =>
+      _petSessionActive && generation == _petResourceGeneration;
+
+  Future<LoadedModels> _loadPetModels() =>
+      petModelLoader?.call() ??
+      loadModels(allowUnpinnedManifest: true, deviceProfile: deviceProfile);
 
   final PetAnswerer pet;
   final AdvisorGateway advisor;
@@ -351,7 +470,10 @@ class AppStore extends ChangeNotifier {
   bool online = true;
   final Map<String, String> drafts = <String, String>{}; // form fields
   final List<ChatMessage> petChat = <ChatMessage>[
-    const ChatMessage('pet', 'Hi! Ask me anything about taking your pills.'),
+    const ChatMessage(
+      'pet',
+      'Hi! I can answer questions about taking your pills, but my AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
+    ),
   ];
   final List<ChatMessage> aiChat = <ChatMessage>[];
   String selectedItem = 'Scarf';
@@ -898,6 +1020,7 @@ class AppStore extends ChangeNotifier {
   @override
   void dispose() {
     _backupTimer?.cancel();
+    unawaited(unloadPetResources());
     super.dispose();
   }
 
@@ -972,7 +1095,7 @@ class AppStore extends ChangeNotifier {
       ..add(
         const ChatMessage(
           'pet',
-          'Hi! Ask me anything about taking your pills.',
+          'Hi! I can answer questions about taking your pills, but my AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
         ),
       );
     aiChat.clear();
@@ -2071,7 +2194,10 @@ class AppStore extends ChangeNotifier {
       input: spoken ? InputMode.voice : input,
       payload: _chatPayload('pet', t, hit),
     );
-    if (hit.level != SafetyLevel.helpCard) unawaited(_secondLook(candidates));
+    final petGeneration = _petResourceGeneration;
+    if (hit.level != SafetyLevel.helpCard) {
+      unawaited(_secondLook(candidates, petGeneration: petGeneration));
+    }
     if (hit.level == SafetyLevel.helpCard) {
       _aimHelp(hit);
       petChat.add(
@@ -2091,8 +2217,10 @@ class AppStore extends ChangeNotifier {
         ),
       );
     }
-    if (llm != null && llm!.isLoaded) {
-      petPendingAnswer = _askPetEdge(t);
+    final engine = llm;
+    if (engine != null && engine.isLoaded) {
+      _petActiveGenerations++;
+      petPendingAnswer = _askPetEdge(t, _petResourceGeneration, engine, rag);
     } else {
       final a = pet.answer(t);
       petChat.add(ChatMessage('pet', a.text));
@@ -2105,8 +2233,15 @@ class AppStore extends ChangeNotifier {
   Future<void>? petPendingAnswer;
 
   /// On-device Edge AI cascade for Gaâmtachi companion chat.
-  Future<void> _askPetEdge(String text) async {
-    petChat.add(const ChatMessage('pet', 'Thinking…'));
+  Future<void> _askPetEdge(
+    String text,
+    int generation,
+    LocalLlmEngine engine,
+    RagKnowledgeService? knowledge,
+  ) async {
+    var pendingMessage = const ChatMessage('pet', 'Thinking…');
+    _petPendingMessages.add(pendingMessage);
+    petChat.add(pendingMessage);
     notifyListeners();
     final slot = petChat.length - 1;
     String reply;
@@ -2118,17 +2253,21 @@ class AppStore extends ChangeNotifier {
         'language': L10n.lang.name,
       };
       final gateway = EdgeAdvisorGateway(
-        llm: llm!,
-        rag: rag,
+        llm: engine,
+        rag: knowledge,
         redactor: const AdvisorRedactor(),
       );
-      final r = await gateway.askStaged(
+      final r = await gateway.askWithProgress(
         question: q.text,
         summary: summary,
         onStage: (stage) {
-          final label = _advisorStages[stage];
+          if (generation != _petResourceGeneration) return;
+          final label = _petStages[stage];
           if (label == null) return;
-          petChat[slot] = ChatMessage('pet', label);
+          _petPendingMessages.remove(pendingMessage);
+          pendingMessage = ChatMessage('pet', label);
+          _petPendingMessages.add(pendingMessage);
+          petChat[slot] = pendingMessage;
           notifyListeners();
         },
       );
@@ -2139,14 +2278,22 @@ class AppStore extends ChangeNotifier {
       final a = pet.answer(text);
       reply = a.text;
     }
+    if (generation != _petResourceGeneration) return;
+    _petPendingMessages.remove(pendingMessage);
     petChat[slot] = ChatMessage('pet', reply);
+    _petActiveGenerations--;
+    if (_petActiveGenerations == 0) petPendingAnswer = null;
     notifyListeners();
   }
 
   /// The second net, run after Gaâmtachi has already answered. A hit adds one careful line and
   /// aims the Help card at the topic; it never takes the answer back.
-  Future<void> _secondLook(List<String> candidates) async {
+  Future<void> _secondLook(
+    List<String> candidates, {
+    required int petGeneration,
+  }) async {
     final hit = await semantic.look(candidates);
+    if (petGeneration != _petResourceGeneration) return;
     if (hit.level != SafetyLevel.helpCard) return;
     _aimHelp(hit);
     petChat.add(
@@ -2256,6 +2403,34 @@ class AppStore extends ChangeNotifier {
   }
 
   bool advisorBusy = false;
+  int _advisorRequestSequence = 0;
+  int? _activeAdvisorRequestId;
+  AdvisorRequestCancellation? _activeAdvisorCancellation;
+  ChatMessage? _advisorTemporaryMessage;
+
+  bool get advisorCanCancel =>
+      advisorBusy &&
+      _activeAdvisorCancellation != null &&
+      !_activeAdvisorCancellation!.isAborted;
+
+  void cancelAdvisor() {
+    final cancellation = _activeAdvisorCancellation;
+    if (!advisorCanCancel || cancellation == null) return;
+    cancellation.cancel();
+    final slot = _advisorTemporaryMessageIndex();
+    if (slot >= 0) {
+      aiChat.removeAt(slot);
+    }
+    _advisorTemporaryMessage = null;
+    notifyListeners();
+  }
+
+  int _advisorTemporaryMessageIndex() {
+    final temporary = _advisorTemporaryMessage;
+    return temporary == null
+        ? -1
+        : aiChat.indexWhere((message) => identical(message, temporary));
+  }
 
   /// Names the app already knows, removed from a question before it is sent.
   List<String> get _knownNames => [
@@ -2264,23 +2439,30 @@ class AppStore extends ChangeNotifier {
     for (final c in directory.clinics) c.name,
   ];
 
-  /// AI Advisor chat. The safety router runs first, so flagged text never
-  /// leaves the phone. Needs internet, consent and questions left. What is sent is the
-  /// question with identifiers removed plus a small structured summary, never the dose
-  /// log or journal. Returns the help route on a red-flag hit.
+  /// AI Advisor chat. Crisis routing stays with the gateway; other safety checks stay local.
+  /// Sent questions are redacted and paired with a small summary, never the dose log or journal.
   Future<String> sendAdvisor(String text) async {
     final t = text.trim();
     if (t.isEmpty || advisorBusy) return kStay;
     final spoken = t == _voiceTop;
     final candidates = _safetyCandidates(t);
+    final gateway = advisor;
+    final cloudTriageActive =
+        gateway is CloudTriageAdvisorGateway &&
+        gateway.cloudTriageEnabled &&
+        online &&
+        advisorConsented;
     var hit = safety.check(candidates);
+    if (hit.category == 'crisis') hit = SafetyResult.none;
     _forgetVoice();
     advisorCanRate = false;
     advisorThanks = false;
-    // Before anything can leave the phone, the second net looks too. It can only add a hit.
+    // The semantic second look may only add non-crisis local Help results for Advisor questions.
     if (hit.level != SafetyLevel.helpCard) {
       final second = await semantic.look(candidates);
-      if (second.level == SafetyLevel.helpCard) hit = second;
+      if (second.level == SafetyLevel.helpCard && second.category != 'crisis') {
+        hit = second;
+      }
     }
     if (hit.level == SafetyLevel.helpCard) {
       _aimHelp(hit);
@@ -2309,7 +2491,7 @@ class AppStore extends ChangeNotifier {
       return kStay;
     }
     aiChat.add(ChatMessage('me', t));
-    if (advisorQuestionsLeft <= 0) {
+    if (!cloudTriageActive && advisorQuestionsLeft <= 0) {
       aiChat.add(
         const ChatMessage(
           'ai',
@@ -2319,13 +2501,21 @@ class AppStore extends ChangeNotifier {
       notifyListeners();
       return kStay;
     }
+    final requestId = ++_advisorRequestSequence;
+    final cancellation = gateway is CancellableAdvisorGateway
+        ? AdvisorRequestCancellation()
+        : null;
+    _activeAdvisorRequestId = requestId;
+    _activeAdvisorCancellation = cancellation;
     advisorBusy = true;
-    aiChat.add(const ChatMessage('ai', 'Thinking…'));
+    _advisorTemporaryMessage = ChatMessage('ai', 'Thinking…');
+    aiChat.add(_advisorTemporaryMessage!);
     notifyListeners();
-    final slot = aiChat.length - 1;
-    String reply;
+    late String reply;
     var sent = false;
     var answered = false;
+    var wasCancelled = false;
+    String? navigationRoute;
     try {
       final q = const AdvisorRedactor().redact(t, known: _knownNames);
       final summary = {
@@ -2333,46 +2523,89 @@ class AppStore extends ChangeNotifier {
         'regimen': p.regimen?.name,
         'language': L10n.lang.name,
       };
-      final gateway = advisor;
-      final r = gateway is StagedAdvisorGateway
-          ? await gateway.askStaged(
+      final r = gateway is CancellableAdvisorGateway
+          ? await gateway.askCancellable(
               question: q.text,
               summary: summary,
-              onStage: (stage) {
-                final label = _advisorStages[stage];
-                if (label == null || !advisorBusy) return;
-                aiChat[slot] = ChatMessage('ai', label);
-                notifyListeners();
-              },
+              cancellation: cancellation!,
             )
           : await gateway.ask(question: q.text, summary: summary);
-      sent = true;
-      reply = tr('AI: {text} · Source: {source}', {
-        'text': r.text,
-        'source': r.citation,
-      });
-      answered = true;
+      if (cancellation?.isUserCancelled == true) {
+        wasCancelled = true;
+        return kStay;
+      }
+      sent = r.route == 'answer';
+      switch (r.route) {
+        case 'template':
+          reply = tr('AI: {text}', {'text': r.text});
+          break;
+        case 'help':
+          _aimHelp(
+            SafetyResult(SafetyLevel.helpCard, category: r.topic ?? 'crisis'),
+          );
+          reply = tr(
+            'This matters more than an answer from me. Let\'s find the right help.',
+          );
+          navigationRoute = R.help;
+          break;
+        case 'faq':
+          reply = tr('Opening the app guide.');
+          navigationRoute = R.ask;
+          break;
+        default:
+          reply = tr('AI: {text} · Source: {source}', {
+            'text': r.text,
+            'source': r.citation,
+          });
+          answered = true;
+          break;
+      }
+    } on AdvisorRequestCancelled {
+      wasCancelled = true;
+      return kStay;
     } on AdvisorUnavailable catch (e) {
+      if (cancellation?.isUserCancelled == true) {
+        wasCancelled = true;
+        return kStay;
+      }
       reply = _advisorMessage(e.reason);
-      sent =
-          e.reason == 'badAnswer'; // it reached the server and used a question
+      sent = e.reason == 'badAnswer'; // it reached the server and used a question
     } catch (_) {
+      if (cancellation?.isUserCancelled == true) {
+        wasCancelled = true;
+        return kStay;
+      }
       reply = _advisorMessage('server');
     } finally {
-      advisorBusy = false;
+      if (_activeAdvisorRequestId == requestId) {
+        advisorBusy = false;
+        final cancelled = wasCancelled || cancellation?.isUserCancelled == true;
+        if (cancelled) {
+          final currentSlot = _advisorTemporaryMessageIndex();
+          if (currentSlot >= 0) {
+            aiChat.removeAt(currentSlot);
+          }
+        } else {
+          final currentSlot = _advisorTemporaryMessageIndex();
+          if (currentSlot >= 0) aiChat[currentSlot] = ChatMessage('ai', reply);
+          advisorCanRate = answered;
+          _emit(
+            EventType.chatSent,
+            input: spoken ? InputMode.voice : InputMode.text,
+            payload: {..._chatPayload('ai', t, hit), 'sent': sent},
+          );
+        }
+        _advisorTemporaryMessage = null;
+        _activeAdvisorRequestId = null;
+        _activeAdvisorCancellation = null;
+        notifyListeners();
+      }
     }
-    aiChat[slot] = ChatMessage('ai', reply);
-    advisorCanRate = answered;
-    _emit(
-      EventType.chatSent,
-      input: spoken ? InputMode.voice : InputMode.text,
-      payload: {..._chatPayload('ai', t, hit), 'sent': sent},
-    );
-    return kStay;
+    return navigationRoute ?? kStay;
   }
 
-  /// What the waiting bubble says at each step. These are keys; the screen translates them.
-  static const _advisorStages = {
+  /// Local Pet Chat model stages; the cloud Advisor uses a client-side loading animation.
+  static const _petStages = {
     'understanding': 'Understanding your question…',
     'searching': 'Looking through the guidelines…',
     'ranking': 'Choosing the best sources…',

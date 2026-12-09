@@ -19,6 +19,7 @@ import '../services/speech_recognizer.dart';
 import '../services/background_backup.dart';
 import '../services/workmanager_background_backup.dart';
 import '../store/app_store.dart';
+import 'advisor_config.dart';
 import 'backup_wiring.dart';
 
 /// Builds the real app for Android and iOS: SQLCipher log, background backup, local reminders,
@@ -74,6 +75,7 @@ Future<AppStore> openProductionStore() async {
       baseUrl: kAdvisorBaseUrl,
       token: session.token,
       onUnauthorized: session.expire,
+      cloudTriageEnabled: kAdvisorDecisionRouterEnabled,
     ),
     // 1 to 20 minutes, so upload timing does not mirror when a dose was logged.
     backupJitter: () => Duration(seconds: 60 + rnd.nextInt(19 * 60)),

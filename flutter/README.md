@@ -239,9 +239,10 @@ internet off. They call `advance`, `resetDemo`, `toggleOnline` and are not produ
 ## Current implementation and release gates
 
 The real app stores its event log in SQLCipher. Google sign-in is required before onboarding;
-cloud backup is implemented but default-off behind `BACKUP_ENABLED`, and local Chat is alpha-only
-behind `LOCAL_AI_ALPHA`. Clinical numbers, coin amounts and thresholds are starting values from
-the spec, and wording marked `[Wording for clinician review]` needs review before launch.
+cloud backup is implemented but default-off behind `BACKUP_ENABLED`. Local Chat is available on
+supported devices and begins model setup only when selected. Clinical numbers, coin amounts and
+thresholds are starting values from the spec, and wording marked `[Wording for clinician review]`
+needs review before launch.
 
 Provider setup and real-device validation are still required for native sign-in, Drive/iCloud
 backup, Block Store, notifications and model performance. The browser build has separate storage
@@ -319,7 +320,7 @@ Code: `lib/content/faq_entry.dart`, `faq_data.dart`, `lib/services/faq_retriever
 - **Order**: the safety router still runs first, so a flagged message goes to the help card, not the FAQ.
 - **Verifier**: `AnswerVerifier` checks that numbers and the amount of negation are unchanged. It is not used yet, because the text is shown as written. It is there for the day a small model is allowed to reword answers in the pet's voice.
 - **Checked**: the matching logic was run in a Python port against 24 questions that must answer from the right entry and 12 that must not. The Dart tests in `test/faq_test.dart` repeat them; please run them.
-- **Not done**: the clinical answers themselves (clinician work); this FAQ path remains lexical and does not use vector similarity. The separate alpha-only local Chat path uses EmbeddingGemma 2 with the Zvec knowledge bundle; a source card in the chat bubble (`sourceId` is returned but the chat does not show it yet); spelling fixes inside the FAQ search.
+- **Not done**: the clinical answers themselves (clinician work); this FAQ path remains lexical and does not use vector similarity. The separate local Chat path uses EmbeddingGemma 2 with the Zvec knowledge bundle; a source card in the chat bubble (`sourceId` is returned but the chat does not show it yet); spelling fixes inside the FAQ search.
 
 
 ## Feature 6: clinic list and hotline (works offline)
@@ -407,7 +408,7 @@ Clinical settings: only after the clinical reviewer signs off; the file's `revie
 
 Code: `lib/content/help_topics.dart` (the fixed text), `WHelpCard` at the end of `lib/ui/kit.dart`, `callEmergency` / `takePendingHelpTopic` in `AppStore`, Help screen in `tool/gen_screens.py` (regenerated).
 
-- **Right card, first time**: when the safety router sends someone to Help (from Gaâmtachi chat or the AI Advisor), the card opens on the matching topic: possible exposure, warning symptoms, crisis, allergic reaction, or pressure/abuse. Before, it always opened on "exposure", even for someone who had just written about hurting themselves. The topic comes from the router's category, never from the message text.
+- **Right card, first time**: when Pet Chat or the Advisor's non-crisis local checks send someone to Help, the card opens on the matching topic: possible exposure, warning symptoms, allergic reaction, or pressure/abuse. A crisis from Advisor Chat is handled by the gateway instead. Before, the card always opened on "exposure", even for someone who had just written about hurting themselves. The topic comes from the safety category, never from the message text.
 - **Plain tap on Help** still opens on the first topic. The pending topic is read once and cleared, so an old flag cannot show up on a later visit. Low-mood messages still get the warm line and no card.
 - **Chips switch the topic by hand**, so a wrong guess costs one tap.
 - **Each topic has its own buttons**:
@@ -507,7 +508,7 @@ POST {baseUrl}/v1/advisor/ask        Authorization: Bearer <token>   (optional f
 The gateway should check consent again, add retrieved guideline text, call the model, and log events and errors without message text. The app validates the response structure but does not screen generated answer content; see [the output-guard removal note](../docs/advisor_output_guard.md).
 
 **On the phone, in order:**
-1. The safety router checks the text first. A red-flag message never leaves the phone and opens the right Help topic.
+1. Local safety checks route non-crisis red flags to Help before sending. Crisis questions are sent to the gateway after redaction; its optional Decision 1 router can route suicidal intent to Help, and the backend has a deterministic urgent-question check before answer generation.
 2. Consent, internet, and questions left this month are checked (30 a month, a placeholder).
 3. The question is **redacted**: phone numbers and long digit runs, emails, links, @handles, full dates, and any name the app knows (the pill nickname, the alias, clinic names; whole words of 3+ letters only). Ordinary numbers such as "72 hours" and "2-1-1" stay. Cut to 500 characters. The person's own message stays as typed in the chat.
 4. Sent with a small summary only: streak, regimen name, language. Never the dose log, journal or events.
@@ -516,7 +517,7 @@ The gateway should check consent again, add retrieved guideline text, call the m
 
 **Failures are kind and cost nothing**: offline or slow (25 s), cap reached, refused, server trouble, bad answer, each with its own line in English and Vietnamese. Only questions that really reached the server count against the monthly limit (a rejected answer does count, as it was used). The chat event records the length, rule, and `sent: true/false`, never the text.
 
-**What changed on screen**: the consent card now says exactly what is removed ("phone numbers, emails and links") and asks people not to type their name or where they live, because the app cannot spot a name it has never seen. "Questions left this month" shows the real number.
+**What changed on screen**: the consent card says an online question, including potentially sensitive or crisis content, is sent to the Advisor gateway after redaction; Google also receives it for classification only when cloud Decision 1 routing is enabled. It asks people not to type their name or where they live, because the app cannot spot a name it has never seen. "Questions left this month" shows the real number.
 
 - **Checked**: `test/advisor_test.dart` (redaction, every status code, timeout, malformed bodies, request shape and token, store flow, quota and month rollover, busy re-entry, event contents, Vietnamese). Please run the tests; nothing is compiled. The redaction rules were also run in a Python port.
 - **Not done**:
@@ -790,16 +791,16 @@ Nothing logged on a phone is lost just because it signed out.
 
 ## Feature 36: the models plugged in (VisionPsy2 and EmbeddingGemma 2)
 
-The local text-generation and embedding paths have model code, with loading gated by the verified manifest. The optional safety-net loader is independent of local Chat, but the committed manifest does not enable it; the names-and-places finder is not implemented. Local on-device chat model paths (embedding, LLM and RAG) are disabled by default behind `LOCAL_AI_ALPHA` and run only when required files are provisioned and verified.
+The local text-generation and embedding paths have model code, with loading gated by the verified manifest and device hardware support. The optional safety-net loader is independent of local Chat, but the committed manifest does not enable it; the names-and-places finder is not implemented. Local on-device chat models (embedding, LLM and RAG) load only after setup is selected and required files are provisioned and verified.
 
-**Local chat alpha gate:** public builds must omit `LOCAL_AI_ALPHA=true`; the default is off, so chat uses FAQs and local setup/provisioning controls are hidden. Alpha builds can explicitly opt in with `flutter run --dart-define=LOCAL_AI_ALPHA=true` or `flutter build appbundle --dart-define=LOCAL_AI_ALPHA=true`. The hardware capability profiler, optional semantic safety-net loader, FAQ content and remote AI Advisor are independent of this gate. See [`../docs/local_ai_alpha.md`](../docs/local_ai_alpha.md) for the full release and test guidance.
+**Local chat availability:** there is no build-time alpha switch. Eligible devices can set up local Chat on demand; unsupported devices do not load or provision the local chat models. The FAQ content and remote AI Advisor remain separate experiences. See [`../docs/local_ai_alpha.md`](../docs/local_ai_alpha.md) for setup and hardware eligibility details.
 
 **Code (`lib/models/`)**
 - `llama_embedding_model.dart`: provides 768-dimensional dense embeddings with `google/embeddinggemma-2` in GGUF via `llamadart`, using EmbeddingGemma's search-query prompt and native mean-pooling/L2 normalization.
 - `model_runner.dart` (`ModelRunner`, `ModelTensor`): shared tensor and model runner interfaces for on-device inference without ONNX runtime dependencies.
 - `device_profile.dart` and `llm_engine_factory.dart`: device hardware profiling (RAM, SoC, Neural Engine/NPU) and execution routing (native Core ML / MLX Swift / LiteRT-LM with automatic fallback to `llama.cpp` GGUF).
 - `llama_cpp_engine.dart`: unified `LocalLlmEngine` implementation running the VisionPsy2 GGUF via `llamadart`.
-- `model_loader.dart`: reads `<app support>/models/`, validates the manifest and each listed file by SHA-256, builds supported entries, and leaves missing or invalid components off. `AppStore` invokes loading from eligible Chat setup after assets are installed; local embedding, LLM and RAG models are gated by `LOCAL_AI_ALPHA`.
+- `model_loader.dart`: reads `<app support>/models/`, validates the manifest and each listed file by SHA-256, builds supported entries, and leaves missing or invalid components off. `AppStore` invokes loading from eligible Chat setup after assets are installed; device hardware support gates local embedding, LLM and RAG loading.
 - `tool/export_models.py`: prepares the manifest and reference vectors with `google/embeddinggemma-2`.
 - Tests: `test/device_profile_test.dart`, `test/llama_embedding_model_test.dart`, and `test/model_integration_test.dart` cover device profiling, streaming/batch generation, embedding normalization, and manifest loading with fakes.
 
@@ -880,9 +881,14 @@ adb -s <device-id> shell run-as com.gaamtachi.gaamtachi \
 - Tests added: `backup_key_test`, `backup_service_test`, `drive_provider_test`, `advisor_session_test`, `store_cloud_test`, `backup_screens_test`; `background_backup_test`, `advisor_test`, `setup_test` updated.
 
 
-## Advisor progress (streaming)
+## Advisor loading state
 
-The Advisor waiting bubble shows the server's progress stages ("Understanding your question…", "Looking through the guidelines…", "Choosing the best sources…", "Writing an answer…", "Double-checking the answer…"). `HttpAdvisorGateway.askStaged` calls `POST /v1/advisor/ask/stream` and reads server-sent events; the response is validated for structure, but the client does not screen generated content for safety or medical accuracy. On 404/405 it falls back to the plain call. `AppStore.sendAdvisor` uses `StagedAdvisorGateway` when the gateway offers it. The server's safety checks must be evaluated separately. New test file: `test/advisor_stream_test.dart` (not compiled or run).
+While an Advisor request is active, the waiting bubble shows a generic localized label whose
+punctuation cycles locally. The backend does not generate progress text or send stage/step events;
+the gateway streams the answer or error and retains request cancellation. This keeps retrieval and
+model-stage details out of the temporary bubble and avoids a progress-only model call. The client
+validates the response structure but does not screen generated content for safety or medical
+accuracy; upstream safety checks must be evaluated separately.
 
 
 ## Web (Flutter web, mobile first)

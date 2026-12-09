@@ -65,6 +65,10 @@ void main() {
         dir: dir,
         manifestSha256: null,
         allowUnpinnedManifest: true,
+        deviceProfile: const DeviceProfile(
+          platform: DevicePlatformKind.linux,
+          totalMemoryMb: 8192,
+        ),
         openEmbedding: (file, {required modelId, required dims}) async {
           throw StateError('GGUF backend unavailable');
         },
@@ -74,7 +78,7 @@ void main() {
         models.report.notes.contains(
           'embedding (embeddinggemma2) failed to load: Bad state: GGUF backend unavailable',
         ),
-        kLocalAiAlphaEnabled,
+        isTrue,
       );
     });
 
@@ -168,7 +172,7 @@ void main() {
     );
 
     test(
-      'local chat models are alpha-gated while safety net remains available',
+      'local chat models load independently of the optional safety net',
       () async {
         final dir = await Directory.systemTemp.createTemp('model_test_');
         addTearDown(() => dir.delete(recursive: true));
@@ -208,7 +212,7 @@ void main() {
           allowUnpinnedManifest: true,
           deviceProfile: const DeviceProfile(
             platform: DevicePlatformKind.linux,
-            totalMemoryMb: 1024,
+            totalMemoryMb: 8192,
           ),
           safetyBuilders: {
             'test-safety': (_) async {
@@ -224,16 +228,16 @@ void main() {
 
         expect(safetyNetBuilt, isTrue);
         expect(models.report.semanticOn, isTrue);
-        expect(embeddingOpened, kLocalAiAlphaEnabled);
+        expect(embeddingOpened, isTrue);
         expect(
           models.report.notes.contains('llm.gguf: missing'),
-          kLocalAiAlphaEnabled,
+          isTrue,
         );
         expect(
           models.report.notes.contains(
             'rag (zvec): collection directory missing',
           ),
-          kLocalAiAlphaEnabled,
+          isTrue,
         );
         expect(models.llm, isNull);
         expect(models.rag, isNull);

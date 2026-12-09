@@ -1,44 +1,33 @@
-# Local AI alpha gate
+# Local AI setup and availability
 
-The on-device Gaâmtachi Chat feature is alpha-only and disabled by default. Public builds must not define `LOCAL_AI_ALPHA=true`.
+On-device Gaâmtachi Chat is available on devices that meet the local inference hardware requirements. There is no `LOCAL_AI_ALPHA` build flag. The user starts setup by selecting Pet Chat; normal app startup and onboarding do not load or provision local chat models.
 
-## What the flag controls
+## What controls availability
 
-`kLocalAiAlphaEnabled` in `lib/models/device_profile.dart` is defined by the compile-time Dart flag `LOCAL_AI_ALPHA`, using `bool.fromEnvironment('LOCAL_AI_ALPHA', defaultValue: false)`:
-
-- Default builds skip loading the local Chat embedding, LLM and RAG models. `AppStore` disables local model setup and provisioning, and `AskScreen` shows reviewed FAQs in the existing Chat slot, even on hardware that supports inference.
-- The compile-time flag is necessary but not sufficient for local Chat: `DeviceProfiler.resolveBackend` resolves device capability independently, and a disabled inference backend keeps the FAQ fallback active.
-- In an opted-in alpha build with a supported backend, opening Chat starts the existing model setup flow. `AppStore` requires the model manifest, bundle installer and installed-state check; previously provisioned models can be loaded, while missing models are provisioned and verified.
-- The optional semantic safety-net loader, FAQ content and separately opted-in remote AI Advisor are independent of this flag. Direct model setup routes cannot install or download models when the flag is off, and Performance settings do not advertise local setup.
-
-This is a build-time behavior gate, not code stripping or a security boundary. The local AI implementation remains in the application binary.
+- `DeviceProfile.isSupportedForLlm` and `DeviceProfiler.resolveBackend` determine whether local inference can run. Unsupported devices cannot enter Pet Chat setup, download models, or load the local embedding, LLM and RAG components.
+- On supported devices, setup verifies the packaged knowledge bundle, loads already provisioned models or downloads missing ones, and verifies them before enabling chat.
+- Model setup remains lazy: app startup, onboarding, FAQ use and the separate remote AI Advisor do not initialize local chat models.
+- The optional semantic safety-net loader is independent of Pet Chat and remains controlled by the model manifest.
 
 ## Build and test
 
-Run commands from the `flutter/` directory. For alpha evaluation, explicitly opt in:
+Run commands from the `flutter/` directory; no build define is needed:
 
 ```sh
-flutter run --dart-define=LOCAL_AI_ALPHA=true
+flutter run
 ```
 
-Build an Android alpha app bundle explicitly:
+Build an Android app bundle:
 
 ```sh
-flutter build appbundle --release --dart-define=LOCAL_AI_ALPHA=true
+flutter build appbundle --release
 ```
 
-Run focused tests in the default configuration and with alpha enabled:
+Run the focused setup and hardware eligibility tests:
 
 ```sh
 flutter test test/model_integration_test.dart
 flutter test test/lazy_model_routing_test.dart
 flutter test test/model_setup_test.dart
 flutter test test/chat_model_setup_test.dart
-
-flutter test --dart-define=LOCAL_AI_ALPHA=true test/model_integration_test.dart
-flutter test --dart-define=LOCAL_AI_ALPHA=true test/lazy_model_routing_test.dart
-flutter test --dart-define=LOCAL_AI_ALPHA=true test/model_setup_test.dart
-flutter test --dart-define=LOCAL_AI_ALPHA=true test/chat_model_setup_test.dart
 ```
-
-For public releases, use the normal release build command without `--dart-define=LOCAL_AI_ALPHA=true`; the default remains disabled.

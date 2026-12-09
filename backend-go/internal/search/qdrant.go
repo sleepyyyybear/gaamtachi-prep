@@ -104,13 +104,14 @@ func (i *Index) Search(ctx context.Context, dense []float32, sp sparse.Vector, l
 			dt = "guideline"
 		}
 		out = append(out, advisor.Passage{
-			ID:       p.GetId().GetUuid(),
-			Title:    p.Payload["title"].GetStringValue(),
-			Version:  p.Payload["version"].GetStringValue(),
-			Language: p.Payload["language"].GetStringValue(),
-			DocType:  dt,
-			Text:     p.Payload["text"].GetStringValue(),
-			Score:    float64(p.GetScore()),
+			ID:         p.GetId().GetUuid(),
+			DocumentID: p.Payload["document_id"].GetStringValue(),
+			Title:      p.Payload["title"].GetStringValue(),
+			Version:    p.Payload["version"].GetStringValue(),
+			Language:   p.Payload["language"].GetStringValue(),
+			DocType:    dt,
+			Text:       p.Payload["text"].GetStringValue(),
+			Score:      float64(p.GetScore()),
 		})
 	}
 	return out, nil

@@ -17,7 +17,7 @@ A virtual pet reflects the user's adherence. A clinical engine, kept separate fr
 - The app supports three regimens: daily, event-driven 2-1-1 and injectables.
 - Google sign-in is required before onboarding. Apple sign-in is behind a default-off testing gate; cloud backup is a separate default-off feature (`BACKUP_ENABLED`).
 - AI runs as a cascade, with deterministic paths first and cloud last. The pet speaks from written phrases when no local model runs.
-- Local Chat is available only when an alpha build explicitly defines `LOCAL_AI_ALPHA=true` and the device resolves to a supported inference backend. Default/public builds, and builds on unsupported devices, show the searchable FAQ content inside the existing Chat screen. Model setup is deferred until an eligible alpha user opens Chat. See [the local AI alpha gate](local_ai_alpha.md).
+- Pet Chat is available on devices with a supported inference backend; there is no build-time alpha switch. The FAQ remains available in its existing tab, and local model setup is deferred until an eligible user selects Pet Chat. See [the local AI setup guide](local_ai_alpha.md).
 - Playdates are deferred. The cloud Advisor is consent-based and goes through a gateway we control.
 - The legal basis is updated to Vietnam's 2026 personal data law (section 12).
 
@@ -193,7 +193,7 @@ Google sign-in is required before onboarding; Apple sign-in is hidden by default
 - Changes queue offline and retry. Each chunk is authenticated and chained to the previous one, so a server that withholds or reorders data is detected.
 - Silent does not mean hidden. Settings shows a quiet "last backed up" status, a switch to turn backup off and a way to delete it. If no backup succeeds for several days, the app warns inside the app, never by push.
 
-**Restore.** Log in, download, decrypt, replay the events and rebuild streaks, coins and mood. If the phone already holds local data, the two sets merge by event ID, with the rule of one dose per slot: keep the earliest and ignore duplicates. After a restore the app re-creates local reminders and asks for notification and health-data permissions again. In alpha builds with `LOCAL_AI_ALPHA=true`, model verification, provisioning and loading are deferred until a user with a supported inference backend opens Chat; default/public builds do not start local Chat setup.
+**Restore.** Log in, download, decrypt, replay the events and rebuild streaks, coins and mood. If the phone already holds local data, the two sets merge by event ID, with the rule of one dose per slot: keep the earliest and ignore duplicates. After a restore the app re-creates local reminders and asks for notification and health-data permissions again. Local model verification, provisioning and loading are deferred until a user with a supported inference backend selects Pet Chat.
 
 **Devices.** A second phone can restore safely because events merge. A “Use this phone” notice shows that only one phone writes the backup at a time. Logging out keeps the encrypted local data on the phone, so a user who never backed up can still restore the latest local snapshot by signing in again, and the app merges it with the cloud backup by event ID. Erasing local data is a separate, deliberate choice, and the app PIN still protects whatever stays on the phone. There is no device list: reminders are local to each phone, and a lost phone stays protected by its app PIN.
 
@@ -222,7 +222,7 @@ The local models are modest, so the app treats them as proposers inside a cascad
 
 Gemini Nano and Apple's on-device model remain possible future replacements for VisionPsy2 on flagship phones, and stay off until tested.
 
-**Release gate.** `kLocalAiAlphaEnabled` is defined by `bool.fromEnvironment('LOCAL_AI_ALPHA', defaultValue: false)` in `flutter/lib/models/device_profile.dart`. It is a compile-time behavior gate, not code stripping or a security boundary. `AppStore` keeps the local LLM and RAG unavailable when the flag is off and gates local setup, model verification and provisioning; `DeviceProfiler.resolveBackend` continues to resolve hardware capability independently. Local Chat requires both the flag and a non-disabled inference backend. The optional semantic safety net and remote AI Advisor are not controlled by this flag. Default/public builds show FAQs inside `AskScreen` and do not start local Chat setup. Build and release instructions are in [local_ai_alpha.md](local_ai_alpha.md).
+**Local model availability.** There is no compile-time alpha flag. `DeviceProfiler.resolveBackend` determines local inference support; unsupported hardware cannot enter Pet Chat setup or load its local embedding, LLM and RAG components. On eligible devices, setup verifies the packaged knowledge bundle, loads provisioned models or downloads missing models, and enables the Pet mode only after readiness checks pass. The FAQ and optional remote AI Advisor remain available independently. Build and setup details are in [the local AI setup guide](local_ai_alpha.md).
 
 ### Edge AI & RAG Operational Workflow
 
@@ -272,46 +272,46 @@ Input passes the deterministic safety routing first; if clear, it routes asymmet
 - **Minimum device requirements for on-device LLM chat:**
   - *iOS:* `>= 3800 MB` RAM; when a recognizable SoC identifier is available, pre-A14 / pre-iPhone 12 identifiers are rejected. Eligible 4 GB devices use `llama.cpp`; devices with `>= 6144 MB` RAM and Apple Neural Engine use Core ML or MLX Swift.
   - *Android:* `>= 6144 MB` (6 GB) RAM and ARMv8.2+ `dotprod` (`asimddp`, 2021+ midrange) (6 GB+ devices use `llama.cpp`; devices with NPU and `>= 7500 MB` RAM use LiteRT-LM).
-  - `DeviceProfiler.resolveBackend` selects Core ML/MLX Swift or `llama.cpp` on Apple platforms, and LiteRT-LM or `llama.cpp` on Android. It resolves to `disabled` when the profile does not meet the LLM hardware requirements. This capability check is independent of `LOCAL_AI_ALPHA`.
-  - Local Chat requires both `LOCAL_AI_ALPHA=true` and a non-disabled backend. Otherwise, `AskScreen` renders the reviewed, localized FAQ content (`FaqContent`) inside the existing Chat screen. This path does not initialize or provision local Chat models.
-- **Memory and execution footprint:** Local Chat models and the knowledge bundle are not checked, provisioned or loaded during app startup or onboarding. An opted-in alpha build with an available backend begins setup only when the user opens Chat: the app verifies the model bundle, loads already provisioned models or downloads and verifies missing models. `AppStore.supportsDeviceModelSetup` additionally requires the model manifest, bundle installer and installed-state check; model and knowledge readiness gate the conversation controls.
+  - `DeviceProfiler.resolveBackend` selects Core ML/MLX Swift or `llama.cpp` on Apple platforms, and LiteRT-LM or `llama.cpp` on Android. It resolves to `disabled` when the profile does not meet the LLM hardware requirements.
+  - The Pet Chat mode is offered only with a non-disabled backend. The existing FAQ tab remains available on every device and does not initialize or provision local chat models.
+- **Memory and execution footprint:** Local Chat models and the knowledge bundle are not checked, provisioned or loaded during app startup or onboarding. On a supported device, setup begins only when the user selects Pet Chat: the app verifies the model bundle, loads already provisioned models or downloads and verifies missing models. `AppStore.supportsDeviceModelSetup` additionally requires the model manifest, bundle installer and installed-state check; model and knowledge readiness gate the conversation controls.
 - **App Store / Google Play distribution & Hugging Face runtime downloader:**
   - *Store Binary Constraints:* Base application bundles are kept lean (< 40 MB) to comply with Google Play's 200 MB base AAB limit and Apple's 200 MB cellular download warning threshold.
   - *Model Delivery Architecture:* `VisionPsy2-850M-q4_k_m-imat.gguf` and `embeddinggemma-2-UD-Q4_K_XL.gguf` are provisioned after install from configured HTTPS model URLs. The precomputed Zvec knowledge bundle is packaged as a Flutter asset, then verified and extracted at runtime.
   - *Store Review:* Model weights and precomputed indexes are delivered as data assets, but distribution and runtime-download behavior must still be checked against the current Apple and Google Play policies before release.
-  - *Network and UX:* Setup begins when an eligible alpha user opens Chat. The setup state shows bundle verification, download and loading progress, and offers retry if setup fails. Downloads stream to temporary files; verified existing files are skipped, but an interrupted partial download is restarted rather than resumed with HTTP `Range`.
+  - *Network and UX:* Setup begins when an eligible user selects Pet Chat. The setup state shows bundle verification, download and loading progress, and offers retry if setup fails. Downloads stream to temporary files; verified existing files are skipped, but an interrupted partial download is restarted rather than resumed with HTTP `Range`.
   - *Integrity Verification:* Downloaded files land in `<app_support_dir>/models/` and are checked against the SHA-256 hashes in the app-provided manifest before the loader uses them. A missing, altered or unlisted model is not loaded.
-  - *Fallback:* While Chat setup is incomplete, the conversation is not exposed and setup can be retried. When `LOCAL_AI_ALPHA` is off or inference is disabled, `AskScreen` renders `FaqContent` instead; it uses reviewed shipped content and does not start model setup or redirect to a cloud conversation. The AI Advisor remains a separate, opt-in route.
+  - *Fallback:* While Pet Chat setup is incomplete, its conversation is not exposed and setup can be retried. Unsupported devices cannot provision or load local chat models; the existing FAQ tab remains available and does not redirect to a cloud conversation. The AI Advisor remains opt-in.
 
 ### Lazy Model Provisioning and Chat Eligibility
 
-The app renders its regular screens without initializing or provisioning local models. `AskScreen` selects local Chat only when `kLocalAiAlphaEnabled` is true and `AppStore.inferenceBackend` is not disabled; otherwise it renders `FaqContent` in that same screen. Model setup starts only after an eligible alpha user enters Chat.
+The app renders its regular screens without initializing or provisioning local models. The unified Advisor/Pet Chat screen offers Pet Chat only when `AppStore.inferenceBackend` is not disabled; the FAQ remains in its existing tab. Model setup starts only after an eligible user selects Pet Chat.
 
 ```mermaid
 flowchart TD
     Launch["App launch / onboarding"] --> AppUI["Render normal app screens<br/>without loading or provisioning local models"]
-    AppUI --> AlphaGate{"LOCAL_AI_ALPHA enabled?"}
-    AlphaGate -- "No (default/public build)" --> FaqContent["Render reviewed FAQs<br/>inside AskScreen / Chat slot"]
-    AlphaGate -- "Yes" --> Eligibility{"Resolved inference backend available?"}
-    Eligibility -- "No (disabled)" --> FaqContent
-    Eligibility -- "Yes" --> OpenChat["Open AskScreen / local Chat"]
-    OpenChat --> Ready{"LLM and RAG models ready?"}
-    Ready -- "Yes" --> Conversation["Show local conversation"]
-    Ready -- "No" --> Setup["Verify model bundle;<br/>load provisioned or provision missing models"]
+    AppUI --> FaqContent["FAQ remains available<br/>in its existing tab"]
+    AppUI --> Eligibility{"Resolved inference backend available?"}
+    Eligibility -- "No (disabled)" --> NoPet["Hide Pet Chat option"]
+    Eligibility -- "Yes" --> OpenChat["Open unified Advisor / Pet Chat"]
+    OpenChat --> SelectPet{"User selects Pet Chat?"}
+    SelectPet -- "No" --> Advisor["Use AI Advisor mode"]
+    SelectPet -- "Yes" --> SetupOrReady{"Models ready?"}
+    SetupOrReady -- "Yes" --> Conversation["Show local conversation"]
+    SetupOrReady -- "No" --> Setup["Verify model bundle;<br/>load provisioned or provision missing models"]
     Setup --> Checks{"Model and knowledge checks pass?"}
     Checks -- "Yes" --> Conversation
     Checks -- "No" --> Retry["Keep conversation gated;<br/>show setup error and retry"]
     Retry --> Setup
     FaqContent --> NoSetup["No local Chat model initialization<br/>or provisioning"]
-    FaqContent -. "separate tab / own consent" .-> Advisor["Optional AI Advisor"]
-    OpenChat -. "separate tab / own consent" .-> Advisor
+    Advisor --> OpenChat
 ```
 
 **Lifecycle and UI behavior:**
 1. **Normal app entry:** Startup, onboarding, sign-in and restore do not check, download or load chat models.
-2. **Eligibility-based Chat slot:** `AskScreen` uses `kLocalAiAlphaEnabled` and `AppStore.inferenceBackend`. If the flag is false or the backend is disabled, `FaqContent` is shown inside `AskScreen`; if both gates pass, the screen offers local Chat and the separate AI Advisor tab.
-3. **Chat setup:** Entering Chat on an eligible device verifies the bundled knowledge assets, loads already provisioned models or provisions missing models, and checks readiness. The existing setup progress and retry UI remains visible until chat can safely open.
-4. **FAQ fallback:** `kFaq` in `flutter/lib/content/faq_data.dart` contains authored bilingual `FaqEntry` records and their review status. `FaqContent` in `flutter/lib/ui/screens/faq.dart` filters to reviewed entries, searches the selected language's questions and answer plus entry keywords, and shows localized questions with expandable answers (or an empty state when no entries match). `FaqContent` is rendered inside `AskScreen` when either Chat gate fails and does not initialize or provision local models. Clinical entries remain governed by their review status; the optional AI Advisor remains separate and is not opened automatically.
+2. **Eligibility-based Pet mode:** The unified Chat screen offers Pet Chat only when `AppStore.inferenceBackend` is available; Advisor remains the default mode. The FAQ stays in its existing tab and is not conditional on local inference.
+3. **Chat setup:** Selecting Pet Chat on an eligible device verifies the bundled knowledge assets, loads already provisioned models or provisions missing models, and checks readiness. The existing setup progress and retry UI remains visible until chat can safely open.
+4. **FAQ availability:** `kFaq` in `flutter/lib/content/faq_data.dart` contains authored bilingual `FaqEntry` records and their review status. `FaqContent` in `flutter/lib/ui/screens/faq.dart` filters to reviewed entries, searches the selected language's questions and answer plus entry keywords, and shows localized questions with expandable answers (or an empty state when no entries match). The FAQ remains available independently of Pet Chat eligibility and does not initialize or provision local models. Clinical entries remain governed by their review status.
 
 **Privacy.** Message content is never logged. With consent, beta builds log only scores and outcomes, so thresholds can be tuned without reading private messages.
 
@@ -402,7 +402,7 @@ To eliminate on-device indexing, the mobile app never builds or updates index st
 
 Local Chat is intended to answer from retrieved guideline text in a child-like voice. Retrieval and prompt instructions do not verify the generated answer: the app does not establish that each claim is accurate or supported by its citations. This remains an alpha-only experience; see the [output-guard removal note](advisor_output_guard.md).
 
-This local conversation view is distinct from the FAQ fallback, which is `FaqContent` embedded in `AskScreen` whenever `LOCAL_AI_ALPHA` is off or the resolved inference backend is disabled. The app does not render local Chat in a reduced mode or automatically switch to the cloud Advisor.
+This local conversation view is distinct from the FAQ, which remains available in its existing tab and does not depend on local inference. Unsupported devices do not expose Pet Chat or automatically switch to the cloud Advisor.
 
 **Flow.**
 
@@ -423,7 +423,7 @@ This local conversation view is distinct from the FAQ fallback, which is `FaqCon
 - **Clinical & Medical Queries (Mandatory RAG):** When a question involves medication (PrEP/PEP, ARVs), dosing, symptoms, exposures, or lab tests, RAG retrieval is mandatory. The query is embedded and matched against the precomputed Zvec hybrid collection (`knowledge_corpus.zvec`).
 - **Anti-Hallucination Deferral:** If a clinical/medical query yields no verified guideline passages meeting the confidence threshold ($L_2$ cosine similarity $\ge 0.70$), the model is strictly **forbidden from improvising medical advice**. It must output an explicit clinical deferral pointing to a clinic or doctor (*"Mình chưa có tài liệu y tế được duyệt cho câu hỏi này. Bạn hãy trao đổi trực tiếp với bác sĩ hoặc phòng khám nhé!"*).
 
-**Fallbacks.** The FAQ content can also support authored answers within the local-chat pipeline where applicable. The reviewed FAQ fallback itself is `FaqContent` embedded in `AskScreen`, not a standalone screen. When both alpha and backend gates pass, Chat remains in model setup until required models and knowledge assets pass readiness checks; if either gate fails, the same screen shows the FAQs instead. The app does not automatically switch to the cloud Advisor.
+**Fallbacks.** The FAQ content can also support authored answers within the local-chat pipeline where applicable. The reviewed FAQ is the existing in-app FAQ tab. On supported devices, the Pet Chat mode remains in setup until required models and knowledge assets pass readiness checks; unsupported devices do not expose Pet Chat. The app does not automatically switch to the cloud Advisor.
 
 **Pet memory.** The pet remembers the user through small label records, never raw words. The design adapts the first half of Reflective Memory Management ([Tan et al., ACL 2025](https://arxiv.org/abs/2503.08026)), which summarizes each session into topic memories and merges them with existing ones. It drops the second half, a reranker trained by reinforcement learning from the model's own citations, because that needs a model that cites reliably and training on each phone. Nicknames, favorites and how the user wants to be addressed in Vietnamese are memory records too, because pronouns carry so much of the tone. Everything stays on the phone and in the user's encrypted backup. Nothing goes to the Advisor unless the user shares it as a structured summary.
 
@@ -509,9 +509,9 @@ The AI Advisor is an optional, consent-based cloud assistant for questions the l
 **Gateway.** The app never calls an AI vendor directly. It talks to a thin Go backend we control (Go, MySQL, Qdrant, Genkit), which:
 
 - checks the user's consent tier and refuses anything not consented to;
-- strips identifiers before anything leaves our servers;
+- receives the question after deterministic on-device redaction; when the front-door router is enabled, sends that redacted question to Google's Decisions API for intent classification;
 - keeps vendor keys off the phone and lets us switch or combine vendors without an app update;
-- logs events and errors, never message text.
+- logs bounded events and outcomes, never message text, Decision request bodies, or returned model text.
 
 The Go gateway's HTTP API listener uses separate `HTTP_HOST` and `HTTP_PORT` settings. A blank
 `HTTP_HOST` listens on all interfaces; `HTTP_PORT` defaults to `8080` and must be between `1` and
@@ -519,31 +519,66 @@ The Go gateway's HTTP API listener uses separate `HTTP_HOST` and `HTTP_PORT` set
 container listener port; keep `HTTP_HOST` blank so the container accepts published traffic.
 
 **Current backend model routing and retrieval.** The Go backend composes named operation services
-through `BuildModels` and provider strategies. Rewrite, answer generation, embeddings, and optional
-reranking can select `googleai` or `openai` independently using `REWRITE_PROVIDER`,
-`GENERATE_PROVIDER`, `EMBED_PROVIDER`, and `RERANK_PROVIDER`. The Google AI Studio route uses
+through `BuildModels` and provider strategies. Rewrite, answer generation, and embeddings select
+`googleai` or `openai` independently using `REWRITE_PROVIDER`, `GENERATE_PROVIDER`, and
+`EMBED_PROVIDER`. Optional retrieval reranking is independently selected with `RERANK_PROVIDER`,
+and the front-door intent router with `ADVISOR_ROUTER_PROVIDER`; both Decision 1 integrations call
+Google's Decisions API directly and have separate model settings. The Google AI Studio route uses
 `GEMINI_API_KEY`; compatible endpoints use the existing `CHAT_*` and `EMBED_*` credentials. Rewrite
 and answer generation have separate model and generation settings. Query and passage embeddings
 share one provider, model, and vector dimension, although retrieval-specific task options may differ.
 
-The call direction is `Advisor Pipeline → operation service → ChatModel → selected Genkit provider`.
-The pipeline owns the overall sequence; the services own their prompts and typed output contracts;
-`ChatModel` executes the named model profiles. Retrieval uses Qdrant dense and sparse search fused
-with reciprocal rank fusion (RRF). When enabled, `RerankService` sends a bounded set of the fused
-candidate passages to `ChatModel.Rerank`, then maps the returned ranking back to those candidates
-before answer generation. In the AI Studio example, this uses `googleai/gemma-4-26b-a4b-it`, a
-general instruction model prompted to assess relevance—not Google's dedicated Ranking API.
+The medical pipeline call direction is `Advisor Pipeline → operation service → ChatModel → selected
+Genkit provider`; `DecisionReranker` is a direct Google Decisions API call after Qdrant RRF, not a
+prompt-based `ChatModel.Rerank` operation. The pipeline owns orchestration, and the typed services
+own the Genkit prompts and output contracts. Retrieval uses Qdrant dense and sparse search fused
+with reciprocal rank fusion (RRF) before the optional reranker maps choice probabilities back to
+the bounded fused candidates.
 
-Reranking is opt-in: an unset `RERANK_PROVIDER` leaves the fused Qdrant order unchanged.
-`RERANK_MAX_CANDIDATES` limits passages sent to the model, while `RERANK_TOP_N` limits the ranked
-passages passed to answer generation. Errors or malformed rankings fail soft to Qdrant's fused
-order. Model relevance scores are heuristic, not calibrated probabilities; any `RERANK_MIN_SCORE`
-threshold must be tuned for the selected model. The former HTTP settings `RERANK_URL`,
-`RERANK_API_KEY`, and `RERANK_STYLE` are retired; migration requires provider/model configuration.
+**Decision — optional Gemini Decision 1 front-door intent router.** Keep routing disabled by
+default, independently from retrieval reranking, until both the backend setting
+(`ADVISOR_ROUTER_PROVIDER=google_decisions`, `ADVISOR_ROUTER_MODEL=gemini-decision-1`) and the
+Flutter build flag (`ADVISOR_ROUTER_ENABLED=true`) are enabled after consent and data-handling
+review. For eligible, consented online Advisor requests, classify the locally redacted question
+into one closed-set category: greeting, casual chat, profanity, prompt attack, suicidal intent, app
+help, or medical. This happens at the HTTP boundary after authentication, consent, and per-request
+throttles, but before monthly usage accounting. Greeting/chat/profanity/prompt-attack return fixed
+bilingual templates; app-help opens the existing FAQ; suicidal intent opens the existing crisis
+Help route; only medical questions enter retrieval and answer generation. Both JSON and SSE expose
+the same route discriminator (`answer`, `template`, `help`, or `faq`), with `topic=crisis` on Help
+actions. Nonmedical routes do not consume the monthly Advisor allowance, but every category remains
+subject to per-IP/per-user request throttles, and the classifier call may incur Google usage or cost.
+In router-enabled online mode, the redacted question, including crisis content, is sent to Google
+for classification and must be covered by explicit disclosure. The Advisor client does not locally
+route crisis messages: when cloud routing is disabled, the backend's deterministic urgent-question
+check runs before answer generation; if routing is enabled but unavailable, the request fails closed
+and does not fall through to medical generation or monthly usage. There is no on-device crisis
+fallback when the gateway is unavailable.
+
+**Decision — mandatory RAG-Fusion.** For in-scope questions, the pipeline always attempts query
+rewriting, validates bounded bilingual variants, and searches the original question as an
+independent anchor alongside those variants. Each query uses the existing Qdrant dense+sparse
+hybrid search; weighted RRF (original weight 2, generated-query weight 1, `k=60`) fuses every
+successful result list. A failed or invalid rewrite falls back to the original anchor for runtime
+resilience, not as a configurable retrieval mode. Existing emergency/off-topic handling and
+partial-search behavior remain. The optional reranker is downstream and never gates fusion.
+
+Reranking is independently opt-in: an unset `RERANK_PROVIDER` leaves the fused Qdrant order
+unchanged. `RERANK_MAX_CANDIDATES` bounds passages sent to Decision 1, while `RERANK_TOP_N` limits
+the ranked passages passed to answer generation. API errors, policy blocks, timeouts, or malformed
+rankings fail soft to Qdrant's fused order. Choice probabilities are relative to the submitted
+candidate set, not calibrated across queries; leave `RERANK_MIN_SCORE` unset unless its threshold
+has been calibrated. The former HTTP settings `RERANK_URL`, `RERANK_API_KEY`, and `RERANK_STYLE`
+are retired; migration requires provider/model configuration.
 Changing the embedding provider, model, or dimension requires a fresh Qdrant collection and a full
 re-embedding before serving from the new index; vectors from different embedding spaces must not mix.
 
-**Minimization.** The Advisor receives structured summaries, such as "took 6 of 7 doses, 2 late, 9 days of supply left", and not the dose log or journal. Journal text is never sent unless the user turns that on. On the phone, a local model first removes names, places and similar details from any free text. The phone uses deterministic on-device regex and dictionary redaction (`AdvisorRedactor`), which strips phone numbers, emails, dates, @handles, URLs, and known user/clinic names locally without needing a heavy NER model.
+**Advisor waiting UI.** The temporary Advisor bubble uses a generic localized loading label whose
+punctuation cycles locally. It does not expose retrieval stages or generated explanations, and no
+progress-only model call or progress SSE event is used. The actual answer request retains its
+structured context; answer/error delivery and request cancellation are unchanged.
+
+**Minimization.** The Advisor receives a small structured summary, not the dose log or journal. Free text is redacted on the phone by deterministic regex and dictionary rules in `AdvisorRedactor`, which removes phone numbers, emails, dates, @handles, URLs, and known user/clinic names before the question is sent to the gateway. When cloud Decision 1 routing is enabled, this redacted question—including potentially sensitive or crisis content—is sent to Google for classification; the same disclosure and data-handling review must cover that use.
 
 **Memory.** Server-side memory is small and structured. A "what the Advisor remembers about me" screen lets users read, edit and delete entries. It is encrypted at rest, kept separate from backups, and deleted on withdrawal of consent. Stored memory is hosted in Vietnam if feasible, which the lawyer must confirm.
 
@@ -555,9 +590,9 @@ re-embedding before serving from the new index; vectors from different embedding
 - A fixed set of tricky cases (dosing, interactions, crisis messages) is tested before launch.
 - A "flag for human review" button shares only that conversation, with consent, so volunteers or clinicians can plug in later.
 
-**Vendor.** Open between Claude and GPT. Run the same Vietnamese PrEP question set through each candidate and compare accuracy, tone, retention terms and regional options. To our recollection both vendors do not train on API data by default and offer stricter retention terms to some customers. We have not verified this, and terms change, so check the current versions.
+**Vendor.** The answer-generation provider remains configurable through the backend's `GENERATE_PROVIDER` and `GENERATE_MODEL` settings and should be evaluated on the Vietnamese PrEP question set for accuracy, tone, retention terms, and regional options. This is separate from the optional intent router and retrieval reranker, which use Google's Gemini Decision 1 Decisions API when explicitly enabled. Verify current provider terms and data handling before deployment.
 
-**Cost.** The Advisor is the main running cost for a non-profit. It is rate-limited per user with a monthly cap, answers common questions from a cache, and can fall back to a cheaper model. The cap numbers are open (section 15).
+**Cost.** The Advisor is the main running cost for a non-profit. Medical answers are subject to the per-user monthly allowance; the front-door classifier runs before that accounting and may incur Google provider usage or cost even when it returns a fixed template or FAQ/Help action. Per-IP/per-user request throttles still apply to every route. Measure classifier cost separately from answer generation and set sustainable caps before rollout.
 
 **Corpus sources and `doc_type` precedence.** The Advisor corpus carries a `doc_type` on every document: `guideline`, `book`, `education` or `research`. Existing documents without the field are treated as `guideline`, so the current index keeps working without a re-index.
 
@@ -595,6 +630,7 @@ Vietnam's Personal Data Protection Law has applied since 1 January 2026, and Dec
 5. Whether an AI advisor giving individual guidance counts as medical advice or telemedicine.
 6. Wording rules for the app-store listings and in-app disclaimers.
 7. Retention periods the law requires us to keep after account deletion.
+8. Whether the consent text and transfer review adequately cover sending redacted, potentially sensitive or crisis questions to Google's Decision 1 service for classification.
 
 ## Corrections to the original specification
 
@@ -606,6 +642,7 @@ The original specification had fifteen problems, and each is resolved in this do
 | Edge Classifier | Original spec relied on Python-only GLiNER2.5-Decide with no mobile build | GLiNER is not in the current app. Deterministic `RuleSafetyRouter` remains active; the optional EmbeddingGemma 2 cosine safety net requires compatible reviewed vectors and a manifest entry, which the committed manifest does not include |
 | Memory | The 750 MB claim leaves out BGE-M3 | One model loaded at a time, with the budget measured |
 | Cloud tier privacy | Low-end phones send pet conversations to the cloud, contradicting the privacy promise, and `parseInputIntent` returns a hardcoded "casual\_chat" there | The pet uses a written phrase library with no cloud call. Detection falls back to language-free paths |
+| Cloud Advisor routing | Intent handling was unspecified and risked sending greeting, app-help, or crisis messages into answer generation | Optional Google Decision 1 triage classifies the redacted question before monthly usage; templates, FAQ, and Help routes bypass retrieval/generation, while medical questions retain the existing RAG pipeline |
 | iOS code | `controller.controller.binaryMessenger` | `controller.binaryMessenger` |
 | Android code | `activityManager.getMemory(...)` | `getMemoryInfo(...)` |
 | Android chipsets | Codename mapping looks wrong: `kalama` is Snapdragon 8 Gen 2, and 8 Gen 3 is `pineapple` (from memory, unverified). String matching on hardware names is brittle | Probe capability and measure speed on first run |
@@ -618,7 +655,7 @@ The original specification had fifteen problems, and each is resolved in this do
 | Legal basis | Decree 13/2023 | Personal Data Protection Law 2026 (section 12) |
 | Naming | Gaâmtachi in the text, `gametchi` in the channel and package | One name everywhere |
 
-The original model candidates were checked against Hugging Face. The current local text-generation artifact is VisionPsy2-850M, a Qwen3.5-based fine-tune; EmbeddingGemma 2 supplies the local retrieval embeddings. BGE-M3 remains an alternative server-side candidate. GLiNER is not part of the current app, and the bundled manifest does not enable the optional semantic safety net. Gemini 3.8 Flash was not checked, and the cloud vendor is now open between Claude and GPT.
+The original model candidates were checked against Hugging Face. The current local text-generation artifact is VisionPsy2-850M, a Qwen3.5-based fine-tune; EmbeddingGemma 2 supplies the local retrieval embeddings. BGE-M3 remains an alternative server-side candidate. GLiNER is not part of the current app, and the bundled manifest does not enable the optional semantic safety net. Gemini 3.8 Flash was not checked; cloud answer-generation provider/model selection is configurable, while optional Decision 1 classification and reranking are separate Google Decisions API operations.
 
 ## Roadmap, gates and evaluation
 

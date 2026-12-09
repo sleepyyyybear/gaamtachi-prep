@@ -70,7 +70,7 @@ void main() {
     expect(find.text('Your device is ready.'), findsOneWidget);
     expect(setupReady, isTrue);
     store.dispose();
-  }, skip: !kLocalAiAlphaEnabled);
+  });
 
   testWidgets('localizes the setup page in Vietnamese', (tester) async {
     final store = AppStore(
@@ -105,7 +105,7 @@ void main() {
     expect(find.text('Thiết bị của bạn đã sẵn sàng.'), findsOneWidget);
     expect(find.text('Tiếp tục'), findsNothing);
     store.dispose();
-  }, skip: !kLocalAiAlphaEnabled);
+  });
 
   testWidgets('shows generic localized setup and download progress', (
     tester,
@@ -153,7 +153,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     store.dispose();
-  }, skip: !kLocalAiAlphaEnabled);
+  });
 
   testWidgets('shows retry and does not continue when model setup fails', (
     tester,
@@ -180,7 +180,7 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
     expect(find.text('Continue'), findsNothing);
     store.dispose();
-  }, skip: !kLocalAiAlphaEnabled);
+  });
 
   testWidgets(
     'does not download models if the bundle fails compatibility checks',
@@ -213,14 +213,23 @@ void main() {
       expect(find.text('Continue'), findsNothing);
       store.dispose();
     },
-    skip: !kLocalAiAlphaEnabled,
   );
 
   testWidgets('shows an unavailable state without setup support', (
     tester,
   ) async {
     var setupAttempted = false;
-    final store = AppStore(seedDemo: false);
+    final store = AppStore(
+      seedDemo: false,
+      deviceProfile: const DeviceProfile(
+        platform: DevicePlatformKind.android,
+        totalMemoryMb: 4096,
+        hasArmDotProd: false,
+      ),
+      modelManifestJson: '{}',
+      installModelBundle: () async => setupAttempted = true,
+      isModelBundleInstalled: () async => true,
+    );
     await tester.pumpWidget(
       setupHost(
         store,
@@ -237,7 +246,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.text('On-device Gaâmtachi chat is not available in this build.'),
+      find.text('On-device Gaâmtachi chat is not available on this device.'),
       findsOneWidget,
     );
     expect(setupAttempted, isFalse);
@@ -245,13 +254,17 @@ void main() {
     store.dispose();
   });
 
-  testWidgets('default build does not start directly opened model setup', (
+  testWidgets('directly opened model setup runs without a build opt-in', (
     tester,
   ) async {
     var bundleInstalled = false;
     var modelsPrepared = false;
     final store = AppStore(
       seedDemo: false,
+      deviceProfile: const DeviceProfile(
+        platform: DevicePlatformKind.linux,
+        totalMemoryMb: 8192,
+      ),
       modelManifestJson: '{}',
       installModelBundle: () async {},
       isModelBundleInstalled: () async => true,
@@ -265,21 +278,18 @@ void main() {
             modelsPrepared = true;
             return true;
           },
+          verifyModels: (_) async => true,
         ),
       ),
     );
     await tester.pump();
     await tester.pump();
 
-    expect(bundleInstalled, isFalse);
-    expect(modelsPrepared, isFalse);
-    expect(
-      find.text('On-device Gaâmtachi chat is not available in this build.'),
-      findsOneWidget,
-    );
-    expect(find.text('Download and verify the language models'), findsNothing);
+    expect(bundleInstalled, isTrue);
+    expect(modelsPrepared, isTrue);
+    expect(find.text('Your device is ready.'), findsOneWidget);
     store.dispose();
-  }, skip: kLocalAiAlphaEnabled);
+  });
 
   testWidgets('missing sign-in provider keeps the user on the welcome screen', (
     tester,

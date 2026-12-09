@@ -84,17 +84,18 @@ void main() {
   });
 
   group('store', () {
-    test('Advisor: a second-net hit opens help and nothing is sent', () async {
+    test('Advisor: a second-net crisis hit is sent for remote handling', () async {
       final adv = FakeAdvisor();
       final s = AppStore(
         advisor: adv,
         semantic: CosineSafetyNet(model: bow, reference: await refs()),
         seedDemo: false,
       );
+      s.setConsent('advisor', true);
       final route = await s.sendAdvisor('honestly nobody would notice if I disappeared forever');
-      expect(route, R.help);
-      expect(adv.calls, 0);
-      expect(s.takePendingHelpTopic(), isNotNull);
+      expect(route, kStay);
+      expect(adv.calls, 1);
+      expect(s.takePendingHelpTopic(), isNull);
       s.dispose();
     });
 

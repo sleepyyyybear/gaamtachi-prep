@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app/routes.dart';
+import '../app/navigation_coordinator.dart';
 import '../app/theme.dart';
 import '../l10n/l10n.dart';
 import '../content/help_topics.dart';
@@ -44,8 +45,15 @@ Color _line(BuildContext c) => _dark(c) ? WColors.darkLine : WColors.line;
 
 void wGo(BuildContext context, String? route) {
   if (route == null || route == kStay) return;
+  final coordinator = NavigationCoordinator.maybeOf(context);
   if (route == kBack) {
-    Navigator.of(context).maybePop();
+    if (coordinator == null) {
+      Navigator.of(context).maybePop();
+    } else {
+      unawaited(coordinator.maybePop(context));
+    }
+  } else if (coordinator != null) {
+    unawaited(coordinator.pushNamed(context, route));
   } else {
     Navigator.of(context).pushNamed(route);
   }
@@ -86,7 +94,7 @@ class WScaffold extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: back ? const BackButton() : null,
+        leading: back ? BackButton(onPressed: () => wGo(context, kBack)) : null,
         title: Text(context.tr(title)),
         actions: [
           if (help)
@@ -163,7 +171,7 @@ class WBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     return NavigationBar(
       selectedIndex: index,
-      onDestinationSelected: (i) => Navigator.of(context).pushNamed(_routes[i]),
+      onDestinationSelected: (i) => wGo(context, _routes[i]),
       destinations: [
         NavigationDestination(
           icon: const Icon(Icons.home_outlined),
@@ -541,11 +549,13 @@ class WTabs extends StatelessWidget {
     this.index = 0,
     this.routes = const <String?>[],
     this.icons = const <IconData>[],
+    this.onSelected,
   });
   final List<String> labels;
   final int index;
   final List<String?> routes;
   final List<IconData> icons;
+  final ValueChanged<int>? onSelected;
 
   Widget _label(BuildContext context, int i) {
     final hasIcon = i < icons.length;
@@ -586,8 +596,10 @@ class WTabs extends StatelessWidget {
                       padding: icons.isEmpty ? null : EdgeInsets.zero,
                     ),
                     onPressed: i < routes.length && routes[i] != null
-                        ? () => Navigator.of(context).pushNamed(routes[i]!)
-                        : null,
+                        ? () => wGo(context, routes[i])
+                        : onSelected == null
+                        ? null
+                        : () => onSelected!(i),
                     child: _label(context, i),
                   ),
           ),
@@ -971,9 +983,10 @@ class WMissionSteps extends StatelessWidget {
 // ---- chat -----------------------------------------------------------------
 
 class WMsg {
-  const WMsg(this.who, this.text);
+  const WMsg(this.who, this.text, {this.advisorLoading = false});
   final String who; // pet | me | ai
   final String text;
+  final bool advisorLoading;
 }
 
 class WChat extends StatelessWidget {
@@ -999,10 +1012,12 @@ class WChat extends StatelessWidget {
                   : _card(context),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Text(
-              m.who == 'me' ? m.text : context.tr(m.text),
-              style: TextStyle(color: _ink(context)),
-            ),
+            child: m.advisorLoading
+                ? const _WAdvisorLoadingText()
+                : Text(
+                    m.who == 'me' ? m.text : context.tr(m.text),
+                    style: TextStyle(color: _ink(context)),
+                  ),
           ),
         ),
     ],
@@ -1017,8 +1032,57 @@ class WChatLive extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
     final list = channel == 'ai' ? s.aiChat : s.petChat;
-    return WChat([for (final m in list) WMsg(m.who, m.text)]);
+    return WChat([
+      for (var index = 0; index < list.length; index++)
+        WMsg(
+          list[index].who,
+          list[index].text,
+          advisorLoading:
+              channel == 'ai' &&
+              list[index].who == 'ai' &&
+              s.advisorBusy &&
+              index == list.length - 1,
+        ),
+    ]);
   }
+}
+
+class _WAdvisorLoadingText extends StatefulWidget {
+  const _WAdvisorLoadingText();
+
+  @override
+  State<_WAdvisorLoadingText> createState() => _WAdvisorLoadingTextState();
+}
+
+class _WAdvisorLoadingTextState extends State<_WAdvisorLoadingText> {
+  Timer? _timer;
+  int _periods = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 450), (_) {
+      setState(() => _periods = (_periods + 1) % 5);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: context.tr('Thinking'),
+    liveRegion: true,
+    child: ExcludeSemantics(
+      child: Text(
+        '${context.tr('Thinking')}${List.filled(_periods, '.').join()}',
+        style: TextStyle(color: _ink(context)),
+      ),
+    ),
+  );
 }
 
 /// Text box + mic + send. Mic sits left of Send. Sending runs the safety
@@ -1072,33 +1136,44 @@ class _WInputBarState extends State<WInputBar> {
   }
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      if (widget.mic)
-        IconButton(
-          tooltip: context.tr('Voice input'),
-          onPressed: widget.enabled ? () => wGo(context, R.askListening) : null,
-          icon: const Icon(Icons.mic_none),
-        ),
-      Expanded(
-        child: TextField(
-          controller: _c,
-          enabled: widget.enabled,
-          onSubmitted: (_) => _send(),
-          decoration: InputDecoration(
-            hintText: context.tr(widget.hint),
-            border: const OutlineInputBorder(),
-            isDense: true,
+  Widget build(BuildContext context) {
+    final s = StoreScope.of(context);
+    final canCancel = widget.channel == 'ai' && s.advisorCanCancel;
+    final advisorBusy = widget.channel == 'ai' && s.advisorBusy;
+    return Row(
+      children: [
+        if (widget.mic)
+          IconButton(
+            tooltip: context.tr('Voice input'),
+            onPressed: widget.enabled
+                ? () => wGo(context, R.askListening)
+                : null,
+            icon: const Icon(Icons.mic_none),
+          ),
+        Expanded(
+          child: TextField(
+            controller: _c,
+            enabled: widget.enabled,
+            onSubmitted: (_) => _send(),
+            decoration: InputDecoration(
+              hintText: context.tr(widget.hint),
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
           ),
         ),
-      ),
-      IconButton(
-        tooltip: context.tr('Send'),
-        onPressed: widget.enabled ? _send : null,
-        icon: const Icon(Icons.send),
-      ),
-    ],
-  );
+        IconButton(
+          tooltip: context.tr(canCancel ? 'Cancel request' : 'Send'),
+          onPressed: canCancel
+              ? s.cancelAdvisor
+              : widget.enabled && !advisorBusy
+              ? _send
+              : null,
+          icon: Icon(canCancel ? Icons.stop : Icons.send),
+        ),
+      ],
+    );
+  }
 }
 
 /// Listening bar. Stop puts the transcript in the chat box and goes back.
@@ -1137,7 +1212,7 @@ class _WListeningState extends State<WListening> {
   void _close() {
     if (_closing) return;
     _closing = true;
-    Navigator.of(context).maybePop();
+    wGo(context, kBack);
   }
 
   String _message(AppStore s) {

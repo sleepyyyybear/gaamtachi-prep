@@ -1,8 +1,9 @@
 // Generated screens (layout + interactions). Interactions call the store, which appends events.
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
-import '../../models/device_profile.dart';
 import '../../store/app_store.dart';
 import '../kit.dart';
 import 'faq.dart';
@@ -16,54 +17,15 @@ const _featureTabIcons = <IconData>[
 ];
 
 /// Chat: Gaâmtachi
-class AskScreen extends StatefulWidget {
-  const AskScreen({
-    super.key,
-    this.installBundle,
-    this.prepareModels,
-    this.verifyModels,
-  });
-
-  final Future<void> Function(AppStore store)? installBundle;
-  final Future<bool> Function(AppStore store)? prepareModels;
-  final Future<bool> Function(AppStore store)? verifyModels;
-
-  @override
-  State<AskScreen> createState() => _AskScreenState();
-}
-
-class _AskScreenState extends State<AskScreen> {
-  bool _initialized = false;
-  bool _ready = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_initialized) return;
-    _initialized = true;
-    final store = StoreScope.of(context);
-    _ready =
-        kLocalAiAlphaEnabled &&
-        store.supportsDeviceModelSetup &&
-        store.llm?.isLoaded == true &&
-        store.rag != null;
-  }
-
-  void _onReady() {
-    if (mounted) setState(() => _ready = true);
-  }
+class AskScreen extends StatelessWidget {
+  const AskScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final store = StoreScope.of(context);
-    final faqOnly =
-        !kLocalAiAlphaEnabled ||
-        store.inferenceBackend == LlmBackendType.disabled;
     return WScaffold(
-      title: faqOnly ? 'Frequently asked questions' : 'Chat: Gaâmtachi',
+      title: 'Frequently asked questions',
       nav: 1,
       help: true,
-      bottom: _ready ? [WInputBar('Ask Gaâmtachi…', channel: 'pet')] : const [],
       children: [
         WTabs(
           ['Room', 'Chat', 'Shop', 'Rewards'],
@@ -72,34 +34,13 @@ class _AskScreenState extends State<AskScreen> {
           icons: _featureTabIcons,
         ),
         WTabs(
-          [faqOnly ? 'FAQs' : 'Gaâmtachi', 'AI Advisor'],
+          ['FAQs', 'Chat'],
           index: 0,
-          routes: [R.ask, R.advisorChat],
+          routes: [null, R.advisorChat],
         ),
-        if (faqOnly)
-          const FaqContent()
-        else if (_ready)
-          WChatLive('pet')
-        else
-          ModelSetupPanel(
-            installBundle: widget.installBundle,
-            prepareModels: widget.prepareModels,
-            verifyModels: widget.verifyModels,
-            onReady: _onReady,
-          ),
+        const FaqContent(),
         WLink('Ask the AI Advisor', to: R.advisorConsent),
         WLink('Find my clinic', to: R.clinicList),
-        if (_ready) ...[
-          WProto(
-            'Prototype: switch internet off',
-            to: R.askOffline,
-            act: (c) {
-              StoreScope.of(c).toggleOnline(false);
-              return null;
-            },
-          ),
-          WProto('Prototype: mic is listening', to: R.askListening),
-        ],
       ],
     );
   }
@@ -112,8 +53,7 @@ class AskListeningScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    final hasModel =
-        kLocalAiAlphaEnabled && s.llm?.isLoaded == true && s.rag != null;
+    final hasModel = s.llm?.isLoaded == true && s.rag != null;
 
     return WScaffold(
       title: 'Chat: Gaâmtachi, listening',
@@ -135,8 +75,8 @@ class AskListeningScreen extends StatelessWidget {
           icons: _featureTabIcons,
         ),
         WTabs(
-          ['Gaâmtachi', 'AI Advisor'],
-          index: 0,
+          ['FAQs', 'Chat'],
+          index: 1,
           routes: [R.ask, R.advisorChat],
         ),
         if (hasModel) ...[
@@ -162,8 +102,7 @@ class AskOfflineScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    final hasModel =
-        kLocalAiAlphaEnabled && s.llm?.isLoaded == true && s.rag != null;
+    final hasModel = s.llm?.isLoaded == true && s.rag != null;
 
     return WScaffold(
       title: 'Chat: Gaâmtachi (offline)',
@@ -185,8 +124,8 @@ class AskOfflineScreen extends StatelessWidget {
           icons: _featureTabIcons,
         ),
         WTabs(
-          ['Gaâmtachi', 'AI Advisor'],
-          index: 0,
+          ['FAQs', 'Chat'],
+          index: 1,
           routes: [R.ask, R.advisorChat],
         ),
         WNote(
@@ -225,14 +164,19 @@ class AdvisorConsentScreen extends StatelessWidget {
           children: [
             WS('What it sees'),
             WP(
-              'Your question, with phone numbers, emails and links removed, and a short summary: your regimen and streak. Please do not type your name or where you live.',
+              'Your question after the app removes phone numbers, emails, links and names it already knows, plus a short summary of your regimen and streak. It is sent to our Advisor gateway when you ask online, including potentially sensitive or crisis content. Redaction can miss an unfamiliar name or place, so please do not type your name or where you live.',
+            ),
+            WP(
+              'If cloud Decision 1 routing is enabled for this build, Google also classifies the redacted question. This classification may incur Google usage or cost even when no answer is generated and no monthly Advisor question is used.',
             ),
           ],
         ),
         WCard(
           children: [
             WS('What it never sees'),
-            WP('Your dose log, your journal, your name and your phone number.'),
+            WP(
+              'Your dose log, your journal, or your sign-in account name and phone number.',
+            ),
           ],
         ),
         WCard(
@@ -256,19 +200,100 @@ class AdvisorConsentScreen extends StatelessWidget {
 }
 
 /// Chat: AI Advisor
-class AdvisorChatScreen extends StatelessWidget {
-  const AdvisorChatScreen({super.key});
+class AdvisorChatScreen extends StatefulWidget {
+  const AdvisorChatScreen({
+    super.key,
+    this.installBundle,
+    this.prepareModels,
+    this.verifyModels,
+  });
+
+  final Future<void> Function(AppStore store)? installBundle;
+  final Future<bool> Function(AppStore store)? prepareModels;
+  final Future<bool> Function(AppStore store)? verifyModels;
+
+  @override
+  State<AdvisorChatScreen> createState() => _AdvisorChatScreenState();
+}
+
+class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
+  AppStore? _store;
+  bool _initialized = false;
+  bool _petMode = false;
+  bool _petReady = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final store = StoreScope.of(context);
+    if (!identical(_store, store)) {
+      _store?.removeListener(_onStoreChanged);
+      _store = store;
+      store.addListener(_onStoreChanged);
+    }
+    if (!_initialized) {
+      _initialized = true;
+      _petReady =
+          store.deviceProfile.isSupportedForLlm &&
+          store.llm?.isLoaded == true &&
+          store.rag != null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _store?.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  void _onStoreChanged() {
+    final store = _store;
+    if (!mounted || !_petMode || store == null || store.petSessionActive) {
+      return;
+    }
+    setState(() {
+      _petMode = false;
+      _petReady = false;
+    });
+  }
+
+  void _selectMode(int index) {
+    final store = StoreScope.of(context);
+    if (index == 1) {
+      store.beginPetSession();
+      setState(() => _petMode = true);
+      return;
+    }
+    setState(() => _petMode = false);
+    unawaited(store.unloadPetResources());
+  }
+
+  void _onPetReady() {
+    if (!mounted || !_petMode || _store?.petSessionActive != true) return;
+    setState(() => _petReady = true);
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
+    final petAvailable = s.deviceProfile.isSupportedForLlm;
+    final petReady = _petReady || (s.llm?.isLoaded == true && s.rag != null);
     return WScaffold(
-      title: 'Chat: AI Advisor',
+      title: _petMode ? 'Chat: Gaâmtachi' : 'Chat: AI Advisor',
       nav: 1,
       help: true,
-      bottom: [
-        WInputBar('Ask the Advisor…', mic: true, enabled: true, channel: 'ai'),
-      ],
+      bottom: _petMode
+          ? petReady
+                ? [WInputBar('Ask Gaâmtachi…', channel: 'pet')]
+                : const []
+          : [
+              WInputBar(
+                'Ask the Advisor…',
+                mic: true,
+                enabled: true,
+                channel: 'ai',
+              ),
+            ],
       children: [
         WTabs(
           ['Room', 'Chat', 'Shop', 'Rewards'],
@@ -277,27 +302,49 @@ class AdvisorChatScreen extends StatelessWidget {
           icons: _featureTabIcons,
         ),
         WTabs(
-          ['Gaâmtachi', 'AI Advisor'],
+          ['FAQs', 'Chat'],
           index: 1,
-          routes: [R.ask, R.advisorChat],
+          routes: [R.ask, null],
         ),
-        WNote('AI Advisor · not a doctor', tone: 'info'),
-        WChatLive('ai'),
-        WAdvisorFeedback(),
-        WS(
-          tr('Questions left this month: {advisorQuestionsLeft}', {
-            'advisorQuestionsLeft': s.advisorQuestionsLeft,
-          }),
+        WTabs(
+          petAvailable ? ['AI Advisor', 'Gaâmtachi'] : ['AI Advisor'],
+          index: _petMode && petAvailable ? 1 : 0,
+          onSelected: petAvailable
+              ? _selectMode
+              : null,
         ),
-        WLink('What the Advisor remembers', to: R.advisorMemory),
-        WProto(
-          'Prototype: switch internet off',
-          to: R.advisorOffline,
-          act: (c) {
-            StoreScope.of(c).toggleOnline(false);
-            return null;
-          },
-        ),
+        if (_petMode && petAvailable) ...[
+          if (petReady) ...[
+            WChatLive('pet'),
+          ] else
+            ModelSetupPanel(
+              installBundle: widget.installBundle,
+              prepareModels: widget.prepareModels,
+              verifyModels: widget.verifyModels,
+              onReady: _onPetReady,
+            )
+        ] else ...[
+          WNote(
+            'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
+            tone: 'info',
+          ),
+          WChatLive('ai'),
+          WAdvisorFeedback(),
+          WS(
+            tr('Questions left this month: {advisorQuestionsLeft}', {
+              'advisorQuestionsLeft': s.advisorQuestionsLeft,
+            }),
+          ),
+          WLink('What the Advisor remembers', to: R.advisorMemory),
+          WProto(
+            'Prototype: switch internet off',
+            to: R.advisorOffline,
+            act: (c) {
+              StoreScope.of(c).toggleOnline(false);
+              return null;
+            },
+          ),
+        ],
       ],
     );
   }
@@ -331,13 +378,17 @@ class AdvisorOfflineScreen extends StatelessWidget {
           icons: _featureTabIcons,
         ),
         WTabs(
-          ['Gaâmtachi', 'AI Advisor'],
+          ['FAQs', 'Chat'],
           index: 1,
           routes: [R.ask, R.advisorChat],
         ),
         WNote(
           hasEdgeLlm ? 'On-device AI Active · Offline' : 'Needs internet',
           tone: hasEdgeLlm ? 'info' : 'warn',
+        ),
+        WNote(
+          'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
+          tone: 'info',
         ),
         WChatLive('ai'),
         if (!hasEdgeLlm) ...[

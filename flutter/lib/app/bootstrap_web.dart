@@ -68,6 +68,7 @@ Future<AppStore> openProductionStore() async {
       baseUrl: kAdvisorBaseUrl,
       token: session.token,
       onUnauthorized: session.expire,
+      cloudTriageEnabled: kAdvisorDecisionRouterEnabled,
     ),
     // The signed clinic list and settings are public data; the browser keeps them in memory
     // and fetches them again on each visit.

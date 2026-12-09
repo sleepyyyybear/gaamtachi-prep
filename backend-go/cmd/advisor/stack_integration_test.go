@@ -36,9 +36,9 @@ func TestAdvisorAskStackInProcess(t *testing.T) {
 	dsn := testkit.StartMySQL(t)
 	host, grpcPort, httpPort := testkit.StartQdrant(t)
 	stub := testkit.NewOpenAIStub(t, []float32{1, 0, 0},
-		`{"standalone":"persistent headache care","keywords":"persistent headache care","kind":"SYMPTOM"}`,
+		`{"standalone":"persistent headache care","queries":[],"keywords":"persistent headache care","kind":"OTHER"}`,
 		`{"answer":"Persistent headache care should follow clinical guidance.","used":[1]}`,
-		`{"standalone":"unmatched question","keywords":"unmatched question","kind":"OTHER"}`,
+		`{"standalone":"unmatched question","queries":[],"keywords":"unmatched question","kind":"OTHER"}`,
 	)
 	corpusSource := `---
 title: Headache care guide
@@ -77,7 +77,7 @@ Persistent headache care should follow clinical guidance.
 		ChatBaseURL: stub.BaseURL(), ChatAPIKey: "dummy-chat-key", ChatModel: "mock-chat",
 		EmbedBaseURL: stub.BaseURL(), EmbedAPIKey: "dummy-embed-key", EmbedModel: "mock-embed",
 		EmbedDim: 3, EmbedSendDimensions: true, EmbedInputTypeMode: "field",
-		RewriteEnabled: true, RetrieveK: 5, RerankTopN: 1,
+		RetrieveK: 5, RerankTopN: 1,
 		AdvisorTimeout: 15 * time.Second, SessionTTL: time.Hour, AdvisorMonthCap: 5,
 	}
 	g, _, queryService, rewriteService, embedService, _, err := llm.BuildModels(ctx, modelCfg)
@@ -85,11 +85,8 @@ Persistent headache care should follow clinical guidance.
 		t.Fatalf("create model client: %v", err)
 	}
 	pipeline := &advisor.Pipeline{
-		Embed: embedService, Search: index, Generate: queryService, Log: log,
+		Embed: embedService, Search: index, Rewrite: rewriteService, Generate: queryService, Log: log,
 		RetrieveK: modelCfg.RetrieveK, TopN: modelCfg.RerankTopN,
-	}
-	if modelCfg.RewriteEnabled {
-		pipeline.Rewrite = rewriteService
 	}
 	asker := flows.Define(g, pipeline)
 	identityKey := []byte(strings.Repeat("k", 32))

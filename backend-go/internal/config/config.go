@@ -43,16 +43,18 @@ type Config struct {
 	ChatModel   string
 
 	// Named Genkit operations.
-	RewriteProvider     string
-	RewriteModel        string
-	RewriteTemperature  float64
-	RewriteMaxTokens    int
-	GenerateProvider    string
-	GenerateModel       string
-	GenerateTemperature float64
-	GenerateMaxTokens   int
-	GeminiAPIKey        string
-	GeminiBaseURL       string
+	RewriteProvider       string
+	RewriteModel          string
+	RewriteTemperature    float64
+	RewriteMaxTokens      int
+	GenerateProvider      string
+	GenerateModel         string
+	GenerateTemperature   float64
+	GenerateMaxTokens     int
+	GeminiAPIKey          string
+	GeminiBaseURL         string
+	AdvisorRouterProvider string
+	AdvisorRouterModel    string
 
 	// Embeddings.
 	EmbedProvider        string
@@ -68,8 +70,6 @@ type Config struct {
 	// Optional model-backed reranking.
 	RerankProvider      string
 	RerankModel         string
-	RerankTemperature   float64
-	RerankMaxTokens     int
 	RerankMaxCandidates int
 	RerankTopN          int
 	RerankMinScore      *float64
@@ -81,9 +81,8 @@ type Config struct {
 	QdrantTLS        bool
 	QdrantCollection string
 
-	// Retrieval and pipeline switches.
+	// Retrieval.
 	RetrieveK         int
-	RewriteEnabled    bool
 	GroundingMinScore float64 // 0 = measured and logged only
 }
 
@@ -171,16 +170,18 @@ func Load() (*Config, error) {
 		ChatAPIKey:  str("CHAT_API_KEY", ""),
 		ChatModel:   str("CHAT_MODEL", ""),
 
-		RewriteProvider:     str("REWRITE_PROVIDER", "openai"),
-		RewriteModel:        str("REWRITE_MODEL", str("CHAT_MODEL", "")),
-		RewriteTemperature:  decimal("REWRITE_TEMPERATURE", 0),
-		RewriteMaxTokens:    num("REWRITE_MAX_TOKENS", 250),
-		GenerateProvider:    str("GENERATE_PROVIDER", "openai"),
-		GenerateModel:       str("GENERATE_MODEL", str("CHAT_MODEL", "")),
-		GenerateTemperature: decimal("GENERATE_TEMPERATURE", 0.2),
-		GenerateMaxTokens:   num("GENERATE_MAX_TOKENS", 700),
-		GeminiAPIKey:        str("GEMINI_API_KEY", ""),
-		GeminiBaseURL:       str("GEMINI_BASE_URL", ""),
+		RewriteProvider:       str("REWRITE_PROVIDER", "openai"),
+		RewriteModel:          str("REWRITE_MODEL", str("CHAT_MODEL", "")),
+		RewriteTemperature:    decimal("REWRITE_TEMPERATURE", 0),
+		RewriteMaxTokens:      num("REWRITE_MAX_TOKENS", 250),
+		GenerateProvider:      str("GENERATE_PROVIDER", "openai"),
+		GenerateModel:         str("GENERATE_MODEL", str("CHAT_MODEL", "")),
+		GenerateTemperature:   decimal("GENERATE_TEMPERATURE", 0.2),
+		GenerateMaxTokens:     num("GENERATE_MAX_TOKENS", 700),
+		GeminiAPIKey:          str("GEMINI_API_KEY", ""),
+		GeminiBaseURL:         str("GEMINI_BASE_URL", ""),
+		AdvisorRouterProvider: str("ADVISOR_ROUTER_PROVIDER", ""),
+		AdvisorRouterModel:    str("ADVISOR_ROUTER_MODEL", ""),
 
 		EmbedProvider:        str("EMBED_PROVIDER", "openai"),
 		EmbedBaseURL:         str("EMBED_BASE_URL", ""),
@@ -194,10 +195,8 @@ func Load() (*Config, error) {
 
 		RerankProvider:      str("RERANK_PROVIDER", ""),
 		RerankModel:         str("RERANK_MODEL", ""),
-		RerankTemperature:   decimal("RERANK_TEMPERATURE", 0),
-		RerankMaxTokens:     num("RERANK_MAX_TOKENS", 256),
-		RerankMaxCandidates: num("RERANK_MAX_CANDIDATES", 20),
-		RerankTopN:          num("RERANK_TOP_N", 5),
+		RerankMaxCandidates: num("RERANK_MAX_CANDIDATES", 30),
+		RerankTopN:          num("RERANK_TOP_N", 6),
 
 		QdrantHost:       str("QDRANT_HOST", "localhost"),
 		QdrantPort:       num("QDRANT_GRPC_PORT", 6334),
@@ -205,8 +204,7 @@ func Load() (*Config, error) {
 		QdrantTLS:        boolean("QDRANT_TLS", false),
 		QdrantCollection: str("QDRANT_COLLECTION", "guidelines"),
 
-		RetrieveK:      num("RETRIEVE_K", 30),
-		RewriteEnabled: boolean("REWRITE_ENABLED", true),
+		RetrieveK: num("RETRIEVE_K", 30),
 	}
 	if c.EmbedDim <= 0 {
 		errs = append(errs, errors.New("EMBED_DIM is required and must be positive"))
@@ -249,16 +247,24 @@ func Load() (*Config, error) {
 			needsGemini = true
 		}
 	}
+	needsDecisionAPI, needsAdvisorRouter := false, false
 	if c.RerankProvider != "" {
-		if providerValid("RERANK_PROVIDER", c.RerankProvider) {
-			if c.RerankModel == "" {
-				errs = append(errs, errors.New("RERANK_MODEL is required when RERANK_PROVIDER is selected"))
+		if c.RerankProvider != "google_decisions" {
+			errs = append(errs, errors.New("RERANK_PROVIDER must be empty or google_decisions"))
+		} else {
+			needsDecisionAPI = true
+			if c.RerankModel != "gemini-decision-1" {
+				errs = append(errs, errors.New("RERANK_MODEL must be gemini-decision-1 when RERANK_PROVIDER=google_decisions"))
 			}
-			switch c.RerankProvider {
-			case "openai":
-				needsOpenAIChat = true
-			case "googleai":
-				needsGemini = true
+		}
+	}
+	if c.AdvisorRouterProvider != "" {
+		if c.AdvisorRouterProvider != "google_decisions" {
+			errs = append(errs, errors.New("ADVISOR_ROUTER_PROVIDER must be empty or google_decisions"))
+		} else {
+			needsAdvisorRouter = true
+			if c.AdvisorRouterModel != "gemini-decision-1" {
+				errs = append(errs, errors.New("ADVISOR_ROUTER_MODEL must be gemini-decision-1 when ADVISOR_ROUTER_PROVIDER=google_decisions"))
 			}
 		}
 	}
@@ -278,14 +284,20 @@ func Load() (*Config, error) {
 			errs = append(errs, errors.New("EMBED_API_KEY is required when embeddings use openai"))
 		}
 	}
-	if needsGemini && c.GeminiAPIKey == "" {
-		errs = append(errs, errors.New("GEMINI_API_KEY is required when a model operation uses googleai"))
+	if c.GeminiAPIKey == "" {
+		if needsDecisionAPI {
+			errs = append(errs, errors.New("GEMINI_API_KEY is required when RERANK_PROVIDER=google_decisions"))
+		} else if needsAdvisorRouter {
+			errs = append(errs, errors.New("GEMINI_API_KEY is required when ADVISOR_ROUTER_PROVIDER=google_decisions"))
+		} else if needsGemini {
+			errs = append(errs, errors.New("GEMINI_API_KEY is required when a model operation uses googleai"))
+		}
 	}
-	if c.RewriteMaxTokens < 1 || c.GenerateMaxTokens < 1 || c.RerankMaxTokens < 1 {
-		errs = append(errs, errors.New("REWRITE_MAX_TOKENS, GENERATE_MAX_TOKENS and RERANK_MAX_TOKENS must be at least 1"))
+	if c.RewriteMaxTokens < 1 || c.GenerateMaxTokens < 1 {
+		errs = append(errs, errors.New("REWRITE_MAX_TOKENS and GENERATE_MAX_TOKENS must be at least 1"))
 	}
-	if !validTemperature(c.RewriteTemperature) || !validTemperature(c.GenerateTemperature) || !validTemperature(c.RerankTemperature) {
-		errs = append(errs, errors.New("REWRITE_TEMPERATURE, GENERATE_TEMPERATURE and RERANK_TEMPERATURE must be finite numbers from 0 to 2"))
+	if !validTemperature(c.RewriteTemperature) || !validTemperature(c.GenerateTemperature) {
+		errs = append(errs, errors.New("REWRITE_TEMPERATURE and GENERATE_TEMPERATURE must be finite numbers from 0 to 2"))
 	}
 
 	if v := strings.TrimSpace(os.Getenv("IDENTITY_HMAC_KEY")); v == "" {

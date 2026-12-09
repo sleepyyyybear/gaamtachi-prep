@@ -85,17 +85,18 @@ func run(ctx context.Context, cmd string, args []string) error {
 }
 
 func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.Store, idx *search.Index) error {
+	classifier, err := llm.BuildAdvisorClassifier(cfg)
+	if err != nil {
+		return err
+	}
 	g, _, queryService, rewriteService, embedService, rerankService, err := llm.BuildModels(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	pipe := &advisor.Pipeline{
-		Embed: embedService, Search: idx, Generate: queryService, Log: log,
+		Embed: embedService, Search: idx, Rewrite: rewriteService, Generate: queryService, Log: log,
 		RetrieveK: cfg.RetrieveK, TopN: cfg.RerankTopN,
 		RerankMinScore: cfg.RerankMinScore, GroundingMin: cfg.GroundingMinScore,
-	}
-	if cfg.RewriteEnabled {
-		pipe.Rewrite = rewriteService
 	}
 	if rerankService != nil {
 		pipe.Rerank = rerankService
@@ -103,7 +104,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, db *store.
 	asker := flows.Define(g, pipe)
 
 	api := httpapi.New(httpapi.Options{
-		Accounts: db, Asker: asker,
+		Accounts: db, Asker: asker, Classifier: classifier,
 		Google: &auth.Verifier{
 			JWKSURL: cfg.GoogleJWKSURL, Audiences: cfg.GoogleClientIDs, Nonce: auth.NonceEqual,
 			Issuers: []string{"accounts.google.com", "https://accounts.google.com"},

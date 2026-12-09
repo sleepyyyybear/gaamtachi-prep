@@ -6,9 +6,7 @@ package llm
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/genkit"
@@ -17,7 +15,6 @@ import (
 const (
 	rewriteProfileName   = "rewrite"
 	queryProfileName     = "query"
-	rerankProfileName    = "rerank"
 	embeddingProfileName = "embedding"
 	queryEmbeddingRole   = "query"
 	passageEmbeddingRole = "passage"
@@ -35,86 +32,6 @@ type GenerateRequest struct {
 // GenerateResult reports whether the model returned structured output.
 type GenerateResult struct {
 	HasOutput bool
-}
-
-// RerankRequest contains the prompt for the named rerank profile.
-type RerankRequest struct {
-	System string
-	Prompt string
-}
-
-// RerankRanking is one candidate index and its bounded relevance score.
-type RerankRanking struct {
-	Index int     `json:"index"`
-	Score float64 `json:"score"`
-}
-
-// RerankOutput is the structured model response for reranking.
-type RerankOutput struct {
-	Ranking   []int              `json:"ranking"`
-	Scores    map[string]float64 `json:"scores"`
-	Reasoning string             `json:"reasoning"`
-}
-
-func (o *RerankOutput) UnmarshalJSON(data []byte) error {
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(data, &object); err != nil {
-		return err
-	}
-	rawRanking, hasRanking := object["ranking"]
-	rawScores, hasScores := object["scores"]
-	rawReasoning, hasReasoning := object["reasoning"]
-	if !hasRanking || !hasScores || !hasReasoning || len(object) != 3 {
-		return fmt.Errorf("rerank output must contain only ranking, scores, and reasoning")
-	}
-	var ranking []int
-	if err := json.Unmarshal(rawRanking, &ranking); err != nil {
-		return fmt.Errorf("rerank ranking must be an array of passage IDs: %w", err)
-	}
-	if ranking == nil {
-		return fmt.Errorf("rerank ranking must not be null")
-	}
-	if len(ranking) == 0 {
-		return fmt.Errorf("rerank ranking must not be empty")
-	}
-	var rawScoreMap map[string]json.RawMessage
-	if err := json.Unmarshal(rawScores, &rawScoreMap); err != nil {
-		return fmt.Errorf("rerank scores must be an object: %w", err)
-	}
-	if rawScoreMap == nil {
-		return fmt.Errorf("rerank scores must not be null")
-	}
-	if len(rawScoreMap) == 0 {
-		return fmt.Errorf("rerank scores must not be empty")
-	}
-	scores := make(map[string]float64, len(rawScoreMap))
-	for id, rawScore := range rawScoreMap {
-		var score *float64
-		if err := json.Unmarshal(rawScore, &score); err != nil {
-			return fmt.Errorf("invalid rerank score for passage %q: %w", id, err)
-		}
-		if score == nil {
-			return fmt.Errorf("rerank score for passage %q must be a number", id)
-		}
-		scores[id] = *score
-	}
-	var reasoning *string
-	if err := json.Unmarshal(rawReasoning, &reasoning); err != nil {
-		return fmt.Errorf("rerank reasoning must be a string: %w", err)
-	}
-	if reasoning == nil || strings.TrimSpace(*reasoning) == "" {
-		return fmt.Errorf("rerank reasoning must not be empty")
-	}
-	o.Ranking = ranking
-	o.Scores = scores
-	o.Reasoning = *reasoning
-	return nil
-}
-
-// RerankResult reports whether the model returned a structured ranking.
-type RerankResult struct {
-	HasOutput bool
-	Rankings  []RerankRanking
 }
 
 // EmbedRequest identifies the embedding profile, role, and input texts.
@@ -183,12 +100,6 @@ func (m *ChatModel) Generate(ctx context.Context, request GenerateRequest) (Gene
 		return GenerateResult{}, err
 	}
 	return GenerateResult{HasOutput: true}, nil
-}
-
-// Rerank is the placeholder for dedicated reranker integration.
-func (m *ChatModel) Rerank(ctx context.Context, request RerankRequest) (RerankResult, error) {
-	// TODO: Implement this with a dedicated reranker model.
-	return RerankResult{}, fmt.Errorf("reranking is not implemented")
 }
 
 // Embed executes a named embedding profile for query or passage texts.

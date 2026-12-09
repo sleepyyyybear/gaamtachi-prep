@@ -13,8 +13,8 @@ import (
 
 func TestModelsUseOpenAICompatibleChatAndEmbeddingContracts(t *testing.T) {
 	stub := testkit.NewOpenAIStub(t, []float32{0.1, 0.2, 0.3},
-		`{"standalone":"persistent headache","keywords":"headache migraine","kind":"SYMPTOM"}`,
-		`{"answer":"Seek care for a persistent headache.","used":[1]}`,
+		`{"standalone":"persistent headache","queries":[],"keywords":"headache migraine","kind":"OTHER"}`,
+		`{"analysis":[{"question":"What is asked?","solution":"They ask about headache care."}],"answer":"Seek care for a persistent headache.","used":[1]}`,
 	)
 	_, _, queryService, rewriteService, embedService, _, err := llm.BuildModels(context.Background(), modelConfig(stub, 3))
 	if err != nil {
@@ -40,14 +40,14 @@ func TestModelsUseOpenAICompatibleChatAndEmbeddingContracts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rewrite question: %v", err)
 	}
-	if rewrite.Standalone != "persistent headache" || rewrite.Kind != "SYMPTOM" {
+	if rewrite.Standalone != "persistent headache" || rewrite.Kind != "OTHER" || len(rewrite.Queries) != 0 {
 		t.Fatalf("rewrite result = %+v", rewrite)
 	}
 	generation, err := queryService.Generate(context.Background(), advisor.GenInput{Question: "headache", Language: "en"})
 	if err != nil {
 		t.Fatalf("generate answer: %v", err)
 	}
-	if generation.Answer != "Seek care for a persistent headache." || len(generation.Used) != 1 || generation.Used[0] != 1 {
+	if len(generation.Analysis) != 1 || generation.Analysis[0].Question != "What is asked?" || generation.Analysis[0].Solution != "They ask about headache care." || generation.Answer != "Seek care for a persistent headache." || len(generation.Used) != 1 || generation.Used[0] != 1 {
 		t.Fatalf("generation result = %+v", generation)
 	}
 
@@ -60,7 +60,7 @@ func TestModelsUseOpenAICompatibleChatAndEmbeddingContracts(t *testing.T) {
 	}
 	chatRequests := stub.ChatRequests()
 	if len(chatRequests) != 2 {
-		t.Fatalf("chat request count = %d, want 2", len(chatRequests))
+		t.Fatalf("chat request count = %d, want rewrite and answer only", len(chatRequests))
 	}
 	for _, request := range chatRequests {
 		if request["model"] != "mock-chat" {

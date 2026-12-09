@@ -11,6 +11,7 @@ VI = {
     "Model setup is not configured in this build.": "Bản dựng này chưa cấu hình thiết lập mô hình.",
     "Your device is ready.": "Thiết bị của bạn đã sẵn sàng.",
     "Setup could not finish. Check your connection and try again.": "Không thể hoàn tất thiết lập. Hãy kiểm tra kết nối rồi thử lại.",
+    "On-device Gaâmtachi chat is not available on this device.": "Trò chuyện Gaâmtachi trên thiết bị này hiện không khả dụng.",
     "Preparing…": "Đang chuẩn bị…",
     "Setup details": "Chi tiết thiết lập",
     "Starting download…": "Đang bắt đầu tải xuống…",

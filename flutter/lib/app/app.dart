@@ -7,6 +7,7 @@ import '../ui/home_router.dart';
 import '../ui/my_prep_router.dart';
 import '../ui/kit.dart';
 import 'routes.dart';
+import 'navigation_coordinator.dart';
 import 'theme.dart';
 import '../ui/screens/onboarding_setup.dart';
 import '../ui/screens/home_states.dart';
@@ -36,6 +37,8 @@ class GaamtachiApp extends StatefulWidget {
 class _GaamtachiAppState extends State<GaamtachiApp>
     with WidgetsBindingObserver {
   late final AppStore _store = widget.store ?? AppStore();
+  late final NavigationCoordinator _navigationCoordinator =
+      NavigationCoordinator(_store);
   AppLang _lang = L10n.lang;
   late AppearanceMode _appearance;
   bool _covered = false; // app not in front and the person asked to hide it
@@ -109,6 +112,7 @@ class _GaamtachiAppState extends State<GaamtachiApp>
         title: 'Gaâmtachi',
         debugShowCheckedModeBanner: false,
         navigatorKey: _nav,
+        navigatorObservers: [_navigationCoordinator],
         locale: Locale(_lang.name),
         supportedLocales: const [Locale('en'), Locale('vi')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -119,33 +123,36 @@ class _GaamtachiAppState extends State<GaamtachiApp>
           AppearanceMode.light => ThemeMode.light,
           AppearanceMode.dark => ThemeMode.dark,
         },
-        builder: (context, child) => WWebFrame(
-          enabled: widget.webFrame ?? kIsWeb,
-          child: Stack(
-            textDirection: TextDirection.ltr,
-            children: [
-              Positioned.fill(
-                child: LangScope(
-                  lang: _lang,
-                  child: child ?? const SizedBox.shrink(),
-                ),
-              ),
-              if (_petOnly && !_locked)
-                Positioned.fill(
-                  child: LangScope(lang: _lang, child: const WPetOnlyRoom()),
-                ),
-              if (_locked)
+        builder: (context, child) => NavigationCoordinatorScope(
+          coordinator: _navigationCoordinator,
+          child: WWebFrame(
+            enabled: widget.webFrame ?? kIsWeb,
+            child: Stack(
+              textDirection: TextDirection.ltr,
+              children: [
                 Positioned.fill(
                   child: LangScope(
                     lang: _lang,
-                    child: WLockScreen(
-                      onErased: () => _nav.currentState
-                          ?.pushNamedAndRemoveUntil(R.main, (_) => false),
-                    ),
+                    child: child ?? const SizedBox.shrink(),
                   ),
                 ),
-              if (_covered) const Positioned.fill(child: WPrivacyCover()),
-            ],
+                if (_petOnly && !_locked)
+                  Positioned.fill(
+                    child: LangScope(lang: _lang, child: const WPetOnlyRoom()),
+                  ),
+                if (_locked)
+                  Positioned.fill(
+                    child: LangScope(
+                      lang: _lang,
+                      child: WLockScreen(
+                        onErased: () => _nav.currentState
+                            ?.pushNamedAndRemoveUntil(R.main, (_) => false),
+                      ),
+                    ),
+                  ),
+                if (_covered) const Positioned.fill(child: WPrivacyCover()),
+              ],
+            ),
           ),
         ),
         initialRoute: widget.initialRoute,

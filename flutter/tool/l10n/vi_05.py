@@ -3,6 +3,7 @@ VI = {
 "Questions left this month: {advisorQuestionsLeft}": "Số câu hỏi còn lại trong tháng: {advisorQuestionsLeft}",
 "AI: {text} · Source: {source}": "AI: {text} · Nguồn: {source}",
 "You have used all your Advisor questions for this month. Gaâmtachi can still answer common questions, and a clinic can help with the rest.": "Bạn đã dùng hết số câu hỏi cho Trợ lý trong tháng này. Gaâmtachi vẫn trả lời được những câu hỏi thường gặp, còn lại phòng khám có thể giúp bạn.",
+"Thinking": "Đang suy nghĩ",
 "Thinking…": "Đang suy nghĩ…",
 "I could not reach the Advisor. Please try again when you are online.": "Mình không kết nối được với Trợ lý. Hãy thử lại khi có mạng nhé.",
 "The Advisor has reached its limit for now. Gaâmtachi can still answer common questions, and a clinic can help with the rest.": "Trợ lý tạm thời đã đạt giới hạn. Gaâmtachi vẫn trả lời được những câu hỏi thường gặp, còn lại phòng khám có thể giúp bạn.",

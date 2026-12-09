@@ -83,6 +83,8 @@ void main() {
         kDefaultReminderText,
         kSupplyReminderText,
         kTestReminderText,
+        'Hi! I can answer questions about taking your pills, but my AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
+        'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
         'Oh no, are you okay? Let\'s find the right help.',
         'This matters more than an answer from me. Let\'s find the right help.',
         'That sounds heavy. I\'m here, and you don\'t have to rush. If you want to talk to someone, tap Help any time.',

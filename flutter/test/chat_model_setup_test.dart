@@ -9,7 +9,6 @@ import 'package:gaamtachi/services/rag_knowledge_service.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
 import 'package:gaamtachi/ui/screens/chat.dart';
-import 'package:gaamtachi/ui/screens/faq.dart';
 
 Widget host(AppStore store, Widget child) => StoreScope(
   store: store,
@@ -80,7 +79,7 @@ void main() {
     },
   );
 
-  testWidgets('gates chat history and input until setup succeeds', (
+  testWidgets('starts setup only after selecting Pet and gates chat until ready', (
     tester,
   ) async {
     final store = setupStore();
@@ -91,7 +90,7 @@ void main() {
     await tester.pumpWidget(
       host(
         store,
-        AskScreen(
+        AdvisorChatScreen(
           installBundle: (_) async => bundleVerified = true,
           prepareModels: (_) async {
             modelSetupStarted = true;
@@ -99,6 +98,20 @@ void main() {
           },
           verifyModels: (_) async => true,
         ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(bundleVerified, isFalse);
+    expect(modelSetupStarted, isFalse);
+    expect(find.byType(WChatLive), findsOneWidget);
+    expect(find.byType(WInputBar), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(WTabs).last,
+        matching: find.text('Gaâmtachi'),
       ),
     );
     await tester.pump();
@@ -118,7 +131,7 @@ void main() {
     expect(find.byType(WInputBar), findsOneWidget);
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
     store.dispose();
-  }, skip: !kLocalAiAlphaEnabled);
+  });
 
   testWidgets('keeps chat gated after failure and reveals it after retry', (
     tester,
@@ -128,10 +141,17 @@ void main() {
     await tester.pumpWidget(
       host(
         store,
-        AskScreen(
+        AdvisorChatScreen(
           prepareModels: (_) async => ++attempts > 1,
           verifyModels: (_) async => true,
         ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(WTabs).last,
+        matching: find.text('Gaâmtachi'),
       ),
     );
     await tester.pump();
@@ -153,13 +173,22 @@ void main() {
     expect(find.byType(WChatLive), findsOneWidget);
     expect(find.byType(WInputBar), findsOneWidget);
     store.dispose();
-  }, skip: !kLocalAiAlphaEnabled);
+  });
 
   testWidgets('loads already provisioned models without downloading again', (
     tester,
   ) async {
     final store = _ProvisionedStore();
-    await tester.pumpWidget(host(store, const AskScreen()));
+    await tester.pumpWidget(host(store, const AdvisorChatScreen()));
+    await tester.pump();
+    expect(store.provisionChecks, 0);
+    expect(store.provisionedLoads, 0);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(WTabs).last,
+        matching: find.text('Gaâmtachi'),
+      ),
+    );
     await tester.pump();
     await tester.pump();
     await tester.pump();
@@ -170,17 +199,24 @@ void main() {
     expect(find.byType(WChatLive), findsOneWidget);
     expect(find.byType(WInputBar), findsOneWidget);
     store.dispose();
-  }, skip: !kLocalAiAlphaEnabled);
+  });
 
-  testWidgets('unsupported builds do not attempt setup or expose chat', (
+  testWidgets('unsupported devices hide Pet and keep Advisor available', (
     tester,
   ) async {
     var setupAttempted = false;
-    final store = AppStore(seedDemo: false);
+    final store = AppStore(
+      seedDemo: false,
+      deviceProfile: const DeviceProfile(
+        platform: DevicePlatformKind.android,
+        totalMemoryMb: 4096,
+        hasArmDotProd: false,
+      ),
+    );
     await tester.pumpWidget(
       host(
         store,
-        AskScreen(
+        AdvisorChatScreen(
           installBundle: (_) async => setupAttempted = true,
           prepareModels: (_) async {
             setupAttempted = true;
@@ -193,16 +229,16 @@ void main() {
     await tester.pump();
 
     expect(setupAttempted, isFalse);
-    if (kLocalAiAlphaEnabled) {
-      expect(
-        find.text('On-device Gaâmtachi chat is not available in this build.'),
-        findsOneWidget,
-      );
-    } else {
-      expect(find.byType(FaqContent), findsOneWidget);
-    }
-    expect(find.byType(WChatLive), findsNothing);
-    expect(find.byType(WInputBar), findsNothing);
+    expect(find.text('AI Advisor'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(WTabs).last,
+        matching: find.text('Gaâmtachi'),
+      ),
+      findsNothing,
+    );
+    expect(find.byType(WChatLive), findsOneWidget);
+    expect(find.byType(WInputBar), findsOneWidget);
     store.dispose();
   });
 }
@@ -211,6 +247,10 @@ class _ProvisionedStore extends AppStore {
   _ProvisionedStore()
     : super(
         seedDemo: false,
+        deviceProfile: const DeviceProfile(
+          platform: DevicePlatformKind.linux,
+          totalMemoryMb: 8192,
+        ),
         modelManifestJson: '{}',
         installModelBundle: () async {},
         isModelBundleInstalled: () async => true,

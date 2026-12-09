@@ -49,6 +49,7 @@ type IDVerifier interface {
 type Options struct {
 	Accounts       Accounts
 	Asker          Asker
+	Classifier     advisor.Classifier
 	Google, Apple  IDVerifier
 	SubjectKey     []byte
 	SessionTTL     time.Duration
@@ -309,41 +310,61 @@ type askBody struct {
 	Summary  map[string]json.RawMessage `json:"summary"`
 }
 
-// prepareAsk runs everything that must happen before the model is called: session, rate limits,
-// validation, consent and the monthly count. On any failure it has already answered.
-func (s *Server) prepareAsk(w http.ResponseWriter, r *http.Request) (subject []byte, in advisor.AskInput, ok bool) {
+// prepareAsk authenticates, applies request throttles and consent, then routes before monthly use.
+func (s *Server) prepareAsk(w http.ResponseWriter, r *http.Request) (subject []byte, in advisor.AskInput, direct *advisor.AskOutput, ok bool) {
 	subject, ok = s.advisorCaller(w, r)
 	if !ok {
-		return nil, in, false
+		return nil, in, nil, false
 	}
 	var body askBody
 	if !readJSON(w, r, &body, false) {
-		return nil, in, false
+		return nil, in, nil, false
 	}
 	in, valid := parseAsk(body)
 	if !valid {
 		status(w, http.StatusBadRequest)
-		return nil, in, false
+		return nil, in, nil, false
 	}
 	consented, err := s.o.Accounts.HasConsent(r.Context(), subject)
 	if err != nil {
 		status(w, http.StatusInternalServerError)
-		return nil, in, false
+		return nil, in, nil, false
 	}
 	if !consented {
 		status(w, http.StatusForbidden)
-		return nil, in, false
+		return nil, in, nil, false
+	}
+	if s.o.Classifier != nil {
+		category, err := s.o.Classifier.Classify(r.Context(), in.Question)
+		if err != nil {
+			s.o.Log.Warn("advisor routing unavailable", "outcome", "classifier_error")
+			status(w, http.StatusServiceUnavailable)
+			return nil, in, nil, false
+		}
+		if !category.Valid() {
+			s.o.Log.Warn("advisor routing unavailable", "outcome", "invalid_category")
+			status(w, http.StatusServiceUnavailable)
+			return nil, in, nil, false
+		}
+		if routed, ok := advisor.NonMedicalResponse(category, in.Language); ok {
+			return subject, in, &routed, true
+		}
+		if category != advisor.CategoryMedical {
+			s.o.Log.Warn("advisor routing unavailable", "outcome", "unmapped_category")
+			status(w, http.StatusServiceUnavailable)
+			return nil, in, nil, false
+		}
 	}
 	took, err := s.o.Accounts.TakeUsage(r.Context(), subject)
 	if err != nil {
 		status(w, http.StatusInternalServerError)
-		return nil, in, false
+		return nil, in, nil, false
 	}
 	if !took {
 		status(w, http.StatusTooManyRequests)
-		return nil, in, false
+		return nil, in, nil, false
 	}
-	return subject, in, true
+	return subject, in, nil, true
 }
 
 // outcome maps a pipeline result to the status the phone sees, refunding the person's count when
@@ -365,31 +386,47 @@ func (s *Server) outcome(r *http.Request, subject []byte, err error) int {
 }
 
 func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
-	subject, in, ok := s.prepareAsk(w, r)
+	subject, in, direct, ok := s.prepareAsk(w, r)
 	if !ok {
+		return
+	}
+	if direct != nil {
+		writeJSON(w, http.StatusOK, *direct)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.o.AskTimeout)
 	defer cancel()
 	out, err := s.o.Asker.Ask(ctx, in)
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if errors.Is(err, advisor.ErrNoEvidence) {
+		out, err = advisor.NoEvidenceResponse(in.Language), nil
+	}
 	if code := s.outcome(r, subject, err); code != http.StatusOK {
-		status(w, code)
+		if ctx.Err() == nil {
+			status(w, code)
+		}
 		return
 	}
+	if ctx.Err() != nil {
+		s.outcome(r, subject, ctx.Err())
+		return
+	}
+	out.Route = advisor.RouteAnswer
 	writeJSON(w, http.StatusOK, out)
 }
 
 // askStream is the same call as ask, answered as server-sent events (text/event-stream):
 //
-//	event: stage   data: {"stage":"searching"}      zero or more, in order
 //	event: answer  data: {"answer":"...","citations":[...]}      once, already guarded
 //	event: error   data: {"status":422|500}          instead of answer
 //
-// Only the progress of the work is streamed. The answer text is sent once, after the output
-// guard has accepted it, so the phone never shows text the guard would have rejected. Failures
-// before the model runs (401, 400, 403, 429) are ordinary status codes, not events.
+// The answer text is sent once, after the output guard has accepted it, so the phone never shows
+// text the guard would have rejected. Failures before the model runs (401, 400, 403, 429) are
+// ordinary status codes, not events.
 func (s *Server) askStream(w http.ResponseWriter, r *http.Request) {
-	subject, in, ok := s.prepareAsk(w, r)
+	subject, in, direct, ok := s.prepareAsk(w, r)
 	if !ok {
 		return
 	}
@@ -399,29 +436,40 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no") // proxies must not hold events back
 	w.WriteHeader(http.StatusOK)
-	var mu sync.Mutex
-	send := func(event string, v any) {
-		data, _ := json.Marshal(v)
-		mu.Lock()
-		defer mu.Unlock()
-		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
-		_ = rc.Flush()
-	}
-	ping := func() {
-		mu.Lock()
-		defer mu.Unlock()
-		fmt.Fprint(w, ": ping\n\n")
-		_ = rc.Flush()
-	}
-	send("stage", map[string]string{"stage": advisor.StageUnderstanding})
-
 	ctx, cancel := context.WithTimeout(r.Context(), s.o.AskTimeout)
 	defer cancel()
-	ctx = advisor.WithProgress(ctx, func(stage string) {
-		if stage != advisor.StageUnderstanding {
-			send("stage", map[string]string{"stage": stage})
+	var mu sync.Mutex
+	writeFrame := func(frame string) bool {
+		if ctx.Err() != nil {
+			return false
 		}
-	})
+		mu.Lock()
+		defer mu.Unlock()
+		if ctx.Err() != nil {
+			return false
+		}
+		written, err := io.WriteString(w, frame)
+		if err != nil || written != len(frame) {
+			cancel()
+			return false
+		}
+		if err := rc.Flush(); err != nil {
+			cancel()
+			return false
+		}
+		return true
+	}
+	send := func(event string, v any) bool {
+		data, err := json.Marshal(v)
+		if err != nil {
+			cancel()
+			return false
+		}
+		return writeFrame(fmt.Sprintf("event: %s\ndata: %s\n\n", event, data))
+	}
+	ping := func() bool {
+		return writeFrame(": ping\n\n")
+	}
 	// Keep the connection alive through a slow model call.
 	done, stopped := make(chan struct{}), make(chan struct{})
 	defer func() { close(done); <-stopped }() // no ping may land after the handler returns
@@ -433,18 +481,46 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-done:
 				return
+			case <-ctx.Done():
+				return
 			case <-t.C:
-				ping()
+				if !ping() {
+					return
+				}
 			}
 		}
 	}()
-
-	out, err := s.o.Asker.Ask(ctx, in)
-	if code := s.outcome(r, subject, err); code != http.StatusOK {
-		send("error", map[string]int{"status": code})
+	if direct != nil {
+		send("answer", *direct)
 		return
 	}
-	send("answer", out)
+
+	out, err := s.o.Asker.Ask(ctx, in)
+	if ctx.Err() != nil {
+		s.outcome(r, subject, ctx.Err())
+		return
+	}
+	if errors.Is(err, advisor.ErrNoEvidence) {
+		out, err = advisor.NoEvidenceResponse(in.Language), nil
+	}
+	if code := s.outcome(r, subject, err); code != http.StatusOK {
+		if ctx.Err() == nil {
+			send("error", map[string]int{"status": code})
+		}
+		return
+	}
+	if ctx.Err() != nil {
+		s.outcome(r, subject, ctx.Err())
+		return
+	}
+	out.Route = advisor.RouteAnswer
+	if !send("answer", out) {
+		err := ctx.Err()
+		if err == nil {
+			err = context.Canceled
+		}
+		s.outcome(r, subject, err)
+	}
 }
 
 // parseAsk validates the request (BACKEND_SPEC §9.1 step 2). Unknown summary keys are dropped.

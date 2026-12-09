@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart' show WText;
 import '../../l10n/l10n.dart';
-import '../../models/device_profile.dart';
 import '../../store/app_store.dart';
 import '../kit.dart';
 
@@ -47,11 +46,11 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
 
   Future<void> _prepare() async {
     final store = StoreScope.of(context);
-    if (!kLocalAiAlphaEnabled || !store.supportsDeviceModelSetup) {
+    if (!store.supportsDeviceModelSetup) {
       setState(() {
         _unavailable = true;
         _running = false;
-        _status = 'On-device Gaâmtachi chat is not available in this build.';
+        _status = 'On-device Gaâmtachi chat is not available on this device.';
       });
       return;
     }
@@ -129,12 +128,6 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    if (!kLocalAiAlphaEnabled) {
-      return WNote(
-        context.tr('On-device Gaâmtachi chat is not available in this build.'),
-        tone: 'warn',
-      );
-    }
     final errorDetails = _error;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

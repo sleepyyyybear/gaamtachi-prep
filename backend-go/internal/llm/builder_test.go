@@ -50,48 +50,97 @@ func TestBuildModelsKeepsLegacyRoutes(t *testing.T) {
 	if rewriteProfile.config["max_tokens"] != 250 || queryProfile.config["max_tokens"] != 700 {
 		t.Fatalf("legacy generation settings = %+v, %+v", rewriteProfile.config, queryProfile.config)
 	}
-	if _, ok := chatModel.generationProfiles[rerankProfileName]; ok {
+	if _, ok := chatModel.generationProfiles["progress"]; ok {
+		t.Fatal("progress-only generation profile should not be configured")
+	}
+	if _, ok := chatModel.generationProfiles["rerank"]; ok {
 		t.Fatal("rerank profile should be disabled when RERANK_PROVIDER is unset")
 	}
 }
 
-func TestBuildModelsConfiguresIndependentRerankProfile(t *testing.T) {
+func TestBuildModelsConfiguresGoogleDecisionRerankerWithoutGenkitProfile(t *testing.T) {
+	cfg := &config.Config{
+		ChatModel: "legacy-chat", EmbedModel: "legacy-embed", EmbedDim: 3,
+		GeminiAPIKey: "test-key", GeminiBaseURL: "https://decisions.example",
+		RerankProvider: "google_decisions", RerankModel: "gemini-decision-1", RerankMaxCandidates: 12,
+	}
+	_, chatModel, _, _, _, rerankService, err := BuildModels(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("BuildModels() error = %v", err)
+	}
+	decisionReranker, ok := rerankService.(*DecisionReranker)
+	if !ok {
+		t.Fatalf("reranker type = %T, want *DecisionReranker", rerankService)
+	}
+	if decisionReranker.apiKey != "test-key" || decisionReranker.modelName != "gemini-decision-1" || decisionReranker.maxCandidates != 12 || decisionReranker.baseURL != "https://decisions.example" {
+		t.Fatalf("Decision 1 configuration = %+v", decisionReranker)
+	}
+	if _, ok := chatModel.generationProfiles["rerank"]; ok {
+		t.Fatal("Decision 1 reranker must not register a Genkit chat profile")
+	}
+}
+
+func TestBuildAdvisorClassifierIsIndependentAndOptional(t *testing.T) {
+	classifier, err := BuildAdvisorClassifier(&config.Config{})
+	if err != nil {
+		t.Fatalf("BuildAdvisorClassifier() disabled: %v", err)
+	}
+	if classifier != nil {
+		t.Fatalf("disabled classifier = %T, want nil", classifier)
+	}
+
+	classifier, err = BuildAdvisorClassifier(&config.Config{
+		AdvisorRouterProvider: "google_decisions", AdvisorRouterModel: "gemini-decision-1",
+		GeminiAPIKey: "test-key", GeminiBaseURL: "https://decisions.example",
+	})
+	if err != nil {
+		t.Fatalf("BuildAdvisorClassifier() enabled: %v", err)
+	}
+	decisionClassifier, ok := classifier.(*DecisionClassifier)
+	if !ok {
+		t.Fatalf("classifier type = %T, want *DecisionClassifier", classifier)
+	}
+	if decisionClassifier.apiKey != "test-key" || decisionClassifier.modelName != "gemini-decision-1" || decisionClassifier.baseURL != "https://decisions.example" {
+		t.Fatalf("Decision 1 classifier configuration = %+v", decisionClassifier)
+	}
+}
+
+func TestBuildAdvisorClassifierRejectsInvalidSettings(t *testing.T) {
 	for _, test := range []struct {
-		name             string
-		provider         string
-		model            string
-		wantModel        string
-		wantTokenSetting string
+		name string
+		cfg  config.Config
+		want string
 	}{
-		{name: "Google AI", provider: "googleai", model: "gemma-4-26b-a4b-it", wantModel: "googleai/gemma-4-26b-a4b-it", wantTokenSetting: "maxOutputTokens"},
-		{name: "OpenAI", provider: "openai", model: "rerank-model", wantModel: "chat/rerank-model", wantTokenSetting: "max_tokens"},
+		{name: "unsupported provider", cfg: config.Config{AdvisorRouterProvider: "openai"}, want: "ADVISOR_ROUTER_PROVIDER must be empty or google_decisions"},
+		{name: "unsupported model", cfg: config.Config{AdvisorRouterProvider: "google_decisions", AdvisorRouterModel: "gemini-flash"}, want: "ADVISOR_ROUTER_MODEL must be gemini-decision-1"},
+		{name: "missing key", cfg: config.Config{AdvisorRouterProvider: "google_decisions", AdvisorRouterModel: "gemini-decision-1"}, want: "GEMINI_API_KEY is required"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			cfg := &config.Config{
-				ChatBaseURL: "https://chat.example/v1", ChatAPIKey: "chat-key", ChatModel: "legacy-chat",
-				EmbedBaseURL: "https://embed.example/v1", EmbedAPIKey: "embed-key", EmbedModel: "embed-model",
-				EmbedDim: 3, RerankProvider: test.provider, RerankModel: test.model,
-				RerankTemperature: 0.15, RerankMaxTokens: 180,
+			_, err := BuildAdvisorClassifier(&test.cfg)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("BuildAdvisorClassifier() error = %v, want %q", err, test.want)
 			}
-			if test.provider == "googleai" {
-				cfg.GeminiAPIKey = "test-key"
-			}
-			_, chatModel, _, _, _, rerankService, err := BuildModels(context.Background(), cfg)
-			if err != nil {
-				t.Fatalf("BuildModels() error = %v", err)
-			}
-			profile, ok := chatModel.generationProfiles[rerankProfileName]
-			if !ok {
-				t.Fatal("rerank profile missing")
-			}
-			if rerankService == nil {
-				t.Fatal("rerank service missing for selected provider")
-			}
-			if profile.modelName != test.wantModel || profile.config["temperature"] != 0.15 || profile.config[test.wantTokenSetting] != 180 {
-				t.Fatalf("rerank profile = %+v, want model %q and settings %q", profile, test.wantModel, test.wantTokenSetting)
-			}
-			if chatModel.generationProfiles[rewriteProfileName].modelName == profile.modelName || chatModel.generationProfiles[queryProfileName].modelName == profile.modelName {
-				t.Fatal("rerank profile should be independently model-configured")
+		})
+	}
+}
+
+func TestBuildModelsRejectsInvalidDecisionRerankerSettings(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		cfg  config.Config
+		want string
+	}{
+		{name: "prompt provider removed", cfg: config.Config{RerankProvider: "openai", RerankModel: "model"}, want: "RERANK_PROVIDER must be empty or google_decisions"},
+		{name: "model required", cfg: config.Config{RerankProvider: "google_decisions", GeminiAPIKey: "key"}, want: "RERANK_MODEL must be gemini-decision-1"},
+		{name: "Gemini key required", cfg: config.Config{RerankProvider: "google_decisions", RerankModel: "gemini-decision-1"}, want: "GEMINI_API_KEY is required"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.cfg.ChatModel = "chat-model"
+			test.cfg.EmbedModel = "embed-model"
+			test.cfg.EmbedDim = 3
+			_, _, _, _, _, _, err := BuildModels(context.Background(), &test.cfg)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("BuildModels() error = %v, want %q", err, test.want)
 			}
 		})
 	}
@@ -123,8 +172,8 @@ func TestBuildModelsComposesGoogleAndCompatibleProviders(t *testing.T) {
 func TestChatModelRoutesNamedProfilesToolsAndEmbeddingRoles(t *testing.T) {
 	ctx := context.Background()
 	gemini := testkit.NewGeminiStub(t, []float32{0.1, 0.2, 0.3},
-		`{"standalone":"persistent headache","keywords":"headache care","kind":"SYMPTOM"}`)
-	compatible := testkit.NewOpenAIStub(t, nil, `{"answer":"Follow the clinical guidance.","used":[1]}`)
+		`{"standalone":"persistent headache","queries":[],"keywords":"headache care","kind":"OTHER"}`)
+	compatible := testkit.NewOpenAIStub(t, nil, `{"analysis":[{"question":"What is asked?","solution":"A PrEP question."}],"answer":"Follow the clinical guidance.","used":[1]}`)
 	g, chatModel, _, _, _, _, err := BuildModels(ctx, &config.Config{
 		ChatBaseURL: compatible.BaseURL(), ChatAPIKey: "compat-key", ChatModel: "old-chat",
 		RewriteProvider: "googleai", RewriteModel: "gemini-flash-latest",
@@ -152,14 +201,14 @@ func TestChatModelRoutesNamedProfilesToolsAndEmbeddingRoles(t *testing.T) {
 	if !rewriteResult.HasOutput || rewrite.Standalone != "persistent headache" {
 		t.Fatalf("rewrite result = %+v, output=%+v", rewriteResult, rewrite)
 	}
-	answer := advisor.GenOutput{}
+	answer := advisor.Advice{}
 	answerResult, err := chatModel.Generate(ctx, GenerateRequest{
 		Profile: queryProfileName, System: "answer system", Prompt: "answer prompt", Output: &answer,
 	})
 	if err != nil {
 		t.Fatalf("ChatModel.Generate(query): %v", err)
 	}
-	if !answerResult.HasOutput || answer.Answer != "Follow the clinical guidance." {
+	if !answerResult.HasOutput || len(answer.Analysis) != 1 || answer.Analysis[0].Question != "What is asked?" || answer.Analysis[0].Solution != "A PrEP question." || answer.Answer != "Follow the clinical guidance." || len(answer.Used) != 1 || answer.Used[0] != 1 {
 		t.Fatalf("answer result = %+v, output=%+v", answerResult, answer)
 	}
 	query, err := chatModel.Embed(ctx, EmbedRequest{

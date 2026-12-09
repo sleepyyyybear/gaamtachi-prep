@@ -12,7 +12,7 @@ import (
 	_ "embed"
 	"errors"
 	"log/slog"
-	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -32,21 +32,47 @@ var (
 	ErrUnavailable = errors.New("advisor unavailable")
 )
 
+const (
+	multiQuerySearchLimit  = 20
+	maxConcurrentQueries   = 3
+	querySearchTimeout     = 5 * time.Second
+	maxRerankCandidates    = 30
+	maxFinalPassages       = 6
+	maxPassagesPerDocument = 3
+	reservedGuidelines     = 2
+)
+
 // Passage is a piece of guideline text with where it came from.
 type Passage struct {
-	ID       string
-	Title    string
-	Version  string
-	Language string
-	DocType  string
-	Text     string
-	Score    float64
+	ID         string
+	DocumentID string
+	Title      string
+	Version    string
+	Language   string
+	DocType    string
+	Text       string
+	Score      float64
 }
 
 type Rewrite struct {
-	Standalone string `json:"standalone"`
-	Keywords   string `json:"keywords"`
-	Kind       string `json:"kind"`
+	Standalone string   `json:"standalone"`
+	Queries    []string `json:"queries"`
+	Keywords   string   `json:"keywords"`
+	Kind       string   `json:"kind"`
+}
+
+type retrievalQuery struct {
+	text       string
+	sparseText string
+	language   string
+	weight     float64
+	limit      int
+	timeout    time.Duration
+}
+
+type querySearchResult struct {
+	passages []Passage
+	err      error
 }
 
 type Ranked struct {
@@ -64,9 +90,15 @@ type GenInput struct {
 	Strict   bool // second attempt: remind the model of the output contract
 }
 
-type GenOutput struct {
-	Answer string `json:"answer"`
-	Used   []int  `json:"used"`
+type Step struct {
+	Question string `json:"question"`
+	Solution string `json:"solution"`
+}
+
+type Advice struct {
+	Analysis []Step `json:"analysis"`
+	Answer   string `json:"answer"`
+	Used     []int  `json:"used"`
 }
 
 type Embedder interface {
@@ -88,7 +120,7 @@ type Rewriter interface {
 }
 
 type Generator interface {
-	Generate(ctx context.Context, in GenInput) (GenOutput, error)
+	Generate(ctx context.Context, in GenInput) (Advice, error)
 }
 
 type AskInput struct {
@@ -104,6 +136,8 @@ type Citation struct {
 }
 
 type AskOutput struct {
+	Route     string     `json:"route"`
+	Topic     string     `json:"topic,omitempty"`
 	Answer    string     `json:"answer"`
 	Citations []Citation `json:"citations"`
 }
@@ -125,6 +159,9 @@ type Pipeline struct {
 
 // Ask answers one question. It never logs or keeps the question, passages or answer.
 func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return AskOutput{}, err
+	}
 	log := p.Log
 	if log == nil {
 		log = slog.Default()
@@ -138,80 +175,96 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 		minCand = 3
 	}
 
-	Report(ctx, StageUnderstanding)
+	if IsUrgentQuestion(in.Question) {
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
+		}
+		log.Info("ask", "outcome", "urgent", "language", in.Language)
+		return UrgentResponse(in.Language), nil
+	}
 	// 1. Rewrite. A failure falls back to the raw question; it never blocks an answer.
 	t := time.Now()
 	rw := Rewrite{Standalone: in.Question, Keywords: in.Question, Kind: "OTHER"}
 	if p.Rewrite != nil {
-		if r, err := p.Rewrite.Rewrite(ctx, in.Question, in.Language); err == nil && strings.TrimSpace(r.Standalone) != "" {
-			rw = r
-			if strings.TrimSpace(rw.Keywords) == "" {
-				rw.Keywords = in.Question
-			}
+		if r, err := p.Rewrite.Rewrite(ctx, in.Question, in.Language); err == nil {
+			rw = ValidateRewrite(r, in.Question, in.Language)
 		} else if err != nil {
 			log.Warn("rewrite failed, using the raw question", "err_kind", kindOf(err))
 		}
 	}
 	stage("rewrite", t)
+	if err := ctx.Err(); err != nil {
+		return AskOutput{}, err
+	}
+	if rw.Kind == "EMERGENCY" {
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
+		}
+		log.Info("ask", "outcome", "urgent", "language", in.Language)
+		return UrgentResponse(in.Language), nil
+	}
 
 	// 2. Embed and search.
-	Report(ctx, StageSearching)
 	t = time.Now()
-	dense, err := p.Embed.EmbedQuery(ctx, rw.Standalone)
-	if err != nil {
-		log.Error("embed failed", "err_kind", kindOf(err))
+	queries := []retrievalQuery{{
+		text: in.Question, sparseText: rw.Keywords + " " + in.Question,
+		language: in.Language, weight: 2, limit: multiQuerySearchLimit, timeout: querySearchTimeout,
+	}}
+	for _, query := range rw.Queries {
+		queries = append(queries, retrievalQuery{
+			text: query, sparseText: query, weight: 1, limit: multiQuerySearchLimit, timeout: querySearchTimeout,
+		})
+	}
+	queryResults, successfulQueries, failedQueries := p.searchQueries(ctx, queries, minCand)
+	if err := ctx.Err(); err != nil {
+		return AskOutput{}, err
+	}
+	if failedQueries > 0 {
+		log.Warn("query search partial failure", "successful_queries", successfulQueries, "failed_queries", failedQueries)
+	}
+	if successfulQueries == 0 {
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
+		}
+		log.Error("all query searches failed", "failed_queries", failedQueries)
 		return AskOutput{}, ErrUnavailable
 	}
-	sp := sparse.Query(rw.Keywords + " " + rw.Standalone)
-
-	guidelineTypes := []string{"guideline"}
-	backgroundTypes := []string{"book", "education", "research"}
-
-	guidelines, gerr := p.Search.Search(ctx, dense, sp, in.Language, guidelineTypes, p.RetrieveK)
-	if gerr == nil && len(guidelines) < minCand {
-		allLangG, fbErr := p.Search.Search(ctx, dense, sp, "", guidelineTypes, p.RetrieveK)
-		if fbErr == nil {
-			guidelines = mergePassages(guidelines, allLangG)
-		} else {
-			gerr = fbErr
+	lists := make([][]Passage, 0, successfulQueries)
+	weights := make([]float64, 0, successfulQueries)
+	for i, result := range queryResults {
+		if result.err != nil {
+			continue
 		}
+		lists = append(lists, result.passages)
+		weights = append(weights, queries[i].weight)
 	}
-	if gerr != nil {
-		log.Error("guideline search failed", "err_kind", kindOf(gerr))
-		return AskOutput{}, ErrUnavailable
-	}
-
-	var background []Passage
-	bg, bgErr := p.Search.Search(ctx, dense, sp, in.Language, backgroundTypes, p.RetrieveK)
-	if bgErr == nil {
-		if len(bg) < minCand {
-			allLangBg, fbErr := p.Search.Search(ctx, dense, sp, "", backgroundTypes, p.RetrieveK)
-			if fbErr == nil {
-				bg = mergePassages(bg, allLangBg)
-			}
-		}
-		background = bg
-	} else {
-		log.Warn("background search failed, continuing with guidelines", "err_kind", kindOf(bgErr))
-	}
-
-	cands := mergePassages(guidelines, background)
+	cands := fuseRankedPassages(lists, weights, reciprocalRankConstant)
 	stage("retrieve", t)
 	if len(cands) == 0 {
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
+		}
 		log.Info("ask", "outcome", "no_evidence", "candidates", 0, "ms", time.Since(started).Milliseconds())
 		return AskOutput{}, ErrNoEvidence
 	}
 
 	// 3. Rerank. A failure keeps the fused order.
-	Report(ctx, StageRanking)
 	t = time.Now()
 	top := cands
+	finalCount := finalPassageCount(p.TopN)
 	if p.Rerank != nil {
-		texts := make([]string, len(cands))
-		for i, c := range cands {
+		rerankCandidates := limitCandidatesPerDocument(cands, maxRerankCandidates, maxPassagesPerDocument)
+		texts := make([]string, len(rerankCandidates))
+		for i, c := range rerankCandidates {
 			texts[i] = c.Text
 		}
-		ranked, rerr := p.Rerank.Rerank(ctx, rw.Standalone, texts, p.TopN)
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
+		}
+		ranked, rerr := p.Rerank.Rerank(ctx, rw.Standalone, texts, len(rerankCandidates))
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
+		}
 		if rerr != nil || len(ranked) == 0 {
 			log.Warn("rerank failed, keeping fused order", "err_kind", kindOf(rerr))
 		} else {
@@ -219,12 +272,12 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 			seen := make(map[int]bool, len(ranked))
 			validRanking := true
 			for _, r := range ranked {
-				if r.Index < 0 || r.Index >= len(cands) || seen[r.Index] {
+				if r.Index < 0 || r.Index >= len(rerankCandidates) || seen[r.Index] {
 					validRanking = false
 					break
 				}
 				seen[r.Index] = true
-				c := cands[r.Index]
+				c := rerankCandidates[r.Index]
 				c.Score = r.Score
 				reranked = append(reranked, c)
 			}
@@ -239,10 +292,14 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 			}
 		}
 	}
-	if len(top) > p.TopN {
-		top = top[:p.TopN]
-	}
+	top = selectFinalPassages(top, finalCount, maxPassagesPerDocument, reservedGuidelines)
 	stage("rerank", t)
+	if err := ctx.Err(); err != nil {
+		return AskOutput{}, err
+	}
+	if len(top) == 0 {
+		return AskOutput{}, ErrNoEvidence
+	}
 
 	// 4. Generate, guard, and try once more with a stricter reminder.
 	gin := GenInput{
@@ -251,20 +308,21 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 	}
 	var out AskOutput
 	for attempt := 0; attempt < 2; attempt++ {
-		gin.Strict = attempt == 1
-		if attempt == 0 {
-			Report(ctx, StageWriting)
-		} else {
-			Report(ctx, StageChecking)
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
 		}
+		gin.Strict = attempt == 1
 		t = time.Now()
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
+		}
 		g, gerr := p.Generate.Generate(ctx, gin)
 		stage("generate", t)
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
+		}
 		if gerr != nil {
 			log.Warn("generate failed", "attempt", attempt+1, "err_kind", kindOf(gerr))
-			if ctx.Err() != nil {
-				break
-			}
 			continue
 		}
 		clean, gerr := Guard(g.Answer, g.Used, len(top))
@@ -285,13 +343,151 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 			continue
 		}
 		out = AskOutput{Answer: clean, Citations: cites}
+		if err := ctx.Err(); err != nil {
+			return AskOutput{}, err
+		}
 		log.Info("ask", "outcome", "ok", "language", in.Language, "kind", rw.Kind,
 			"candidates", len(cands), "used", len(used), "grounding", score,
 			"attempts", attempt+1, "ms", time.Since(started).Milliseconds())
 		return out, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return AskOutput{}, err
+	}
 	log.Info("ask", "outcome", "unavailable", "ms", time.Since(started).Milliseconds())
 	return AskOutput{}, ErrUnavailable
+}
+
+func (p *Pipeline) searchQueries(ctx context.Context, queries []retrievalQuery, minCandidates int) ([]querySearchResult, int, int) {
+	results := make([]querySearchResult, len(queries))
+	semaphore := make(chan struct{}, maxConcurrentQueries)
+	var workers sync.WaitGroup
+	for index, query := range queries {
+		workers.Add(1)
+		go func(index int, query retrievalQuery) {
+			defer workers.Done()
+			select {
+			case semaphore <- struct{}{}:
+			case <-ctx.Done():
+				results[index].err = ctx.Err()
+				return
+			}
+			defer func() { <-semaphore }()
+			queryCtx := ctx
+			cancel := func() {}
+			if query.timeout > 0 {
+				queryCtx, cancel = context.WithTimeout(ctx, query.timeout)
+			}
+			defer cancel()
+			passages, err := p.searchQuery(queryCtx, query, minCandidates)
+			results[index] = querySearchResult{passages: passages, err: err}
+		}(index, query)
+	}
+	workers.Wait()
+	successful, failed := 0, 0
+	for _, result := range results {
+		if result.err != nil {
+			failed++
+		} else {
+			successful++
+		}
+	}
+	return results, successful, failed
+}
+
+func (p *Pipeline) searchQuery(ctx context.Context, query retrievalQuery, minCandidates int) ([]Passage, error) {
+	dense, err := p.Embed.EmbedQuery(ctx, query.text)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	sp := sparse.Query(query.sparseText)
+	groups := [][]string{{"guideline"}, {"book", "education", "research"}}
+	type groupResult struct {
+		index    int
+		passages []Passage
+		err      error
+	}
+	outcomes := make(chan groupResult, len(groups))
+	launched := 0
+	for index, docTypes := range groups {
+		if err := ctx.Err(); err != nil {
+			break
+		}
+		launched++
+		go func(index int, docTypes []string) {
+			passages, err := p.searchWithLanguageFallback(ctx, dense, sp, query.language, docTypes, query.limit, minCandidates)
+			outcomes <- groupResult{index: index, passages: passages, err: err}
+		}(index, docTypes)
+	}
+	if launched == 0 {
+		return nil, ctx.Err()
+	}
+	results := make([]groupResult, len(groups))
+	for range launched {
+		result := <-outcomes
+		results[result.index] = result
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var passages []Passage
+	var searchErrors []error
+	successfulGroups := 0
+	for _, result := range results {
+		if result.err != nil {
+			searchErrors = append(searchErrors, result.err)
+			continue
+		}
+		successfulGroups++
+		passages = mergePassages(passages, result.passages)
+	}
+	if successfulGroups == 0 {
+		return nil, errors.Join(searchErrors...)
+	}
+	return passages, nil
+}
+
+func (p *Pipeline) searchWithLanguageFallback(ctx context.Context, dense []float32, sp sparse.Vector, language string, docTypes []string, limit, minCandidates int) ([]Passage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	localized, err := p.Search.Search(ctx, dense, sp, language, docTypes, limit)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+	if language == "" {
+		return localized, err
+	}
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		allLanguages, fallbackErr := p.Search.Search(ctx, dense, sp, "", docTypes, limit)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		if fallbackErr != nil {
+			return nil, errors.Join(err, fallbackErr)
+		}
+		return allLanguages, nil
+	}
+	if len(localized) >= minCandidates {
+		return localized, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	allLanguages, fallbackErr := p.Search.Search(ctx, dense, sp, "", docTypes, limit)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+	if fallbackErr != nil {
+		return localized, nil
+	}
+	return mergePassages(localized, allLanguages), nil
 }
 
 func usedPassages(top []Passage, used []int) []Passage {

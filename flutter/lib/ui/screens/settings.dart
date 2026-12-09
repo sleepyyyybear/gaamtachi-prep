@@ -32,8 +32,7 @@ class SettingsScreen extends StatelessWidget {
         WS('AI'),
         WRow('AI Advisor', sub: 'Off by default', to: R.advisorConsent),
         WRow('What the Advisor remembers', to: R.advisorMemory),
-        if (kLocalAiAlphaEnabled)
-          WRow('Phone performance', to: R.performance),
+        WRow('Phone performance', to: R.performance),
         WS(s.backupAvailable ? 'Account and backup' : 'Account'),
         if (s.backupAvailable) ...[
           WRow(
@@ -240,8 +239,12 @@ class PerformanceScreen extends StatelessWidget {
         WRadio('Automatic', selected: true, sub: 'Full on this phone'),
         WRadio('Saver', selected: false, sub: 'Written phrases, no generation'),
         WRadio('Minimal', selected: false, sub: 'Reminders and logging only'),
-        WSwitch('Download models on Wi-Fi only', on: true, setting: 'wifiOnly'),
-        if (kLocalAiAlphaEnabled) ...[
+        if (s.deviceProfile.isSupportedForLlm) ...[
+          WSwitch(
+            'Download models on Wi-Fi only',
+            on: true,
+            setting: 'wifiOnly',
+          ),
           if (hasModel)
             WNote(
               'On-device AI model is loaded (${s.llm!.backendType.name})',

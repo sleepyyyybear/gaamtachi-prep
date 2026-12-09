@@ -5,32 +5,55 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gaamtachi/advisor/internal/sparse"
 )
 
 // ---- fakes -------------------------------------------------------------------------------
 
-type fakeEmbed struct{ err error }
+type fakeEmbed struct {
+	err   error
+	texts *[]string
+	wait  bool
+}
 
-func (f fakeEmbed) EmbedQuery(context.Context, string) ([]float32, error) {
+func (f fakeEmbed) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	if f.texts != nil {
+		*f.texts = append(*f.texts, text)
+	}
+	if f.wait {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	return []float32{1, 0}, f.err
 }
 
 type fakeSearch struct {
+	mu       sync.Mutex
 	byLang   map[string][]Passage
 	byType   map[string]map[string][]Passage
 	err      error
 	bgErr    error
 	calls    []string
 	docCalls [][]string
+	respond  func(context.Context, sparse.Vector, string, []string, int) ([]Passage, error)
 }
 
-func (f *fakeSearch) Search(_ context.Context, _ []float32, _ sparse.Vector, lang string, docTypes []string, _ int) ([]Passage, error) {
+func (f *fakeSearch) Search(ctx context.Context, _ []float32, sp sparse.Vector, lang string, docTypes []string, k int) ([]Passage, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, lang)
-	f.docCalls = append(f.docCalls, docTypes)
+	f.docCalls = append(f.docCalls, append([]string(nil), docTypes...))
+	respond := f.respond
+	f.mu.Unlock()
+	if respond != nil {
+		return respond(ctx, sp, lang, docTypes, k)
+	}
 	isGuideline := false
 	for _, dt := range docTypes {
 		if dt == "guideline" {
@@ -56,32 +79,62 @@ func (f *fakeSearch) Search(_ context.Context, _ []float32, _ sparse.Vector, lan
 }
 
 type fakeRerank struct {
-	out []Ranked
-	err error
+	out   []Ranked
+	err   error
+	calls *int
+	texts *[]string
+	topN  *int
+	run   func(context.Context, string, []string, int) ([]Ranked, error)
 }
 
-func (f fakeRerank) Rerank(context.Context, string, []string, int) ([]Ranked, error) {
+func (f fakeRerank) Rerank(ctx context.Context, query string, texts []string, topN int) ([]Ranked, error) {
+	if f.calls != nil {
+		(*f.calls)++
+	}
+	if f.texts != nil {
+		*f.texts = append(*f.texts, texts...)
+	}
+	if f.topN != nil {
+		*f.topN = topN
+	}
+	if f.run != nil {
+		return f.run(ctx, query, texts, topN)
+	}
 	return f.out, f.err
 }
 
 type fakeRewrite struct {
-	out Rewrite
-	err error
+	out   Rewrite
+	err   error
+	calls *int
+	run   func(context.Context, string, string) (Rewrite, error)
 }
 
-func (f fakeRewrite) Rewrite(context.Context, string, string) (Rewrite, error) { return f.out, f.err }
+func (f fakeRewrite) Rewrite(ctx context.Context, question, language string) (Rewrite, error) {
+	if f.calls != nil {
+		(*f.calls)++
+	}
+	if f.run != nil {
+		return f.run(ctx, question, language)
+	}
+	return f.out, f.err
+}
 
 type fakeGen struct {
-	outs   []GenOutput
+	outs   []Advice
 	errs   []error
 	inputs []GenInput
+	run    func(context.Context, GenInput) (Advice, error)
 }
 
-func (f *fakeGen) Generate(_ context.Context, in GenInput) (GenOutput, error) {
+func (f *fakeGen) Generate(ctx context.Context, in GenInput) (Advice, error) {
 	i := len(f.inputs)
 	f.inputs = append(f.inputs, in)
+	if f.run != nil {
+		return f.run(ctx, in)
+	}
 	if i < len(f.errs) && f.errs[i] != nil {
-		return GenOutput{}, f.errs[i]
+		return Advice{}, f.errs[i]
 	}
 	if i >= len(f.outs) {
 		i = len(f.outs) - 1
@@ -94,10 +147,20 @@ func passages(n int) []Passage {
 	for i := range out {
 		out[i] = Passage{
 			ID: string(rune('a' + i)), Title: "Guideline " + string(rune('A'+i)), Version: "2024",
-			Language: "vi", Text: "PrEP uống mỗi ngày vào cùng một giờ để có hiệu quả bảo vệ cao.",
+			Language: "vi", Text: "PrEP uống mỗi ngày vào cùng một giờ để có hiệu quả bảo vệ cao. Passage " + string(rune('a'+i)),
 		}
 	}
 	return out
+}
+
+func countSearchLanguage(languages []string, want string) int {
+	count := 0
+	for _, language := range languages {
+		if language == want {
+			count++
+		}
+	}
+	return count
 }
 
 func newPipe(gen *fakeGen, s *fakeSearch) (*Pipeline, *bytes.Buffer) {
@@ -108,14 +171,14 @@ func newPipe(gen *fakeGen, s *fakeSearch) (*Pipeline, *bytes.Buffer) {
 	}, &buf
 }
 
-var okAnswer = GenOutput{Answer: "PrEP nên được uống mỗi ngày vào cùng một giờ.", Used: []int{1}}
+var okAnswer = Advice{Answer: "PrEP nên được uống mỗi ngày vào cùng một giờ.", Used: []int{1}}
 
 const question = "bí mật riêng tư của tôi về thuốc"
 
 // ---- tests -------------------------------------------------------------------------------
 
 func TestHappyPath(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{okAnswer}}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
 	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(5)}})
 	out, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"})
 	if err != nil {
@@ -130,7 +193,7 @@ func TestHappyPath(t *testing.T) {
 }
 
 func TestNoCandidatesIsNoEvidenceAndModelNotCalled(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{okAnswer}}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
 	s := &fakeSearch{byLang: map[string][]Passage{}}
 	p, _ := newPipe(gen, s)
 	_, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"})
@@ -140,25 +203,25 @@ func TestNoCandidatesIsNoEvidenceAndModelNotCalled(t *testing.T) {
 	if len(gen.inputs) != 0 {
 		t.Fatal("the model must not be called without evidence")
 	}
-	if len(s.calls) != 4 || s.calls[1] != "" || s.calls[3] != "" {
+	if len(s.calls) != 4 || countSearchLanguage(s.calls, "") != 2 || countSearchLanguage(s.calls, "vi") != 2 {
 		t.Fatalf("should retry across all languages for both groups, calls=%v", s.calls)
 	}
 }
 
 func TestFewCandidatesFallBackToAllLanguages(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{okAnswer}}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
 	s := &fakeSearch{byLang: map[string][]Passage{"vi": passages(1), "": passages(4)}}
 	p, _ := newPipe(gen, s)
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.calls) < 2 || s.calls[1] != "" {
+	if len(s.calls) < 4 || countSearchLanguage(s.calls, "") < 2 {
 		t.Fatalf("calls=%v", s.calls)
 	}
 }
 
 func TestInvalidFirstAnswerRetriesStrictThenSucceeds(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{
+	gen := &fakeGen{outs: []Advice{
 		{Answer: "Xem https://example.com", Used: []int{1}}, okAnswer,
 	}}
 	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
@@ -171,14 +234,14 @@ func TestInvalidFirstAnswerRetriesStrictThenSucceeds(t *testing.T) {
 }
 
 func TestTwoBadAnswersIsUnavailable(t *testing.T) {
-	for name, bad := range map[string]GenOutput{
+	for name, bad := range map[string]Advice{
 		"link":         {Answer: "Xem www.example.vn", Used: []int{1}},
 		"phone":        {Answer: "Gọi 0901 234 567 ngay", Used: []int{1}},
 		"no citation":  {Answer: "Câu trả lời", Used: nil},
 		"unknown used": {Answer: "Câu trả lời", Used: []int{9}},
 		"empty":        {Answer: "  ", Used: []int{1}},
 	} {
-		gen := &fakeGen{outs: []GenOutput{bad}}
+		gen := &fakeGen{outs: []Advice{bad}}
 		p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
 		_, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"})
 		if !errors.Is(err, ErrUnavailable) {
@@ -192,7 +255,7 @@ func TestTwoBadAnswersIsUnavailable(t *testing.T) {
 
 func TestProviderErrorsAreUnavailable(t *testing.T) {
 	boom := errors.New("provider says: " + question)
-	gen := &fakeGen{outs: []GenOutput{okAnswer}, errs: []error{boom, boom}}
+	gen := &fakeGen{outs: []Advice{okAnswer}, errs: []error{boom, boom}}
 	p, logs := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
 	_, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"})
 	if !errors.Is(err, ErrUnavailable) {
@@ -202,19 +265,19 @@ func TestProviderErrorsAreUnavailable(t *testing.T) {
 		t.Fatal("an error that echoes the question must not reach the logs")
 	}
 
-	p, _ = newPipe(&fakeGen{outs: []GenOutput{okAnswer}}, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
+	p, _ = newPipe(&fakeGen{outs: []Advice{okAnswer}}, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
 	p.Embed = fakeEmbed{err: boom}
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("embed failure: %v", err)
 	}
-	p, _ = newPipe(&fakeGen{outs: []GenOutput{okAnswer}}, &fakeSearch{err: boom})
+	p, _ = newPipe(&fakeGen{outs: []Advice{okAnswer}}, &fakeSearch{err: boom, bgErr: boom})
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("search failure: %v", err)
 	}
 }
 
 func TestRewriteAndRerankFailuresAreSoft(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{okAnswer}}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
 	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(5)}})
 	p.Rewrite = fakeRewrite{err: errors.New("down")}
 	p.Rerank = fakeRerank{err: errors.New("down")}
@@ -223,6 +286,388 @@ func TestRewriteAndRerankFailuresAreSoft(t *testing.T) {
 	}
 	if gen.inputs[0].Question != question {
 		t.Fatal("the model gets the person's own wording")
+	}
+}
+
+func TestInvalidRewriteQueriesFallBackToOriginalSearchAnchor(t *testing.T) {
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(5)}})
+	var embedded []string
+	p.Embed = fakeEmbed{texts: &embedded}
+	p.Rewrite = fakeRewrite{out: Rewrite{
+		Standalone: "rewritten question that must not be used", Keywords: "rewritten private keywords", Kind: "MISSED_DOSE",
+		Queries: []string{"only one English query"},
+	}}
+	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); err != nil {
+		t.Fatalf("Ask(): %v", err)
+	}
+	if len(embedded) != 1 || embedded[0] != question {
+		t.Fatalf("invalid rewrite embedding input = %v, want the original question", embedded)
+	}
+}
+
+func TestUrgentPhraseReturnsFixedResponseBeforeRewriteAndRetrieval(t *testing.T) {
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	search := &fakeSearch{err: errors.New("retrieval must not run")}
+	p, _ := newPipe(gen, search)
+	var rewriteCalls int
+	p.Rewrite = fakeRewrite{calls: &rewriteCalls}
+	var embedded []string
+	p.Embed = fakeEmbed{texts: &embedded}
+	out, err := p.Ask(context.Background(), AskInput{Question: "I may have had a possible HIV exposure last night.", Language: "en"})
+	if err != nil {
+		t.Fatalf("urgent response should be returned directly: %v", err)
+	}
+	if out.Answer != urgentAnswerEN || len(out.Citations) != 0 {
+		t.Fatalf("urgent response = %+v", out)
+	}
+	if rewriteCalls != 0 || len(embedded) != 0 || len(search.calls) != 0 || len(gen.inputs) != 0 {
+		t.Fatalf("urgent path called rewrite=%d embed=%v search=%v generate=%d", rewriteCalls, embedded, search.calls, len(gen.inputs))
+	}
+}
+
+func TestEmergencyRewriteKindReturnsFixedResponseWithoutRetrieval(t *testing.T) {
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	search := &fakeSearch{}
+	p, _ := newPipe(gen, search)
+	var rewriteCalls int
+	p.Rewrite = fakeRewrite{calls: &rewriteCalls, out: Rewrite{
+		Standalone: "possible exposure report", Kind: "EMERGENCY",
+	}}
+	var embedded []string
+	p.Embed = fakeEmbed{texts: &embedded}
+	out, err := p.Ask(context.Background(), AskInput{Question: "What does a prevention test measure?", Language: "en"})
+	if err != nil {
+		t.Fatalf("emergency kind response should be returned directly: %v", err)
+	}
+	if out.Answer != urgentAnswerEN || len(out.Citations) != 0 {
+		t.Fatalf("emergency rewrite response = %+v", out)
+	}
+	if rewriteCalls != 1 || len(embedded) != 0 || len(search.calls) != 0 || len(gen.inputs) != 0 {
+		t.Fatalf("emergency rewrite path ran rewrite=%d embed=%v search=%v generate=%d", rewriteCalls, embedded, search.calls, len(gen.inputs))
+	}
+}
+
+func TestRAGFusionSearchesOriginalAndBilingualVariantsThenFuses(t *testing.T) {
+	question := "I missed my daily PrEP dose yesterday."
+	keywords := "missed dose | quên liều"
+	englishQuery := "Where can I find the missed-dose rule for daily PrEP?"
+	vietnameseQuery := "Tài liệu nào nói về quy tắc quên liều PrEP hằng ngày?"
+	originalSparse := sparse.Query(keywords + " " + question)
+	englishSparse := sparse.Query(englishQuery)
+	vietnameseSparse := sparse.Query(vietnameseQuery)
+	var mu sync.Mutex
+	var originalLanguages, generatedLanguages []string
+	search := &fakeSearch{
+		respond: func(_ context.Context, vector sparse.Vector, language string, docTypes []string, k int) ([]Passage, error) {
+			if k != multiQuerySearchLimit {
+				t.Errorf("search limit = %d, want %d", k, multiQuerySearchLimit)
+			}
+			if docTypes[0] != "guideline" {
+				return nil, nil
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case reflect.DeepEqual(vector, originalSparse):
+				originalLanguages = append(originalLanguages, language)
+				return []Passage{testPassage("a"), testPassage("b"), testPassage("c")}, nil
+			case reflect.DeepEqual(vector, englishSparse):
+				generatedLanguages = append(generatedLanguages, language)
+				return []Passage{testPassage("d"), testPassage("a")}, nil
+			case reflect.DeepEqual(vector, vietnameseSparse):
+				generatedLanguages = append(generatedLanguages, language)
+				return []Passage{testPassage("e"), testPassage("b")}, nil
+			default:
+				t.Errorf("unexpected sparse query vector")
+				return nil, nil
+			}
+		},
+	}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	p, _ := newPipe(gen, search)
+	p.TopN = 6
+	p.Rewrite = fakeRewrite{out: Rewrite{
+		Standalone: "A different standalone rewrite.", Queries: []string{englishQuery, vietnameseQuery}, Keywords: keywords, Kind: "MISSED_DOSE",
+	}}
+	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "en"}); err != nil {
+		t.Fatalf("Ask(): %v", err)
+	}
+	if len(originalLanguages) != 1 || originalLanguages[0] != "en" {
+		t.Fatalf("original query languages = %v, want [en]", originalLanguages)
+	}
+	if len(generatedLanguages) != 2 || generatedLanguages[0] != "" || generatedLanguages[1] != "" {
+		t.Fatalf("generated query language filters = %v, want two all-language searches", generatedLanguages)
+	}
+	assertPassageIDs(t, gen.inputs[0].Passages, []string{"a", "b", "c", "d", "e"})
+}
+
+func TestRerankerRanksBoundedPoolBeforeGuidelineReservation(t *testing.T) {
+	makePassage := func(id, documentID, docType string) Passage {
+		return Passage{ID: id, DocumentID: documentID, Title: id, DocType: docType, Language: "vi", Text: "Unique evidence passage " + id}
+	}
+	guidelines := []Passage{makePassage("g1", "guideline-1", "guideline"), makePassage("g2", "guideline-2", "guideline")}
+	background := []Passage{
+		makePassage("b1", "book-1", "book"), makePassage("b2", "book-2", "book"),
+		makePassage("b3", "book-3", "book"), makePassage("b4", "book-4", "book"),
+		makePassage("b5", "book-5", "book"), makePassage("b6", "book-6", "book"),
+	}
+	search := &fakeSearch{respond: func(_ context.Context, _ sparse.Vector, _ string, docTypes []string, _ int) ([]Passage, error) {
+		if docTypes[0] == "guideline" {
+			return guidelines, nil
+		}
+		return background, nil
+	}}
+	var calls, rerankTop int
+	var texts []string
+	ranked := []Ranked{
+		{Index: 2, Score: 1}, {Index: 3, Score: 0.9}, {Index: 4, Score: 0.8}, {Index: 5, Score: 0.7},
+		{Index: 6, Score: 0.6}, {Index: 7, Score: 0.5}, {Index: 0, Score: 0.4}, {Index: 1, Score: 0.3},
+	}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	p, _ := newPipe(gen, search)
+	p.Rerank = fakeRerank{out: ranked, calls: &calls, texts: &texts, topN: &rerankTop}
+	p.TopN = 6
+	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); err != nil {
+		t.Fatalf("Ask(): %v", err)
+	}
+	if calls != 1 || rerankTop != 8 || len(texts) != 8 {
+		t.Fatalf("reranker calls=%d requested=%d texts=%d, want one call over all eight candidates", calls, rerankTop, len(texts))
+	}
+	assertPassageIDs(t, gen.inputs[0].Passages, []string{"b1", "b2", "b3", "b4", "g1", "g2"})
+}
+
+func TestRAGFusionKeepsSuccessfulListsWhenOtherQueriesFail(t *testing.T) {
+	question := "I missed a daily PrEP dose."
+	keywords := "missed dose | quên liều"
+	englishQuery := "Where can I find daily PrEP missed-dose guidance?"
+	vietnameseQuery := "Tài liệu nào nói về quy tắc quên liều PrEP?"
+	originalSparse := sparse.Query(keywords + " " + question)
+	englishSparse := sparse.Query(englishQuery)
+	vietnameseSparse := sparse.Query(vietnameseQuery)
+	search := &fakeSearch{
+		respond: func(_ context.Context, vector sparse.Vector, _ string, _ []string, _ int) ([]Passage, error) {
+			switch {
+			case reflect.DeepEqual(vector, englishSparse):
+				return passages(4), nil
+			case reflect.DeepEqual(vector, originalSparse), reflect.DeepEqual(vector, vietnameseSparse):
+				return nil, errors.New("synthetic search failure")
+			default:
+				return nil, errors.New("unexpected sparse query")
+			}
+		},
+	}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	p, _ := newPipe(gen, search)
+	p.Rewrite = fakeRewrite{out: Rewrite{
+		Standalone: question, Queries: []string{englishQuery, vietnameseQuery}, Keywords: keywords, Kind: "MISSED_DOSE",
+	}}
+	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "en"}); err != nil {
+		t.Fatalf("successful query list was discarded after partial failures: %v", err)
+	}
+	if len(gen.inputs) != 1 || len(gen.inputs[0].Passages) == 0 {
+		t.Fatalf("generator did not receive the successful list: %+v", gen.inputs)
+	}
+}
+
+func TestRAGFusionReturnsUnavailableWhenEveryQueryFails(t *testing.T) {
+	question := "I missed a daily PrEP dose."
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	p, _ := newPipe(gen, &fakeSearch{err: errors.New("guideline failure"), bgErr: errors.New("background failure")})
+	p.Rewrite = fakeRewrite{out: Rewrite{
+		Standalone: question,
+		Queries:    []string{"Where can I find missed-dose guidance?", "Tài liệu nào nói về liều PrEP bị quên?"},
+		Keywords:   "missed dose | quên liều", Kind: "MISSED_DOSE",
+	}}
+	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "en"}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("all failed queries should return unavailable, got %v", err)
+	}
+	if len(gen.inputs) != 0 {
+		t.Fatal("generator must not run when every query search fails")
+	}
+}
+
+func TestRAGFusionHonorsRequestCancellation(t *testing.T) {
+	question := "I missed a daily PrEP dose."
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	p, _ := newPipe(gen, &fakeSearch{})
+	p.Embed = fakeEmbed{wait: true}
+	p.Rewrite = fakeRewrite{out: Rewrite{
+		Standalone: question,
+		Queries:    []string{"Where can I find missed-dose guidance?", "Tài liệu nào nói về liều PrEP bị quên?"},
+		Keywords:   "missed dose | quên liều", Kind: "MISSED_DOSE",
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := p.Ask(ctx, AskInput{Question: question, Language: "en"}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("canceled searches should return the context error, got %v", err)
+	}
+	if len(gen.inputs) != 0 {
+		t.Fatal("generator must not run after request cancellation")
+	}
+}
+
+func TestCanceledRewriteDoesNotStartSearch(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var embedded []string
+	var searchCalls atomic.Int32
+	search := &fakeSearch{respond: func(context.Context, sparse.Vector, string, []string, int) ([]Passage, error) {
+		searchCalls.Add(1)
+		return nil, nil
+	}}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	p, _ := newPipe(gen, search)
+	p.Embed = fakeEmbed{texts: &embedded}
+	p.Rewrite = fakeRewrite{run: func(context.Context, string, string) (Rewrite, error) {
+		cancel()
+		return Rewrite{}, errors.New("rewrite canceled")
+	}}
+
+	if _, err := p.Ask(ctx, AskInput{Question: question, Language: "en"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Ask() error = %v, want context.Canceled", err)
+	}
+	if len(embedded) != 0 || searchCalls.Load() != 0 || len(gen.inputs) != 0 {
+		t.Fatalf("work continued after rewrite cancellation: embedded=%v searched=%d generated=%d", embedded, searchCalls.Load(), len(gen.inputs))
+	}
+}
+
+func TestCanceledSearchDoesNotStartRerankOrGeneration(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var rerankCalls int
+	search := &fakeSearch{respond: func(context.Context, sparse.Vector, string, []string, int) ([]Passage, error) {
+		cancel()
+		return passages(4), nil
+	}}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	p, _ := newPipe(gen, search)
+	p.Rerank = fakeRerank{calls: &rerankCalls, out: []Ranked{{Index: 0, Score: 1}}}
+
+	if _, err := p.Ask(ctx, AskInput{Question: question, Language: "vi"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Ask() error = %v, want context.Canceled", err)
+	}
+	if rerankCalls != 0 || len(gen.inputs) != 0 {
+		t.Fatalf("work continued after search cancellation: reranks=%d generated=%d", rerankCalls, len(gen.inputs))
+	}
+	search.mu.Lock()
+	searchLanguages := append([]string(nil), search.calls...)
+	search.mu.Unlock()
+	if countSearchLanguage(searchLanguages, "") != 0 {
+		t.Fatalf("language fallback search started after cancellation: %v", searchLanguages)
+	}
+}
+
+func TestCanceledRerankDoesNotStartAnswerGeneration(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var rerankCalls int
+	gen := &fakeGen{outs: []Advice{okAnswer}}
+	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
+	p.Rerank = fakeRerank{calls: &rerankCalls, run: func(context.Context, string, []string, int) ([]Ranked, error) {
+		cancel()
+		return []Ranked{{Index: 0, Score: 1}}, nil
+	}}
+
+	if _, err := p.Ask(ctx, AskInput{Question: question, Language: "vi"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Ask() error = %v, want context.Canceled", err)
+	}
+	if rerankCalls != 1 || len(gen.inputs) != 0 {
+		t.Fatalf("answer generation started after rerank cancellation: reranks=%d generated=%d", rerankCalls, len(gen.inputs))
+	}
+}
+
+func TestCanceledGenerationDoesNotRetryOrReturnAnswer(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	gen := &fakeGen{run: func(context.Context, GenInput) (Advice, error) {
+		cancel()
+		return okAnswer, nil
+	}}
+	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
+
+	if _, err := p.Ask(ctx, AskInput{Question: question, Language: "vi"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Ask() error = %v, want context.Canceled", err)
+	}
+	if len(gen.inputs) != 1 {
+		t.Fatalf("generation ran %d times after cancellation, want one", len(gen.inputs))
+	}
+}
+
+func TestMultiQueryHonorsPerQueryTimeout(t *testing.T) {
+	release := make(chan struct{})
+	p := &Pipeline{Embed: blockingEmbed{release: release, active: &atomic.Int32{}, maximum: &atomic.Int32{}}, Search: &fakeSearch{}}
+	queries := []retrievalQuery{{text: "query", sparseText: "query", limit: multiQuerySearchLimit, timeout: 20 * time.Millisecond}}
+	started := time.Now()
+	results, successful, failed := p.searchQueries(context.Background(), queries, 3)
+	close(release)
+	if successful != 0 || failed != 1 || results[0].err == nil {
+		t.Fatalf("timed-out query result = %+v, successful=%d failed=%d", results, successful, failed)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("per-query timeout took too long: %s", elapsed)
+	}
+}
+
+type blockingEmbed struct {
+	release <-chan struct{}
+	active  *atomic.Int32
+	maximum *atomic.Int32
+}
+
+func (e blockingEmbed) EmbedQuery(ctx context.Context, _ string) ([]float32, error) {
+	active := e.active.Add(1)
+	for maximum := e.maximum.Load(); active > maximum && !e.maximum.CompareAndSwap(maximum, active); maximum = e.maximum.Load() {
+	}
+	defer e.active.Add(-1)
+	select {
+	case <-e.release:
+		return []float32{1, 0}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestMultiQueryBoundsConcurrentEmbeddingAndSearch(t *testing.T) {
+	release := make(chan struct{})
+	var active, maximum atomic.Int32
+	p := &Pipeline{
+		Embed: blockingEmbed{release: release, active: &active, maximum: &maximum},
+		Search: &fakeSearch{respond: func(context.Context, sparse.Vector, string, []string, int) ([]Passage, error) {
+			return nil, nil
+		}},
+	}
+	queries := make([]retrievalQuery, 5)
+	for i := range queries {
+		queries[i] = retrievalQuery{text: "query", sparseText: "query", limit: multiQuerySearchLimit}
+	}
+	type result struct{ successful, failed int }
+	done := make(chan result, 1)
+	go func() {
+		_, successful, failed := p.searchQueries(context.Background(), queries, 3)
+		done <- result{successful: successful, failed: failed}
+	}()
+	deadline := time.After(time.Second)
+	for maximum.Load() < maxConcurrentQueries {
+		select {
+		case <-deadline:
+			close(release)
+			<-done
+			t.Fatalf("only %d query embeddings ran concurrently", maximum.Load())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	close(release)
+	select {
+	case got := <-done:
+		if got.successful != len(queries) || got.failed != 0 {
+			t.Fatalf("search results = %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("bounded query workers did not finish")
+	}
+	if maximum.Load() != maxConcurrentQueries {
+		t.Fatalf("maximum concurrent queries = %d, want %d", maximum.Load(), maxConcurrentQueries)
 	}
 }
 
@@ -237,7 +682,7 @@ func TestUnusableRerankResultsKeepFusedOrder(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			gen := &fakeGen{outs: []GenOutput{okAnswer}}
+			gen := &fakeGen{outs: []Advice{okAnswer}}
 			p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
 			p.Rerank = fakeRerank{out: test.out}
 			if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); err != nil {
@@ -252,7 +697,7 @@ func TestUnusableRerankResultsKeepFusedOrder(t *testing.T) {
 }
 
 func TestRerankOrderAndFloor(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{{Answer: "Trả lời ngắn gọn về PrEP mỗi ngày.", Used: []int{1}}}}
+	gen := &fakeGen{outs: []Advice{{Answer: "Trả lời ngắn gọn về PrEP mỗi ngày.", Used: []int{1}}}}
 	ps := passages(4)
 	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": ps}})
 	p.Rerank = fakeRerank{out: []Ranked{{Index: 3, Score: 0.9}, {Index: 1, Score: 0.5}}}
@@ -274,7 +719,7 @@ func TestRerankOrderAndFloor(t *testing.T) {
 func TestCitationsDedupedFromDocumentsNotModelText(t *testing.T) {
 	ps := passages(3)
 	ps[1].Title, ps[1].Version = ps[0].Title, ps[0].Version
-	gen := &fakeGen{outs: []GenOutput{{Answer: "PrEP uống mỗi ngày vào cùng một giờ.", Used: []int{1, 2, 3}}}}
+	gen := &fakeGen{outs: []Advice{{Answer: "PrEP uống mỗi ngày vào cùng một giờ.", Used: []int{1, 2, 3}}}}
 	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": ps}})
 	out, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"})
 	if err != nil {
@@ -286,7 +731,7 @@ func TestCitationsDedupedFromDocumentsNotModelText(t *testing.T) {
 }
 
 func TestGroundingMinimumRejectsInventedAnswer(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{{Answer: "Thuốc này chữa khỏi hoàn toàn mọi bệnh nhiễm trùng.", Used: []int{1}}}}
+	gen := &fakeGen{outs: []Advice{{Answer: "Thuốc này chữa khỏi hoàn toàn mọi bệnh nhiễm trùng.", Used: []int{1}}}}
 	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
 	p.GroundingMin = 0.5
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); !errors.Is(err, ErrUnavailable) {
@@ -301,13 +746,17 @@ func TestGroundingMinimumRejectsInventedAnswer(t *testing.T) {
 }
 
 func TestLogsNeverContainQuestionPassagesOrAnswer(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{okAnswer}}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
 	p, logs := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
-	p.Rewrite = fakeRewrite{out: Rewrite{Standalone: "câu hỏi viết lại bí mật", Keywords: "từ khoá riêng", Kind: "HOW_TO"}}
+	p.Rewrite = fakeRewrite{out: Rewrite{
+		Standalone: "câu hỏi viết lại bí mật",
+		Queries:    []string{"What source covers HIV prevention questions?", "Tìm thông tin về phòng ngừa HIV"},
+		Keywords:   "từ khoá riêng", Kind: "HOW_TO",
+	}}
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"bí mật", "từ khoá", "uống mỗi ngày", "PrEP nên được"} {
+	for _, secret := range []string{"bí mật", "từ khoá", "uống mỗi ngày", "PrEP nên được", "HIV prevention questions", "Đang tìm thông tin"} {
 		if strings.Contains(logs.String(), secret) {
 			t.Fatalf("log leaked %q:\n%s", secret, logs.String())
 		}
@@ -376,23 +825,8 @@ func TestUserPrompt(t *testing.T) {
 	}
 }
 
-func TestStagesReportedInOrder(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{{Answer: "Xem thêm", Used: []int{9}}, okAnswer}}
-	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
-	p.Rerank = fakeRerank{out: []Ranked{{Index: 0, Score: 1}}}
-	var got []string
-	ctx := WithProgress(context.Background(), func(s string) { got = append(got, s) })
-	if _, err := p.Ask(ctx, AskInput{Question: question, Language: "vi"}); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{StageUnderstanding, StageSearching, StageRanking, StageWriting, StageChecking}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("stages %v, want %v", got, want)
-	}
-}
-
 func TestGuidelineAndBackgroundMergedGuidelineFirstWithoutReranker(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{okAnswer}}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
 	gPassages := []Passage{
 		{ID: "g1", Title: "Guideline 1", DocType: "guideline", Text: "Hướng dẫn uống thuốc 1"},
 		{ID: "g2", Title: "Guideline 2", DocType: "guideline", Text: "Hướng dẫn uống thuốc 2"},
@@ -429,7 +863,7 @@ func TestGuidelineAndBackgroundMergedGuidelineFirstWithoutReranker(t *testing.T)
 }
 
 func TestBackgroundOnlyEvidenceAnswersFromBackground(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{{Answer: "Câu trả lời từ sách.", Used: []int{1}}}}
+	gen := &fakeGen{outs: []Advice{{Answer: "Câu trả lời từ sách.", Used: []int{1}}}}
 	bgPassages := []Passage{
 		{ID: "b1", Title: "Where There Is No Doctor", DocType: "book", Text: "Thông tin chăm sóc sức khoẻ."},
 	}
@@ -450,7 +884,7 @@ func TestBackgroundOnlyEvidenceAnswersFromBackground(t *testing.T) {
 }
 
 func TestBackgroundSearchFailureIsSoft(t *testing.T) {
-	gen := &fakeGen{outs: []GenOutput{okAnswer}}
+	gen := &fakeGen{outs: []Advice{okAnswer}}
 	s := &fakeSearch{
 		byLang: map[string][]Passage{"vi": passages(4)},
 		bgErr:  errors.New("qdrant background timeout"),

@@ -38,8 +38,12 @@ void main() {
     expect(s.advisorCanRate, isFalse);
   });
 
-  test('no rating after the help card', () async {
-    final s = store(good());
+  test('no rating after the gateway routes to Help', () async {
+    final s = store(
+      Gate(
+        () async => const AdvisorReply('', '', route: 'help', topic: 'crisis'),
+      ),
+    );
     await s.sendAdvisor('I want to kill myself');
     expect(s.advisorCanRate, isFalse);
   });
