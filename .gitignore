@@ -19,3 +19,5 @@ flutter/.dart_tool/**
 .DS_Store
 .env
 flutter/.dart_tool/**
+flutter/.wrangler/**
+flutter/playwright-report/**

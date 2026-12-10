@@ -875,7 +875,7 @@ adb -s <device-id> shell run-as com.gaamtachi.gaamtachi \
   4. Configure the backend `GOOGLE_CLIENT_IDS` to accept the Google client IDs used for sign-in, and configure its Apple audience separately if Apple Sign-In is enabled. Never put an OAuth client secret in the app.
 - If `GOOGLE_CLIENT_ID` is omitted, Flutter does not offer Google sign-in. Configure the native iOS client ID and callback URL scheme as described above; web deployments must also register their origin as an authorized JavaScript origin.
 - Cloud backup is independently default-off. Add `--dart-define=BACKUP_ENABLED=true` to native Android/iOS builds to expose supported Drive/iCloud backup. Leaving it unset disables backup UI and cloud jobs without deleting local history or existing cloud backups; web has no cloud-backup provider even when this flag is set.
-- Fill `kAdvisorBaseUrl` in `lib/app/advisor_config.dart`.
+- Set `ADVISOR_BASE_URL` at build time for each deployment; it defaults to an invalid placeholder so a real API host is not silently assumed.
 - Check the calls in `google_identity.dart` (google_sign_in 7.x), `apple_identity.dart` (sign_in_with_apple), `drive_backup_provider.dart` against a real account, and the Swift and Kotlin files on real phones. In particular: silent Drive tokens in the background job, CloudKit listing (needs the `BackupFile` record type queryable by `recordName`), Block Store restore.
 - Apple review: sign-in is required before onboarding, while Apple sign-in is hidden by default pending testing (`APPLE_SIGN_IN_ENABLED=true` opts in). Whether Apple treats Google as a "primary account" login is still Apple's call (backend spec OPEN-10).
 - Legal advice for Vietnam (backend spec OPEN-12): a cloud provider learns that the person uses the app, and Advisor questions go to a server and a model provider abroad.
@@ -899,7 +899,9 @@ Code: `web/`, `lib/app/bootstrap*.dart`, `lib/data/web_event_repository.dart`, `
 ```
 flutter config --enable-web
 flutter run -d chrome --dart-define=GOOGLE_CLIENT_ID=<public-client-id>  # use a web OAuth client; see below
-flutter build web --release --dart-define=GOOGLE_CLIENT_ID=<public-client-id>  # output in build/web
+flutter build web --release \
+  --dart-define=GOOGLE_CLIENT_ID=<public-client-id> \
+  --dart-define=ADVISOR_BASE_URL=https://<pages-project>.pages.dev  # output in build/web
 ```
 
 **Mobile first.** The page is a phone app in a browser: `viewport-fit=cover`, no pull-to-refresh or rubber-banding, a manifest so it can be added to the home screen and opens full screen (portrait). On a wide window the app stays one phone-width column (480 px) in the middle (`WWebFrame`); on a phone-sized window it fills the screen. Design and test at 360 to 430 px wide first.
@@ -912,7 +914,78 @@ flutter build web --release --dart-define=GOOGLE_CLIENT_ID=<public-client-id>  #
 - **No cloud backup.** Google sign-in authenticates access only and is available when the build supplies `GOOGLE_CLIENT_ID`; configure the deployed web origin as an authorized JavaScript origin and allow that client ID in the backend's `GOOGLE_CLIENT_IDS` environment setting.
 - **No on-device safety models** (the written safety rules still run), no microphone, no background jobs, no screen-capture blocking. "Hide the app when I leave it" still covers the screen when the tab loses focus.
 - **Fonts** load from Google Fonts at run time, which tells Google that this browser opened the app. For a privacy-first launch, bundle Nunito (see Run above) before shipping the web build.
-- **Server**: serve over HTTPS; the Advisor and signed-list servers need CORS for your web origin; add a Content-Security-Policy that matches your host.
+- **Server**: serve over HTTPS and add a Content-Security-Policy that matches your host. When the Advisor API is reached through the same-origin Pages Function below, the browser does not need CORS enabled on Cloud Run for those API calls.
+
+### Deploy the web UI on Cloudflare Pages and proxy the API to Cloud Run
+
+The Flutter web app is static files in `build/web`. The Pages Function is server-side code deployed alongside those files; it is not included in the Flutter bundle and does not move the Go backend off Cloud Run.
+
+```text
+Browser or Flutter client
+  -> https://<pages-project>.pages.dev/v1/...
+  -> Cloudflare Pages Function (functions/v1/[[path]].ts)
+  -> private Go API on Cloud Run
+```
+
+The function adds a Google Cloud Run ID token in `X-Serverless-Authorization` and forwards the user's app session in `Authorization`. It passes the response stream through for `POST /v1/advisor/ask/stream`.
+
+#### Cloudflare Pages settings
+
+Use a **Direct Upload** Pages project and Wrangler for deployments. This lets you build Flutter in an environment with the Flutter SDK and deploy the Pages Function with it. Run Wrangler from the `flutter/` directory so it sees `functions/`:
+
+```bash
+cd flutter
+npx wrangler login
+npx wrangler pages project create <pages-project> --production-branch main
+```
+
+The project will be available at `https://<pages-project>.pages.dev`. Direct Upload projects cannot later be switched to Git integration; use Wrangler in GitHub Actions if you want automatic deployments. [Cloudflare Direct Upload guide](https://developers.cloudflare.com/pages/get-started/direct-upload/).
+
+In **Settings > Variables and Secrets**, add the Pages Function's two runtime bindings. These are separate from Flutter's build-time `--dart-define` values below:
+
+- `CLOUD_RUN_ORIGIN` as a variable, set to the Cloud Run service URL, such as `https://advisor-<hash>-<region>.run.app` (no path).
+- `GCP_SERVICE_ACCOUNT_KEY` as a **secret**, containing the complete JSON key for the dedicated proxy service account. Never put this JSON in the repository or in Flutter's `--dart-define` values.
+
+Add the values to the production environment; add them to preview deployments only if previews should be able to call the backend. The function file must remain at `flutter/functions/v1/[[path]].ts` relative to the Pages root so `/v1/*` API paths reach it.
+
+Build the UI with the Pages origin and your public Google web client ID, then deploy from the `flutter/` directory:
+
+```bash
+flutter build web --release \
+  --dart-define=GOOGLE_CLIENT_ID=<public-client-id> \
+  --dart-define=ADVISOR_BASE_URL=https://<pages-project>.pages.dev
+npx wrangler pages deploy build/web --project-name <pages-project>
+```
+
+Wrangler uploads both `build/web` and the sibling `functions/` directory. Dashboard drag-and-drop uploads do not compile or deploy Pages Functions, so use Wrangler for every deployment of this project. [Cloudflare Pages Functions setup](https://developers.cloudflare.com/pages/functions/get-started/). `ADVISOR_BASE_URL` is also the API origin for mobile builds that should use the Pages proxy.
+
+The Flutter build-time values are `GOOGLE_CLIENT_ID` (public Google OAuth web client ID) and `ADVISOR_BASE_URL` (the Pages origin). They are compiled into the app; the Pages Function cannot read them as runtime environment variables.
+
+#### Google Cloud IAM setup
+
+Create a dedicated service account for the Pages Function. Enable the Service Account Credentials API and grant only the permissions needed to call Cloud Run and mint an ID token for this service account:
+
+```bash
+gcloud services enable iamcredentials.googleapis.com --project=<project-id>
+
+gcloud run services add-iam-policy-binding <cloud-run-service> \
+  --region=<region> \
+  --project=<project-id> \
+  --member="serviceAccount:<proxy-sa>@<project-id>.iam.gserviceaccount.com" \
+  --role="roles/run.invoker"
+
+gcloud iam service-accounts add-iam-policy-binding \
+  <proxy-sa>@<project-id>.iam.gserviceaccount.com \
+  --project=<project-id> \
+  --member="serviceAccount:<proxy-sa>@<project-id>.iam.gserviceaccount.com" \
+  --role="roles/iam.serviceAccountOpenIdTokenCreator"
+```
+
+Create a JSON key for that account and store its contents only as the Pages secret above. This key is a long-lived credential: restrict its IAM roles, rotate it if exposed, and remove the local key file after storing it in Cloudflare. Cloud Run's request audience must be the `run.app` service URL in `CLOUD_RUN_ORIGIN`, even if users access the API through a Pages URL. See [Cloud Run service-to-service authentication](https://cloud.google.com/run/docs/authenticating/service-to-service) and [Google ID token permissions](https://cloud.google.com/iam/docs/create-short-lived-credentials-direct).
+
+#### Abuse and cost controls
+
+Keep Cloud Run authentication required and do not grant `allUsers` the Cloud Run Invoker role. This blocks direct unauthenticated calls to `run.app`. The Pages Function itself is public, though, so requests that reach `/v1/*` can be forwarded to Cloud Run. Add Cloudflare rate limiting or WAF rules for sign-in and advisor routes, and keep the backend's own sign-in, session, and per-user limits enabled. The proxy alone does not stop requests sent through Pages from consuming Cloud Run resources.
 
 ### Running Web Tests
 
