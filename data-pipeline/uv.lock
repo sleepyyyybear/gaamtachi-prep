@@ -446,6 +446,7 @@ source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
     { name = "ebooklib" },
+    { name = "google-genai" },
     { name = "httpx" },
     { name = "numpy" },
     { name = "pydantic" },
@@ -462,7 +463,6 @@ dependencies = [
 [package.optional-dependencies]
 backend-sync = [
     { name = "alembic" },
-    { name = "google-genai" },
     { name = "openai" },
     { name = "pymysql" },
     { name = "qdrant-client" },
@@ -478,7 +478,7 @@ requires-dist = [
     { name = "alembic", marker = "extra == 'backend-sync'", specifier = ">=1.20.1" },
     { name = "beautifulsoup4" },
     { name = "ebooklib" },
-    { name = "google-genai", marker = "extra == 'backend-sync'", specifier = ">=3.8.0" },
+    { name = "google-genai", specifier = ">=3.8.0" },
     { name = "httpx" },
     { name = "numpy" },
     { name = "openai", marker = "extra == 'backend-sync'", specifier = ">=3.66.0" },

@@ -219,22 +219,11 @@ class TestDistributors(unittest.TestCase):
                 package_zvec_bundle(collection, Path(tmp_dir) / "bundle.tar.gz")
 
 
-    def test_sync_to_seed_content(self):
-        with tempfile.TemporaryDirectory() as tmp_in, tempfile.TemporaryDirectory() as tmp_seed:
-            in_dir = Path(tmp_in)
-            seed_dir = Path(tmp_seed)
-            (in_dir / "doc1.md").write_text("# Doc 1", encoding="utf-8")
-            (in_dir / "doc2.md").write_text("# Doc 2", encoding="utf-8")
-
-            dist = BackendCorpusDistributor()
-            count = dist.sync_to_seed_content(in_dir, seed_dir)
-            self.assertEqual(count, 2)
-            self.assertTrue((seed_dir / "doc1.md").exists())
-            self.assertTrue((seed_dir / "doc2.md").exists())
-
-    def test_legacy_migration_export_command_is_removed(self):
-        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
-            build_parser().parse_args(["export-migration"])
+    def test_legacy_migration_and_seed_export_commands_are_removed(self):
+        for command in ("export-migration", "export-seed"):
+            with self.subTest(command=command):
+                with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                    build_parser().parse_args([command])
 
     def test_sqlite_corpus_distributor(self):
         with tempfile.TemporaryDirectory() as tmp_in, tempfile.TemporaryDirectory() as tmp_out:

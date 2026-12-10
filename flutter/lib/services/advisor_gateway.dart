@@ -18,11 +18,20 @@ class AdvisorReply {
     this.citation, {
     this.route = 'answer',
     this.topic,
+    this.usage,
   });
   final String text;
   final String citation;
   final String route;
   final String? topic;
+  final AdvisorUsage? usage;
+}
+
+class AdvisorUsage {
+  const AdvisorUsage({required this.remaining, required this.total});
+
+  final int remaining;
+  final int total;
 }
 
 class AdvisorUnavailable implements Exception {

@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 from pathlib import Path
 from typing import List, Optional
 
 from ..models import Document
-
-logger = logging.getLogger(__name__)
 
 
 def uuid_from(s: str) -> str:
@@ -20,10 +17,7 @@ def uuid_from(s: str) -> str:
 
 
 class BackendCorpusDistributor:
-    """Exports standardized documents with YAML frontmatter for Go advisor RAG ingestion,
-
-    and seeds internal starter knowledge.
-    """
+    """Exports standardized documents with YAML frontmatter for the backend corpus."""
 
     def __init__(self, out_dir: Optional[Path] = None):
         self.out_dir = out_dir
@@ -44,6 +38,16 @@ class BackendCorpusDistributor:
             f"license: {doc.license}",
             f"permission_status: {doc.permission_status.value}",
             f"language: {doc.language}",
+            *(
+                f"{key}: {doc.metadata[key]}"
+                for key in (
+                    "translation_of",
+                    "translation_provider",
+                    "translation_model",
+                    "translation_source_checksum",
+                )
+                if doc.metadata.get(key)
+            ),
             "---",
             "",
             doc.content.strip(),
@@ -59,16 +63,3 @@ class BackendCorpusDistributor:
             p = self.export_document(doc)
             saved.append(p)
         return saved
-
-    def sync_to_seed_content(self, input_dir: Path, seed_dir: Path) -> int:
-        """Synchronizes curated documents from pipeline into backend-go/internal/seed/content/."""
-        seed_dir.mkdir(parents=True, exist_ok=True)
-        count = 0
-        for md_file in sorted(input_dir.glob("*.md")):
-            content = md_file.read_text(encoding="utf-8")
-            target = seed_dir / md_file.name
-            target.write_text(content, encoding="utf-8")
-            count += 1
-        logger.info("Synchronized %d seed documents to %s", count, seed_dir)
-        return count
-

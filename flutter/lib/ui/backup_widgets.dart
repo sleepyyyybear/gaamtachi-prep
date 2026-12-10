@@ -249,8 +249,9 @@ class _WBackupState extends State<WBackup> {
               act: (c) {
                 _run(() async {
                   final m = await s.enableBackup(k);
-                  if (m == null && c.mounted)
+                  if (m == null && c.mounted) {
                     Navigator.of(c).pushNamed(R.backupKey);
+                  }
                   return m;
                 });
                 return kStay;
@@ -327,8 +328,9 @@ class _WBackupState extends State<WBackup> {
                 c,
                 'This deletes the backup from your cloud storage and the key from this phone. Your data stays on this phone.',
                 'Delete',
-              ))
+              )) {
                 return;
+              }
               _run(
                 () => s.deleteBackup(),
                 done: tr('Backup deleted. Your data stays on this phone.'),
@@ -351,8 +353,9 @@ class _ClipboardClearer {
     _t = Timer(d, () async {
       try {
         final now = await Clipboard.getData(Clipboard.kTextPlain);
-        if (now?.text == copied)
+        if (now?.text == copied) {
           await Clipboard.setData(const ClipboardData(text: ''));
+        }
       } catch (_) {}
     });
   }
@@ -409,11 +412,12 @@ class _WBackupKeyState extends State<WBackupKey> {
     }
     if (!_loaded) return const SizedBox.shrink();
     final key = _key;
-    if (key == null)
+    if (key == null) {
       return WNote(
         context.tr('Backup is off, so there is no key.'),
         tone: 'warn',
       );
+    }
     final groups = key.split('-');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -516,8 +520,9 @@ class _WRestoreState extends State<WRestore> {
       _filled = true;
       // A new Android phone may already have the key from Block Store.
       store.suggestedBackupKey().then((k) {
-        if (k != null && mounted && _c.text.isEmpty)
+        if (k != null && mounted && _c.text.isEmpty) {
           setState(() => _c.text = k);
+        }
       });
     }
   }
@@ -648,11 +653,12 @@ class _WAdvisorAgreeState extends State<WAdvisorAgree> {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    if (_busy)
+    if (_busy) {
       return Padding(
         padding: const EdgeInsets.all(12),
         child: Center(child: Text(context.tr('Working…'))),
       );
+    }
     return FutureBuilder<bool>(
       future: s.advisorSignedIn(),
       builder: (c, snap) {
@@ -723,13 +729,15 @@ class _WAdvisorDeleteState extends State<WAdvisorDelete> {
                 c,
                 'This asks the Advisor server to erase your consent record and your monthly count, and turns the Advisor off. It also resets your monthly limit.',
                 'Delete',
-              ))
+              )) {
                 return;
+              }
               final m = await s.deleteAdvisorData();
               if (!mounted) return;
               setState(() => _msg = m);
-              if (m == null && c.mounted)
+              if (m == null && c.mounted) {
                 wSnack(c, tr('Advisor data deleted.'));
+              }
             }();
             return kStay;
           },

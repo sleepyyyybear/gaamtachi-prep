@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/services/advisor_gateway.dart';
 import 'package:gaamtachi/services/embedding_model.dart';
 import 'package:gaamtachi/services/safety_router.dart';

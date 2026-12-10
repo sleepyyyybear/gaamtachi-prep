@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -31,13 +32,14 @@ import (
 func TestAdvisorAskStackInProcess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
 
 	dsn := testkit.StartMySQL(t)
 	host, grpcPort, httpPort := testkit.StartQdrant(t)
 	stub := testkit.NewOpenAIStub(t, []float32{1, 0, 0},
 		`{"standalone":"persistent headache care","queries":[],"keywords":"persistent headache care","kind":"OTHER"}`,
-		`{"answer":"Persistent headache care should follow clinical guidance.","used":[1]}`,
+		`{"analysis":[{"question":"What should I do about a persistent headache?","solution":"Follow clinical guidance."}],"answer":"Persistent headache care should follow clinical guidance.","used":[1]}`,
 		`{"standalone":"unmatched question","queries":[],"keywords":"unmatched question","kind":"OTHER"}`,
 	)
 	corpusSource := `---
@@ -127,7 +129,7 @@ Persistent headache care should follow clinical guidance.
 		"summary":  map[string]any{"language": "en"},
 	})
 	if status != http.StatusOK {
-		t.Fatalf("ask status = %d, body %s; want 200", status, body)
+		t.Fatalf("ask status = %d, body %s; want 200; logs: %s", status, body, logs.String())
 	}
 	var answer advisor.AskOutput
 	if err := json.Unmarshal(body, &answer); err != nil {
@@ -150,8 +152,15 @@ Persistent headache care should follow clinical guidance.
 		"question": "An unmatched question",
 		"summary":  map[string]any{"language": "en"},
 	})
-	if status != http.StatusUnprocessableEntity {
-		t.Fatalf("no-evidence ask status = %d, body %s; want 422", status, body)
+	if status != http.StatusOK {
+		t.Fatalf("no-evidence ask status = %d, body %s; want 200; logs: %s", status, body, logs.String())
+	}
+	var noEvidence advisor.AskOutput
+	if err := json.Unmarshal(body, &noEvidence); err != nil {
+		t.Fatalf("decode no-evidence response (%s): %v", body, err)
+	}
+	if noEvidence.Answer != advisor.NoEvidenceResponse("en").Answer || len(noEvidence.Citations) != 0 {
+		t.Fatalf("no-evidence response = %+v, want fixed deferral without citations", noEvidence)
 	}
 	if got := usageCount(t, ctx, db, subject); got != 2 {
 		t.Fatalf("persisted usage after no-evidence ask = %d, want 2", got)

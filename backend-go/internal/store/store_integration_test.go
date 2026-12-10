@@ -153,6 +153,9 @@ func TestMySQLPersistence(t *testing.T) {
 		if got := usageCount(t, ctx, s, subject); got != 3 {
 			t.Fatalf("usage at cap = %d, want 3", got)
 		}
+		if used, total, err := s.Usage(ctx, subject); err != nil || used != 3 || total != 3 {
+			t.Fatalf("usage counters = (%d, %d, %v), want (3, 3, nil)", used, total, err)
+		}
 		if err := s.RefundUsage(ctx, subject); err != nil {
 			t.Fatalf("refund usage: %v", err)
 		}

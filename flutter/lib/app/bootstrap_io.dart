@@ -19,7 +19,6 @@ import '../services/speech_recognizer.dart';
 import '../services/background_backup.dart';
 import '../services/workmanager_background_backup.dart';
 import '../store/app_store.dart';
-import 'advisor_config.dart';
 import 'backup_wiring.dart';
 
 /// Builds the real app for Android and iOS: SQLCipher log, background backup, local reminders,

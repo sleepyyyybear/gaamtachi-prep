@@ -454,8 +454,9 @@ class WProto extends StatelessWidget {
   final WAct? act;
   @override
   Widget build(BuildContext context) {
-    if (!(StoreScope.maybeOf(context)?.prototype ?? true))
+    if (!(StoreScope.maybeOf(context)?.prototype ?? true)) {
       return const SizedBox.shrink();
+    }
     return _build(context);
   }
 
@@ -520,8 +521,9 @@ class WChips extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = draft == null ? null : StoreScope.of(context);
     var sel = selected;
-    if (s != null && s.drafts[draft!] != null)
+    if (s != null && s.drafts[draft!] != null) {
       sel = labels.indexOf(s.drafts[draft!]!);
+    }
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -1241,10 +1243,11 @@ class _WListeningState extends State<WListening> {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    if (s.voiceFinished)
+    if (s.voiceFinished) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => mounted ? _close() : null,
       );
+    }
     final on = s.voiceStatus == VoiceStatus.listening;
     final failed =
         s.voiceStatus == VoiceStatus.denied ||
@@ -2758,10 +2761,11 @@ class WRecentCoins extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
     final rows = s.recentCoins;
-    if (rows.isEmpty)
+    if (rows.isEmpty) {
       return WS(
         context.tr('Nothing yet. Your first coins come with your first dose.'),
       );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

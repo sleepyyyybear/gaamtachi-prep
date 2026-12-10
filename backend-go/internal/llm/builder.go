@@ -9,6 +9,7 @@ import (
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core/api"
 	"github.com/firebase/genkit/go/genkit"
+	"google.golang.org/genai"
 
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/config"
@@ -120,11 +121,11 @@ func BuildModels(ctx context.Context, c *config.Config) (*genkit.Genkit, *ChatMo
 	}
 	rewriteProfile := generationProfile{
 		modelName: rewriteStrategy.modelName("chat", rewriteModel),
-		config:    rewriteStrategy.generationConfig(c.RewriteTemperature, rewriteMaxTokens),
+		config:    generationConfigForModel(rewriteStrategy, rewriteProvider, c.RewriteThinkingLevel, c.RewriteTemperature, rewriteMaxTokens),
 	}
 	queryProfile := generationProfile{
 		modelName: generateStrategy.modelName("chat", generateModel),
-		config:    generateStrategy.generationConfig(generateTemperature, generateMaxTokens),
+		config:    generationConfigForModel(generateStrategy, generateProvider, c.GenerateThinkingLevel, generateTemperature, generateMaxTokens),
 	}
 	generationProfiles := map[string]generationProfile{
 		rewriteProfileName: rewriteProfile,
@@ -173,6 +174,18 @@ func BuildAdvisorClassifier(c *config.Config) (advisor.Classifier, error) {
 		return nil, fmt.Errorf("GEMINI_API_KEY is required when ADVISOR_ROUTER_PROVIDER=google_decisions")
 	}
 	return &DecisionClassifier{apiKey: apiKey, modelName: model, baseURL: c.GeminiBaseURL, timeout: decisionTimeout}, nil
+}
+
+func generationConfigForModel(strategy providerStrategy, provider, thinkingLevel string, temperature float64, maxTokens int) any {
+	if provider == "googleai" {
+		return &genai.GenerateContentConfig{
+			MaxOutputTokens: int32(maxTokens),
+			ThinkingConfig: &genai.ThinkingConfig{
+				ThinkingLevel: genai.ThinkingLevel(strings.ToUpper(defaultString(thinkingLevel, "medium"))),
+			},
+		}
+	}
+	return strategy.generationConfig(temperature, maxTokens)
 }
 
 func defaultString(value, fallback string) string {

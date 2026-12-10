@@ -48,7 +48,7 @@ type EmbedResult struct {
 
 type generationProfile struct {
 	modelName string
-	config    map[string]any
+	config    any
 }
 
 type embeddingProfile struct {

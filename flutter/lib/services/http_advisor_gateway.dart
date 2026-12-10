@@ -244,6 +244,7 @@ class HttpAdvisorGateway
     final List<AdvisorCitation> citations;
     final String route;
     final String? topic;
+    AdvisorUsage? usage;
     try {
       final body = jsonDecode(payload);
       if (body is! Map) throw const FormatException();
@@ -251,16 +252,25 @@ class HttpAdvisorGateway
       final c = body['citations'];
       final r = body['route'] ?? 'answer'; // older gateways returned answer/citations only
       final t = body['topic'];
+      final u = body['usage'];
       if (a is! String ||
           c is! List ||
           r is! String ||
           !const {'answer', 'template', 'help', 'faq'}.contains(r) ||
-          (t != null && t is! String)) {
+          (t != null && t is! String) ||
+          (u != null &&
+              (u is! Map || u['remaining'] is! int || u['total'] is! int))) {
         throw const FormatException();
       }
       answer = a.trim();
       route = r;
       topic = t as String?;
+      if (u != null) {
+        final remaining = u['remaining'] as int;
+        final total = u['total'] as int;
+        if (remaining < 0 || total < remaining) throw const FormatException();
+        usage = AdvisorUsage(remaining: remaining, total: total);
+      }
       if ((route == 'template' && answer.isEmpty) ||
           (route == 'help' && topic != 'crisis')) {
         throw const FormatException();
@@ -281,6 +291,7 @@ class HttpAdvisorGateway
       citations.map((c) => c.toString()).join('; '),
       route: route,
       topic: topic,
+      usage: usage,
     );
   }
 }

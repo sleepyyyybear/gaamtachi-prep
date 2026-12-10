@@ -57,6 +57,19 @@ void main() {
     expect(r.citation, contains('Guide'));
   });
 
+  test('SSE answer includes server usage counters', () async {
+    final c = MockClient.streaming(
+      (_, _) async => _sse(
+        'event: answer\ndata: {"answer":"Answer","citations":[],"usage":{"remaining":7,"total":12}}\n\n',
+      ),
+    );
+
+    final reply = await _ask(_gateway(c));
+
+    expect(reply.usage?.remaining, 7);
+    expect(reply.usage?.total, 12);
+  });
+
   test('SSE preserves action routes and the cloud-triage rollout flag', () async {
     final c = MockClient.streaming(
       (_, _) async => _sse(

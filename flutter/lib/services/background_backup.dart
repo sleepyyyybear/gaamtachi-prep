@@ -76,14 +76,17 @@ Future<BackupTaskOutcome> runBackupTask(
   try {
     final service = await open();
     if (!await service.isEnabled()) return BackupTaskOutcome.skipped;
-    if (!backupAllowed(await service.repo.loadAll()))
+    if (!backupAllowed(await service.repo.loadAll())) {
       return BackupTaskOutcome.skipped;
+    }
     final r = await service.sync();
-    if (r.error is BackupDisplaced)
+    if (r.error is BackupDisplaced) {
       return BackupTaskOutcome.skipped; // the app shows a notice when it opens
-    if (r.error is BackupAuthLost)
+    }
+    if (r.error is BackupAuthLost) {
       return BackupTaskOutcome
           .skipped; // needs a person; the app says so when it opens
+    }
     return r.ok ? BackupTaskOutcome.done : BackupTaskOutcome.failed;
   } catch (_) {
     return BackupTaskOutcome.failed;

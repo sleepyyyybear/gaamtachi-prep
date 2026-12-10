@@ -26,13 +26,15 @@ void main() {
       store: store ?? InMemorySessionStore(),
       client: MockClient((r) async {
         seen.add(r);
-        if (r.url.path == '/v1/auth/google')
+        if (r.url.path == '/v1/auth/google') {
           return http.Response(
             jsonEncode({'sessionToken': 'gs1.t', 'expiresIn': 86400}),
             200,
           );
-        if (r.url.path == '/v1/advisor/consent')
+        }
+        if (r.url.path == '/v1/advisor/consent') {
           return http.Response('', consentStatus);
+        }
         return http.Response('', 204);
       }),
     );

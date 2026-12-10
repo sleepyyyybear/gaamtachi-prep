@@ -60,14 +60,14 @@ gamatachi-pipeline crawl --seed-file data/review-input/vinmec.txt --out-dir data
 gamatachi-pipeline triage --input-dir data/raw/web --out-dir data/review-drafts
 
 # After permission and clinical review, update the draft metadata and move approved files to
-# data/curated by hand. seed-all keeps preparing legacy exports and mobile outputs; live MySQL/Qdrant
+# data/curated by hand. seed-all prepares backend, SQLite, and mobile exports; live MySQL/Qdrant
 # writes use the dedicated backend-sync Docker image described below.
 gamatachi-pipeline seed-all
 ```
 
 `seed-all` reads existing `*.md` files from `data/curated`; it does not crawl, fetch, triage, or
-approve documents. Keep `.raw` inputs and review drafts out of `data/curated`. Its default outputs are `../backend-go/corpus-markdown/`,
-`../backend-go/internal/seed/content/`, `data/corpus.sqlite`, and
+approve documents. Keep `.raw` inputs and review drafts out of `data/curated`. Its default outputs
+are `../backend-go/corpus-markdown/`, `data/corpus.sqlite`, and
 `../flutter/assets/models/knowledge_corpus.zvec.bundle` (plus its `.sha256` sidecar).
 
 ## CLI Commands
@@ -96,6 +96,29 @@ gamatachi-pipeline index-qdrant --db-file data/corpus.sqlite --qdrant-url http:/
 # Build the precomputed Flutter Zvec asset bundle
 gamatachi-pipeline export-mobile --input-dir data/curated
 ```
+
+## Optional English/Vietnamese translation
+
+Pass `--translate` to `crawl`, `pubmed`, `books`, or `seed-all` to request a counterpart in the
+other language through Google AI Studio. Set `GEMINI_API_KEY` first; `TRANSLATION_MODEL` can
+override the default `gemini-3.8-flash` model. For example:
+
+```bash
+export GEMINI_API_KEY=your-google-ai-studio-api-key
+gamatachi-pipeline seed-all --translate
+gamatachi-pipeline pubmed --term "HIV PrEP adherence" --translate
+gamatachi-pipeline crawl --seed-file data/review-input/vinmec.txt --translate
+```
+
+`seed-all --translate` keeps curated inputs unchanged, writes generated Markdown to
+`data/translations` (override with `--translation-dir`), and includes generated counterparts in
+the backend, SQLite, and mobile outputs. Existing `-en`/`-vi` filename pairs are not translated
+again, and unchanged generated translations are reused for the same source content and model. The
+`crawl --translate` counterpart remains a quarantined `.raw` file for the normal triage
+and review workflow. PubMed and book translations are exported beside their originals. Google
+translations are machine-generated and are not clinical review or approval; verify them before
+relying on their medical content. The Docker runner forwards `GEMINI_API_KEY` and
+`TRANSLATION_MODEL` from the host when set.
 
 ## Live backend synchronization
 
@@ -148,8 +171,8 @@ rights check. For example:
 ## Run in Docker (Kiri)
 
 `run-in-docker.sh` builds the Python 3.14 pipeline image and runs `seed-all` by
-default. This exports the curated corpus to the backend corpus and starter seed,
-builds the intermediate SQLite corpus, and generates the Flutter Zvec bundle:
+default. This exports the curated corpus to backend Markdown and SQLite, and
+generates the Flutter Zvec bundle:
 
 ```bash
 # Uses the Docker context named "kiri" by default

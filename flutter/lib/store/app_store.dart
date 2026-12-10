@@ -93,8 +93,8 @@ class AppStore extends ChangeNotifier {
     this.safety = const RuleSafetyRouter(),
     this.lastUploadTimeout = const Duration(seconds: 8),
     this.semantic = const NoSemanticSafetyNet(),
-    LocalLlmEngine? llm,
-    RagKnowledgeService? rag,
+    this.llm,
+    this.rag,
     PetAnswerer? pet,
     this.advisor = const StubAdvisorGateway(),
     this.advisorMonthlyLimit = 30,
@@ -124,8 +124,6 @@ class AppStore extends ChangeNotifier {
            ? backupChoices ??
                  const <BackupProviderKind>[BackupProviderKind.drive]
            : const <BackupProviderKind>[],
-       llm = llm,
-       rag = rag,
        pinGuard = pin ?? PinGuard(MemoryPinStorage(), iterations: 1000),
        petPinGuard =
            petPin ??
@@ -801,8 +799,9 @@ class AppStore extends ChangeNotifier {
   /// lost without the person saying so; they can try again or log out anyway ([force]).
   Future<LogOutOutcome> logOut({bool force = false}) async {
     final r = await _lastUpload();
-    if (!force && (r == FinalUpload.offline || r == FinalUpload.refused))
+    if (!force && (r == FinalUpload.offline || r == FinalUpload.refused)) {
       return LogOutOutcome.couldNotUpload;
+    }
     eraseThisPhone();
     return LogOutOutcome.done;
   }
@@ -890,10 +889,11 @@ class AppStore extends ChangeNotifier {
     _backupBusy = true;
     try {
       final r = await b.useThisPhone();
-      if (!r.ok)
+      if (!r.ok) {
         return tr(
           'Could not reach your cloud storage. Try again when you are online.',
         );
+      }
       backupDisplaced = false;
       lastBackupAt = now;
       notifyListeners();
@@ -912,8 +912,9 @@ class AppStore extends ChangeNotifier {
         b == null ||
         _backupBusy ||
         !_backupWanted ||
-        !await b.isEnabled())
+        !await b.isEnabled()) {
       return null;
+    }
     _backupBusy = true;
     try {
       await flush();
@@ -1051,8 +1052,9 @@ class AppStore extends ChangeNotifier {
   /// Clock moved on its own (app resumed, timezone changed, day rolled over).
   void onClockTick() {
     final c = checkInAt;
-    if (c != null && !c.isAfter(now))
+    if (c != null && !c.isAfter(now)) {
       setSetting('checkIn', false); // it has been sent; switch goes back off
+    }
     _closeMissedSlots();
     _syncReminders();
     _syncBackground();
@@ -1304,8 +1306,9 @@ class AppStore extends ChangeNotifier {
     if (pin != repeat) return tr('The two PINs are not the same.');
     final r = await pinGuard.check(current, now);
     if (!r.ok) return _pinFailed(r);
-    if (petPinOn && await petPinGuard.matches(pin))
+    if (petPinOn && await petPinGuard.matches(pin)) {
       return tr('Use a different PIN from your pet-only one.');
+    }
     await pinGuard.setPin(pin);
     notifyListeners();
     return null;
@@ -1347,8 +1350,9 @@ class AppStore extends ChangeNotifier {
   void onBackInApp() {
     final left = _leftAt;
     _leftAt = null;
-    if (pinOn && !locked && left != null && now.difference(left) >= lockGrace)
+    if (pinOn && !locked && left != null && now.difference(left) >= lockGrace) {
       lockNow();
+    }
     // Opening the app is also the moment to learn that another phone took the account over.
     if (_backupWanted) unawaited(syncBackup());
   }
@@ -1400,8 +1404,9 @@ class AppStore extends ChangeNotifier {
   /// screen showing it.
   Future<void> startListening() async {
     if (voiceStatus == VoiceStatus.starting ||
-        voiceStatus == VoiceStatus.listening)
+        voiceStatus == VoiceStatus.listening) {
       return;
+    }
     voiceText = '';
     voiceFinished = false;
     voiceStatus = VoiceStatus.starting;
@@ -1424,8 +1429,9 @@ class AppStore extends ChangeNotifier {
 
   void _onVoiceResult(VoiceResult r) {
     if (voiceStatus != VoiceStatus.listening &&
-        voiceStatus != VoiceStatus.starting)
+        voiceStatus != VoiceStatus.starting) {
       return;
+    }
     voiceText = r.text;
     _voiceAlternates = r.alternates;
     if (r.isFinal) {
@@ -1451,8 +1457,9 @@ class AppStore extends ChangeNotifier {
   Future<void> stopListening() async {
     if (voiceStatus != VoiceStatus.listening) return;
     await speech.stop();
-    if (voiceStatus == VoiceStatus.listening)
+    if (voiceStatus == VoiceStatus.listening) {
       _finishVoice(); // the recognizer gave no final result
+    }
   }
 
   /// Cancel, back button, or the app leaving the front: throw away what was heard.
@@ -1602,8 +1609,9 @@ class AppStore extends ChangeNotifier {
       if (it == null ||
           !it.wearable ||
           !p.owned.contains(n) ||
-          !slots.add(it.slot!))
+          !slots.add(it.slot!)) {
         continue;
+      }
       out.add(n);
     }
     return out;
@@ -2096,8 +2104,9 @@ class AppStore extends ChangeNotifier {
     final sess = session;
     if (sess != null) {
       try {
-        if (!await sess.signedIn)
+        if (!await sess.signedIn) {
           return tr('Sign in again to delete your Advisor data.');
+        }
         await sess.deleteData();
       } on SessionException catch (e) {
         return _sessionMessage(e.problem);
@@ -2157,10 +2166,11 @@ class AppStore extends ChangeNotifier {
     _log.clear();
     _persist(repo.clear);
     final b = backup;
-    if (b != null)
+    if (b != null) {
       _persist(
         b.deleteBackup,
       ); // the cloud copy too; retried by the user if offline
+    }
     final sess = session;
     if (sess != null) {
       // Erase what the Advisor server holds, best effort: needs a live session and a connection.
@@ -2369,6 +2379,9 @@ class AppStore extends ChangeNotifier {
   /// True right after a real answer, until the person rates it or asks again.
   bool advisorCanRate = false;
 
+  AdvisorUsage? _advisorUsage;
+  String? _advisorUsageMonth;
+
   /// True right after a rating, so the screen can say thanks.
   bool advisorThanks = false;
 
@@ -2388,8 +2401,16 @@ class AppStore extends ChangeNotifier {
       )
       .length;
 
-  /// Counts only questions that really went out, so a failed try costs nothing.
+  AdvisorUsage? get _currentAdvisorUsage =>
+      _advisorUsageMonth == Projection.month(now) ? _advisorUsage : null;
+
+  int get advisorQuestionsTotal =>
+      _currentAdvisorUsage?.total ?? advisorMonthlyLimit;
+
+  /// Uses the server's counter after a cloud answer; otherwise shows a local estimate.
   int get advisorQuestionsLeft {
+    final serverUsage = _currentAdvisorUsage;
+    if (serverUsage != null) return serverUsage.remaining;
     final month = Projection.month(now);
     final used = _log.where(
       (e) =>
@@ -2447,11 +2468,6 @@ class AppStore extends ChangeNotifier {
     final spoken = t == _voiceTop;
     final candidates = _safetyCandidates(t);
     final gateway = advisor;
-    final cloudTriageActive =
-        gateway is CloudTriageAdvisorGateway &&
-        gateway.cloudTriageEnabled &&
-        online &&
-        advisorConsented;
     var hit = safety.check(candidates);
     if (hit.category == 'crisis') hit = SafetyResult.none;
     _forgetVoice();
@@ -2491,16 +2507,6 @@ class AppStore extends ChangeNotifier {
       return kStay;
     }
     aiChat.add(ChatMessage('me', t));
-    if (!cloudTriageActive && advisorQuestionsLeft <= 0) {
-      aiChat.add(
-        const ChatMessage(
-          'ai',
-          'You have used all your Advisor questions for this month. Gaâmtachi can still answer common questions, and a clinic can help with the rest.',
-        ),
-      );
-      notifyListeners();
-      return kStay;
-    }
     final requestId = ++_advisorRequestSequence;
     final cancellation = gateway is CancellableAdvisorGateway
         ? AdvisorRequestCancellation()
@@ -2535,6 +2541,11 @@ class AppStore extends ChangeNotifier {
         return kStay;
       }
       sent = r.route == 'answer';
+      if (sent) {
+        _advisorUsage = r.usage;
+        _advisorUsageMonth =
+            r.usage == null ? null : Projection.month(now);
+      }
       switch (r.route) {
         case 'template':
           reply = tr('AI: {text}', {'text': r.text});
@@ -2570,6 +2581,10 @@ class AppStore extends ChangeNotifier {
       }
       reply = _advisorMessage(e.reason);
       sent = e.reason == 'badAnswer'; // it reached the server and used a question
+      if (sent) {
+        _advisorUsage = null;
+        _advisorUsageMonth = null;
+      }
     } catch (_) {
       if (cancellation?.isUserCancelled == true) {
         wasCancelled = true;
@@ -2674,8 +2689,9 @@ class AppStore extends ChangeNotifier {
 
   /// Any slot past the moderate window with no log becomes a missed slot.
   void _closeMissedSlots() {
-    if (p.scheduleStatus != ScheduleStatus.active || p.regimen != Regimen.daily)
+    if (p.scheduleStatus != ScheduleStatus.active || p.regimen != Regimen.daily) {
       return;
+    }
     var due = currentDue;
     final since = p.lastPresenceAt;
     for (var i = 0; i < 14; i++) {

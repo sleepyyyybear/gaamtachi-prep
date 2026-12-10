@@ -297,6 +297,16 @@ type askBody struct {
 	Summary  map[string]json.RawMessage `json:"summary"`
 }
 
+type advisorUsageResponse struct {
+	Remaining int `json:"remaining"`
+	Total     int `json:"total"`
+}
+
+type askResponse struct {
+	advisor.AskOutput
+	Usage *advisorUsageResponse `json:"usage,omitempty"`
+}
+
 // prepareAsk authenticates, applies request throttles and consent, then routes before monthly use.
 func (s *Server) prepareAsk(w http.ResponseWriter, r *http.Request) (subject []byte, in advisor.AskInput, direct *advisor.AskOutput, ok bool) {
 	subject, ok = s.advisorCaller(w, r)
@@ -372,6 +382,19 @@ func (s *Server) outcome(r *http.Request, subject []byte, err error) int {
 	return http.StatusInternalServerError
 }
 
+func (s *Server) advisorUsage(ctx context.Context, subject []byte) *advisorUsageResponse {
+	used, total, err := s.o.Accounts.Usage(ctx, subject)
+	if err != nil {
+		s.o.Log.Warn("advisor usage unavailable")
+		return nil
+	}
+	remaining := total - used
+	if remaining < 0 {
+		remaining = 0
+	}
+	return &advisorUsageResponse{Remaining: remaining, Total: total}
+}
+
 func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	subject, in, direct, ok := s.prepareAsk(w, r)
 	if !ok {
@@ -401,7 +424,10 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Route = advisor.RouteAnswer
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, askResponse{
+		AskOutput: out,
+		Usage:     s.advisorUsage(r.Context(), subject),
+	})
 }
 
 // askStream is the same call as ask, answered as server-sent events (text/event-stream):
@@ -501,7 +527,10 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Route = advisor.RouteAnswer
-	if !send("answer", out) {
+	if !send("answer", askResponse{
+		AskOutput: out,
+		Usage:     s.advisorUsage(ctx, subject),
+	}) {
 		err := ctx.Err()
 		if err == nil {
 			err = context.Canceled

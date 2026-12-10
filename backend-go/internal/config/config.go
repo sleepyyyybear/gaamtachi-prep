@@ -48,10 +48,12 @@ type Config struct {
 	// Named Genkit operations.
 	RewriteProvider       string
 	RewriteModel          string
+	RewriteThinkingLevel  string
 	RewriteTemperature    float64
 	RewriteMaxTokens      int
 	GenerateProvider      string
 	GenerateModel         string
+	GenerateThinkingLevel string
 	GenerateTemperature   float64
 	GenerateMaxTokens     int
 	GeminiAPIKey          string
@@ -192,10 +194,12 @@ func Load() (*Config, error) {
 
 		RewriteProvider:       str("REWRITE_PROVIDER", "openai"),
 		RewriteModel:          str("REWRITE_MODEL", str("CHAT_MODEL", "")),
+		RewriteThinkingLevel:  str("REWRITE_THINKING_LEVEL", "medium"),
 		RewriteTemperature:    decimal("REWRITE_TEMPERATURE", 0),
 		RewriteMaxTokens:      num("REWRITE_MAX_TOKENS", 250),
 		GenerateProvider:      str("GENERATE_PROVIDER", "openai"),
 		GenerateModel:         str("GENERATE_MODEL", str("CHAT_MODEL", "")),
+		GenerateThinkingLevel: str("GENERATE_THINKING_LEVEL", "medium"),
 		GenerateTemperature:   decimal("GENERATE_TEMPERATURE", 0.2),
 		GenerateMaxTokens:     num("GENERATE_MAX_TOKENS", 700),
 		GeminiAPIKey:          str("GEMINI_API_KEY", ""),
@@ -318,6 +322,16 @@ func Load() (*Config, error) {
 	}
 	if !validTemperature(c.RewriteTemperature) || !validTemperature(c.GenerateTemperature) {
 		errs = append(errs, errors.New("REWRITE_TEMPERATURE and GENERATE_TEMPERATURE must be finite numbers from 0 to 2"))
+	}
+	for _, setting := range []struct{ name, level string }{
+		{"REWRITE_THINKING_LEVEL", c.RewriteThinkingLevel},
+		{"GENERATE_THINKING_LEVEL", c.GenerateThinkingLevel},
+	} {
+		switch setting.level {
+		case "minimal", "low", "medium", "high":
+		default:
+			errs = append(errs, fmt.Errorf("%s must be minimal, low, medium or high", setting.name))
+		}
 	}
 
 	if v := strings.TrimSpace(os.Getenv("IDENTITY_HMAC_KEY")); v == "" {

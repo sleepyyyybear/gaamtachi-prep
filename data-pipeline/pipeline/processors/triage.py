@@ -111,6 +111,9 @@ def load_raw_document(raw_file: Path) -> Document:
             doc_type = DocType(data.get("doc_type", DocType.EDUCATION.value))
         except ValueError:
             doc_type = DocType.EDUCATION
+        document_metadata = dict(metadata)
+        if retrieved:
+            document_metadata["retrieved_at"] = retrieved
         return Document(
             id=str(data.get("id") or raw_file.stem),
             title=str(data.get("title") or raw_file.stem),
@@ -120,11 +123,17 @@ def load_raw_document(raw_file: Path) -> Document:
             permission_status=PermissionStatus.PENDING,
             language=str(data.get("language") or "vi"),
             content=str(data.get("content") or ""),
-            metadata={"retrieved_at": retrieved} if retrieved else {},
+            metadata=document_metadata,
         )
 
     metadata, body = _front_matter(contents)
     retrieved = metadata.get("retrieved") or metadata.get("retrieved_at")
+    document_metadata = {
+        key: value for key, value in metadata.items()
+        if key not in {"source", "title", "language", "notice"}
+    }
+    if retrieved:
+        document_metadata["retrieved_at"] = retrieved
     return Document(
         id=raw_file.stem,
         title=metadata.get("title") or raw_file.stem,
@@ -134,7 +143,7 @@ def load_raw_document(raw_file: Path) -> Document:
         permission_status=PermissionStatus.PENDING,
         language=metadata.get("language") or "vi",
         content=body,
-        metadata={"retrieved_at": retrieved} if retrieved else {},
+        metadata=document_metadata,
     )
 
 
@@ -158,11 +167,22 @@ def write_review_draft(raw_file: Path, doc: Document, content: str, out_dir: Pat
     def safe_scalar(value: str) -> str:
         return re.sub(r"\s+", " ", str(value)).strip()
 
+    translation_metadata = "".join(
+        f"{key}: {safe_scalar(doc.metadata[key])}\n"
+        for key in (
+            "translation_of",
+            "translation_provider",
+            "translation_model",
+            "translation_source_checksum",
+        )
+        if doc.metadata.get(key)
+    )
     front_matter = (
         "---\n"
         f"title: {safe_scalar(doc.title)}\n"
         f"version: crawl-{retrieved}\n"
         f"language: {safe_scalar(doc.language)}\n"
+        f"{translation_metadata}"
         f"source: {safe_scalar(doc.source)}\n"
         "doc_type: education\n"
         "license: REVIEW REQUIRED\n"

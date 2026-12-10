@@ -18,6 +18,7 @@ type Accounts interface {
 	HasConsent(ctx context.Context, subject []byte) (bool, error)
 	EraseSubject(ctx context.Context, subject []byte) error
 	TakeUsage(ctx context.Context, subject []byte) (bool, error)
+	Usage(ctx context.Context, subject []byte) (used int, total int, err error)
 	RefundUsage(ctx context.Context, subject []byte) error
 }
 

@@ -1,4 +1,4 @@
-// Package corpus keeps the legacy Go parser, chunker, and in-memory loader used by seed-check.
+// Package corpus parses and chunks standardized Markdown for PubMed and retrieval tests.
 // Live corpus synchronization is owned by the Python data pipeline.
 //
 // File format: a small header between "---" lines, then plain text with blank lines between
@@ -15,30 +15,20 @@ package corpus
 
 import (
 	"bufio"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path"
 	"strings"
 	"unicode/utf8"
 )
 
 type Doc struct {
-	ID, Title, Version, Language, Source, Checksum string
-	DocType                                        string
-	License                                        string
-	PermissionStatus                               string
-	Body                                           string
-}
-
-// Chunk is one stored passage with its vector. ID must be a UUID.
-type Chunk struct {
-	ID, DocumentID, Title, Version, Language, DocType, Text string
-	Dense                                                   []float32
+	ID, Title, Version, Language, Source string
+	DocType                              string
+	License                              string
+	PermissionStatus                     string
+	Body                                 string
 }
 
 type Piece struct {
@@ -112,8 +102,6 @@ func Parse(content string) (Doc, error) {
 	if d.Title == "" || d.Body == "" || (d.Language != "en" && d.Language != "vi") {
 		return d, errors.New("title, body and language (en or vi) are required")
 	}
-	sum := sha256.Sum256([]byte(content))
-	d.Checksum = hex.EncodeToString(sum[:])
 	d.ID = uuidFrom(d.Title + "|" + d.Version + "|" + d.Language)
 	return d, nil
 }
@@ -188,128 +176,4 @@ func splitLong(p string) []string {
 	}
 	emit()
 	return parts
-}
-
-// ---- loading ---------------------------------------------------------------------------
-
-type Catalog interface {
-	// Checksum returns the stored checksum of a document, ok=false when it is new.
-	Checksum(ctx context.Context, docID string) (sum string, ok bool, err error)
-	Save(ctx context.Context, d Doc, pieces []Piece) error
-}
-
-type Embedder interface {
-	EmbedPassages(ctx context.Context, texts []string) ([][]float32, error)
-}
-
-type Index interface {
-	Upsert(ctx context.Context, chunks []Chunk) error
-	DeleteDocument(ctx context.Context, documentID string) error
-}
-
-type Loader struct {
-	Catalog      Catalog
-	Embed        Embedder
-	Index        Index
-	Batch        int // passages per embedding request; default 16
-	ForceReembed bool
-	Logf         func(format string, args ...any)
-}
-
-// Named is a parsed document with the file name it came from (for messages only).
-type Named struct {
-	Name string
-	Doc  Doc
-}
-
-// ParseFS parses every *.md and *.txt file directly inside dir of fsys, in name order. It is
-// how the documents compiled into the program (package seed) are read.
-func ParseFS(fsys fs.FS, dir string) ([]Named, error) {
-	entries, err := fs.ReadDir(fsys, dir)
-	if err != nil {
-		return nil, err
-	}
-	var out []Named
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		if ext := strings.ToLower(path.Ext(e.Name())); ext != ".md" && ext != ".txt" {
-			continue
-		}
-		raw, err := fs.ReadFile(fsys, path.Join(dir, e.Name()))
-		if err != nil {
-			return nil, err
-		}
-		doc, err := Parse(string(raw))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", e.Name(), err)
-		}
-		out = append(out, Named{Name: e.Name(), Doc: doc})
-	}
-	return out, nil
-}
-
-// Run loads every *.md and *.txt file in dir. Unchanged files (same checksum) are skipped.
-// Returns how many documents were loaded.
-func (l *Loader) Run(ctx context.Context, dir string) (int, error) {
-	docs, err := ParseFS(os.DirFS(dir), ".")
-	if err != nil {
-		return 0, err
-	}
-	return l.RunDocs(ctx, docs)
-}
-
-// RunDocs loads already-parsed documents the same way Run does.
-func (l *Loader) RunDocs(ctx context.Context, docs []Named) (int, error) {
-	batch := l.Batch
-	if batch == 0 {
-		batch = 16
-	}
-	logf := l.Logf
-	if logf == nil {
-		logf = func(string, ...any) {}
-	}
-	loaded := 0
-	for _, nd := range docs {
-		doc, name := nd.Doc, nd.Name
-		if sum, ok, err := l.Catalog.Checksum(ctx, doc.ID); err != nil {
-			return loaded, err
-		} else if ok && sum == doc.Checksum && !l.ForceReembed {
-			logf("unchanged: %s", name)
-			continue
-		}
-		pieces := Chunks(doc)
-		chunks := make([]Chunk, 0, len(pieces))
-		for i := 0; i < len(pieces); i += batch {
-			end := min(i+batch, len(pieces))
-			texts := make([]string, 0, end-i)
-			for _, p := range pieces[i:end] {
-				texts = append(texts, doc.Title+"\n"+p.Text)
-			}
-			vecs, err := l.Embed.EmbedPassages(ctx, texts)
-			if err != nil {
-				return loaded, fmt.Errorf("%s: embedding: %w", name, err)
-			}
-			for j, p := range pieces[i:end] {
-				chunks = append(chunks, Chunk{
-					ID: p.ID, DocumentID: doc.ID, Title: doc.Title, Version: doc.Version,
-					Language: doc.Language, DocType: doc.DocType, Text: p.Text, Dense: vecs[j],
-				})
-			}
-		}
-		// Replace the old copy: delete first so a shorter new version leaves no stale passages.
-		if err := l.Index.DeleteDocument(ctx, doc.ID); err != nil {
-			return loaded, err
-		}
-		if err := l.Index.Upsert(ctx, chunks); err != nil {
-			return loaded, err
-		}
-		if err := l.Catalog.Save(ctx, doc, pieces); err != nil {
-			return loaded, err
-		}
-		logf("loaded: %s (%d passages)", name, len(pieces))
-		loaded++
-	}
-	return loaded, nil
 }

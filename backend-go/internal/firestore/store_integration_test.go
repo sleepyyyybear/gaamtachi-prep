@@ -91,6 +91,9 @@ func TestFirestoreRuntimeStore(t *testing.T) {
 		if ok, err := s.TakeUsage(ctx, subject); err != nil || !ok {
 			t.Fatalf("take usage = (%t, %v), want true", ok, err)
 		}
+		if used, total, err := s.Usage(ctx, subject); err != nil || used != 1 || total != 3 {
+			t.Fatalf("usage counters = (%d, %d, %v), want (1, 3, nil)", used, total, err)
+		}
 		if err := s.SetConsent(ctx, subject, false); err != nil {
 			t.Fatalf("withdraw consent: %v", err)
 		}

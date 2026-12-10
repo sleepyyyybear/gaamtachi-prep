@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../content/faq_data.dart';
 import '../../content/faq_entry.dart';
 import '../../l10n/l10n.dart';
-import '../kit.dart';
 
 class FaqContent extends StatefulWidget {
   const FaqContent({super.key});

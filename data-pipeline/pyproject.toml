@@ -18,6 +18,7 @@ dependencies = [
     "torch",
     "transformers",
     "sentence-transformers",
+    "google-genai>=3.8.0",
     "zvec==0.8.0",
     "typer",
     "pydantic",
@@ -31,7 +32,6 @@ backend-sync = [
     "alembic>=1.20.1",
     "pymysql>=1.2.4",
     "openai>=3.66.0",
-    "google-genai>=3.8.0",
     "qdrant-client>=1.20.0",
 ]
 dev = [

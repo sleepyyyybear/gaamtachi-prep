@@ -89,6 +89,12 @@ run_args=(run --rm)
 if [[ -n "$docker_gpus" ]]; then
   run_args+=(--gpus "$docker_gpus")
 fi
+if [[ -n "${GEMINI_API_KEY:-}" ]]; then
+  run_args+=(--env GEMINI_API_KEY)
+fi
+if [[ -n "${TRANSLATION_MODEL:-}" ]]; then
+  run_args+=(--env TRANSLATION_MODEL)
+fi
 
 "${docker_cmd[@]}" "${run_args[@]}" \
   --mount "type=bind,source=${repo_root},target=/workspace" \

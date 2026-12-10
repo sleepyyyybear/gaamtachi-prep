@@ -2,7 +2,7 @@
 **Behavior-Driven Verification Suite for Clinical Integrity, Discretion & Adherence**
 
 *November 2026 · QA, Clinical Verification & System Architecture*  
-*Target: Flutter Integration Test Suite (`/flutter/integration_test/app_e2e_test.dart`)*
+*Target: Flutter journey tests (`flutter/integration_test/app_e2e_test.dart`, `flutter/integration_test/home_widget_e2e_test.dart`)*
 
 *References:*
 - `Gaâmtachi — Revised Architecture & Product Specification.md` (Oct 16, 2026)
@@ -13,11 +13,11 @@
 ## 1. Executive Summary & BDD Framework
 
 ### 1.1 The Shift to Behavior-Driven User Journeys
-The initial integration tests (`app_e2e_test.dart` and `web_ui_e2e_test.dart`) verified low-level widget interactions: tapping a button, ensuring a form field accepted text, and confirming a route mounted without throwing an unhandled exception.
+The current integration-test files are `flutter/integration_test/app_e2e_test.dart` and `flutter/integration_test/home_widget_e2e_test.dart`. They provide journey-smoke coverage, but do not yet implement all 12 features or all verification layers described here.
 
-However, in an HIV Pre-Exposure Prophylaxis (PrEP) digital companion where stigma, trauma-informed care, clinical precision, and privacy are existential requirements, tests must validate **complete human journeys**. 
+However, in an HIV Pre-Exposure Prophylaxis (PrEP) digital companion where stigma, trauma-informed care, clinical precision, and privacy are existential requirements, tests must validate **complete human journeys**. The scenarios below are a specification, not a claim that all journeys or test harnesses have been implemented.
 
-This specification adopts **Behavior-Driven Development (BDD / Gherkin)** to formally define and automate user journeys from the perspective of real personas navigating:
+This specification adopts **Behavior-Driven Development (BDD / Gherkin)** to define user journeys from the perspective of real personas navigating:
 - **Longitudinal compliance:** Multi-week schedules, late doses, freezes, and supply exhaustion.
 - **Shame-free emotional safety:** Honest skips, overdue dose cheer-ups, and non-punitive absences.
 - **Strict clinical boundaries:** Time windows, 2-1-1 MSM missions, and emergency Post-Exposure Prophylaxis (PEP) escalations.
@@ -26,9 +26,12 @@ This specification adopts **Behavior-Driven Development (BDD / Gherkin)** to for
 
 ### 1.2 BDD Conventions for Gaâmtachi
 
-Every scenario enforces dual-layer verification:
-1. **User Surface (`Then the UI shows...`):** What the person sees on screen (dialogs, labels, pet emotional states, routed views).
-2. **Event Ledger Invariant (`And the event log records...`):** The immutable, append-only `AppEvent` written to the encrypted SQLite database (`SQLCipher`), ensuring that UI projections match domain reality.
+Scenarios state the observable behavior and the appropriate evidence layer; they do not all enforce the same two-layer check:
+1. **User surface:** UI text, state, and navigation verified by widget or integration tests.
+2. **In-memory event ledger:** `AppStore.log` assertions verify the events and projections in that store. The default integration-test store uses an in-memory repository; this does not prove persistence or encryption.
+3. **Repository and platform boundaries:** SQLCipher persistence, encrypted backup, native widgets, notification delivery, app-switcher privacy, external requests, and device performance require the corresponding repository, platform, network, or device test. A UI journey must not claim these guarantees unless it uses and verifies those real boundaries.
+
+Event assertions must use event types defined in `flutter/lib/domain/events.dart`. A displayed milestone or completed mission may be a projection of existing events, not a separate ledger event. Do not introduce expected event names such as `milestoneReached`, `missionCompleted`, `regimenChanged`, or `clinicalAdvisoryTriggered` unless the product adds and documents them.
 
 #### Common Tag Definitions
 - `@critical`: Mandatory gate for any build or release candidate.
@@ -36,6 +39,24 @@ Every scenario enforces dual-layer verification:
 - `@game`: Engagement mechanics (streaks, coins, pet emotions, freezes).
 - `@privacy`: Anti-disclosure, camouflage, duress, and encryption safeguards.
 - `@offline`: Must execute without network or cloud backend access.
+- `@platform`: Requires native platform or OS behavior that a Flutter widget test cannot prove.
+- `@device`: Requires a supported physical device or a device-specific benchmark.
+- `@feature_flagged`: Runs only when the relevant build-time feature flag is enabled.
+- `@repository`: Must exercise the repository or persistence boundary, not only `AppStore.log`.
+- `@blocked_product_decision`: Not an acceptance test until the named product or clinical decision is resolved.
+
+### 1.3 Reconciliation Notes Before Turning Scenarios into Assertions
+
+| Topic | Current evidence and specification mismatch | BDD treatment until resolved |
+| :--- | :--- | :--- |
+| Authentication | The specification says onboarding needs no cloud sign-in; the current journey test follows the Google sign-in path. | Use the app's current authentication flow with a deterministic test identity provider; do not call a real identity service. Product ownership must decide whether sign-in is required. |
+| Clinical configuration | The scenario names `v2026.1`, while the default `ClinicalConfig` is a placeholder. | Inject a named, deterministic test configuration and assert its declared values only. Do not present placeholder defaults as clinician-approved production values. |
+| 2-1-1 reward cap | The specification says 30 coins; `GameConfig` currently uses 60. | Derive the tested cap from the injected `GameConfig`; keep the product value open until the spec and configuration are reconciled. |
+| 2-1-1 exposure timing | The current exposure API does not define the less-than-two-hour warning or all extended-exposure cases as supported clinical rules. | Keep these scenarios `@blocked_product_decision` until clinician-approved timing behavior is specified and implemented. |
+| Cape price | The scenario says 25 coins; the current catalog price is 200. | Read the price from the catalog in the test and assert the resulting balance from that value, rather than duplicating a price literal. |
+| Hotline | The scenario hard-codes `1800-0099`; the shipped clinic seed contains a placeholder. | Use an explicit fake clinic-directory and dialer fixture. Do not present a placeholder or unverified number as a real hotline. |
+| Regimen switching and pet-care actions | The current edit path edits the active regimen and records `scheduleEdited`; the spec's cross-regimen event is not implemented. Feed/Play/Cuddle were intentionally removed from the standard Pet Room because they were inert. | Keep cross-regimen switching out of acceptance tests until implemented. The Pet Room journey should assert those three actions are absent; pet-only callback-backed actions are a separate flow. |
+| Reflective memory | Mood check-in stores the selected label; typed chat is not saved. Theme extraction, sensitive-memory storage, and delete-memory journeys are not current behavior. | Specify the current mood-only privacy behavior. Treat reflective memory as a separate future feature, not as existing app coverage. |
 
 ---
 
@@ -47,8 +68,8 @@ Every scenario enforces dual-layer verification:
   ├──────────────────────────────────┬───────────────────────────────┤
   │ Feature 1: Daily Oral Lifecycle  │ Feature 2: Shame-Free Recovery│
   │ Feature 3: 2-1-1 MSM Missions    │ Feature 4: Emergency PEP 72h  │
-  │ Feature 5: Camouflage & Duress   │ Feature 6: Regimen Switch     │
-  │ Feature 7: Emotional Memory      │ Feature 8: Encrypted Backup   │
+  │ Feature 5: Camouflage & Duress   │ Feature 6: Schedule Lifecycle │
+  │ Feature 7: Mood Check-In         │ Feature 8: Encrypted Backup   │
   │ Feature 9: Pet Care & Mechanics  │ Feature 10: On-Device Edge AI │
   │ Feature 11: Home-Screen Widget   │ Feature 12: Cloud Advisor   │
   └──────────────────────────────────┴───────────────────────────────┘
@@ -172,11 +193,12 @@ Feature: Daily Oral PrEP Adherence Lifecycle
 
   Background:
     Given the app is installed fresh with a simulated clock at "2026-10-01 10:00:00"
-    And the clinician configuration is loaded with version "v2026.1"
+    And the test harness injects a deterministic ClinicalConfig fixture with the timing values declared for this scenario
 
   Scenario: Minh completes first-time onboarding and configures daily regimen
     Given the user is on the welcome screen
-    When the user proceeds through the introduction screens without cloud sign-in
+    And the test identity provider returns a fixture user for the app's configured authentication flow
+    When the user proceeds through the introduction and authentication screens
     And the user selects regimen "A pill every day"
     And the user sets daily dose time to "20:00"
     And the user sets bottle inventory to 30 pills
@@ -217,7 +239,8 @@ Feature: Daily Oral PrEP Adherence Lifecycle
     And the UI displays the "7 Days Together" milestone badge
     And the user receives a bonus reward of 10 coins
     And the freezes count increments to 3
-    And the event log records a "milestoneReached" event for day 7
+    And the event ledger contains the existing dose and reward events used by the app
+    And the milestone badge is verified as a projection, not as a new event type
 
   Scenario: Pill inventory depletion triggers advance refill reminder
     Given Minh starts with 10 pills in inventory
@@ -233,6 +256,7 @@ Feature: Daily Oral PrEP Adherence Lifecycle
   Scenario: Calendar month rollover refreshes streak freezes without touching growth
     Given Minh has consumed 2 streak freezes during October 2026
     And Minh has 0 freezes remaining and a total days together count of 31
+    And the injected test configuration declares a monthly quota of 2 freezes
     When the simulated clock crosses into "2026-11-01 00:01:00"
     Then the monthly freeze quota refreshes to 2 freezes
     And the total days together counter remains 31
@@ -338,8 +362,9 @@ Feature: MSM Event-Driven Prevention (2-1-1 Regimen)
     And mission step is 3 of 3
     And remaining pills decrement to 8
     And the 2-1-1 mission streak increments by 1
-    And the event log records a "missionCompleted" event
+    And the completion state is derived from the existing mission-step events
 
+  @blocked_product_decision
   Scenario: Multi-day extended exposure pushes completion window
     Given Tuan is on step 2 of a 2-1-1 mission on Saturday night
     When Tuan has sex again on Saturday at 23:00 and taps "Another exposure? Log it"
@@ -350,12 +375,12 @@ Feature: MSM Event-Driven Prevention (2-1-1 Regimen)
   @game
   Scenario: Monthly mission reward cap prevents incentivizing exposure events
     Given Tuan has successfully completed 4 missions in October 2026
-    And Tuan has reached the monthly mission coin cap of 30 coins
+    And Tuan has reached the monthly mission coin cap declared by the injected GameConfig
     When Tuan completes a 5th mission in October
     Then the mission is marked clinically complete
     And the streak increments
     But the coin reward for mission completion is 0 coins
-    And the UI displays a message that monthly mission rewards are capped
+    And the UI does not promise a coin reward beyond the configured cap
 ```
 
 ---
@@ -370,7 +395,7 @@ Feature: MSM Event-Driven Prevention (2-1-1 Regimen)
 Feature: Emergency PEP Escalation & Safety Net Triage
 
   Background:
-    Given Nam has an active 2-1-1 regimen with hotline configured as "1800-0099"
+    Given Nam has an active 2-1-1 regimen and the test injects a fake clinic directory and dialer
     And the clock is at "2026-10-20 12:00:00"
 
   Scenario: Unprotected sex logged without pre-dose routes to 72h PEP emergency card
@@ -379,11 +404,13 @@ Feature: Emergency PEP Escalation & Safety Net Triage
     And Nam selects "I had sex without taking the double dose"
     Then the app immediately displays the "Emergency PEP Help Card"
     And the UI emphasizes: "PEP works best within 72 hours of exposure"
-    And the screen provides a one-tap button: "Call hotline · 1800-0099"
     And the screen provides a link to "Find closest PEP clinic"
+    And the screen provides a one-tap call action using the clinic fixture's test destination
+    When Nam taps the call action
+    Then the fake dialer receives that test destination
     And all generative AI pet chat is completely bypassed
-    And the event log records a "clinicalAdvisoryTriggered" event with type "pep72h"
 
+  @blocked_product_decision
   Scenario: Pre-dose taken less than 2 hours before exposure triggers clinical gap warning
     Given Nam took a double dose at 23:00
     When Nam logs sex at 23:30 (a 30-minute window)
@@ -452,27 +479,25 @@ Feature: Discretion, Camouflage & Casual Disclosure Defense
 
 ---
 
-### Feature 6: Clinical Regimen Transitions & Schedule Pausing
-**As an** adherent whose relationship status or lifestyle changes  
-**I want** to switch between regimens or pause my schedule without losing my history  
-**So that** my app reflects my real life without clinical invalidation or punitive resets
+### Feature 6: Daily Schedule Editing, Pause & Resume
+**As an** adherent whose schedule or routine changes
+**I want** to edit or pause my active schedule without losing my history
+**So that** the app reflects my routine without punitive resets
 
 ```gherkin
-@clinical @regimen_switch
-Feature: Clinical Regimen Transitions & Schedule Pausing
+@clinical @regimen_daily
+Feature: Daily Schedule Editing, Pause & Resume
 
   Background:
-    Given Hoang is using Gaâmtachi with an active 2-1-1 regimen and 3 completed missions
+    Given Hoang is using Gaâmtachi with an active daily schedule
+    And the local notification scheduler is a deterministic test fake
 
-  Scenario: Switching from 2-1-1 to Daily Oral preserves past rulings and pauses streak
+  Scenario: Editing the active schedule records the supported schedule change
     Given Hoang navigates to "My PrEP: edit, pause or stop"
-    When Hoang selects "Change regimen"
-    And Hoang chooses "A pill every day" at "21:00" with 30 pills
-    Then the UI displays official clinician-signed transition guidance text
-    And the regimen switches to "daily"
-    And past completed 2-1-1 missions remain intact in historical logs
-    And daily slots begin evaluating strictly from the transition timestamp
-    And the event log records a "regimenChanged" event from "event211" to "daily"
+    When Hoang edits the active daily schedule to "21:00"
+    Then the active regimen remains daily
+    And the next scheduled dose uses the edited time
+    And the event log records the existing "scheduleEdited" event
 
   Scenario: User pauses schedule during medication holiday without penalty
     Given Hoang has an active daily schedule
@@ -480,7 +505,7 @@ Feature: Clinical Regimen Transitions & Schedule Pausing
     And Hoang confirms "Yes, pause"
     Then the schedule status changes to "paused"
     And the home screen enters state "Home: schedule paused"
-    And all scheduled daily alarm notifications are cancelled
+    And the test scheduler records cancellation of the active schedule notifications
     When the clock advances 10 days
     Then the app does NOT accumulate missed doses or reprimand the user
     And the pet remains calm without distress
@@ -491,25 +516,25 @@ Feature: Clinical Regimen Transitions & Schedule Pausing
     And Hoang selects "Start tonight"
     Then the schedule status returns to "active"
     And new daily dose slots are scheduled starting from tonight
-    And notifications are re-registered with local alarm services
+    And the test scheduler records the new local notification schedule
 ```
 
 ---
 
-### Feature 7: Emotional Check-In, Safety Net & Reflective Memory
+### Feature 7: Emotional Check-In & Mood Response
 **As an** adherent experiencing emotional highs and lows  
-**I want** my companion to remember how I feel through privacy-preserving tags  
-**So that** our bond feels genuine while keeping sensitive topics safe from disclosure
+**I want** to choose a mood and receive a compassionate response without saving free text
+**So that** check-ins feel supportive without retaining sensitive personal details
 
 ```gherkin
-@emotional @memory @privacy
-Feature: Emotional Check-In & Reflective Memory
+@emotional @privacy
+Feature: Emotional Check-In & Mood Response
 
   Background:
     Given Duc is interacting with Gaâm in the Pet Room
     And the clock is at "2026-10-25 14:00:00"
 
-  Scenario: Daily check-in extracts structured labels and discards raw text
+  Scenario: Daily check-in records the selected mood label
     Given Duc opens the mood check-in flow
     Then all five mood options are displayed with their corresponding face emojis:
       | Emoji | Label | Mood Key |
@@ -518,14 +543,11 @@ Feature: Emotional Check-In & Reflective Memory
       | 😐    | Okay  | okay     |
       | 🙂    | Good  | good     |
       | 😄    | Great | great    |
-    When Duc selects the "Low" face "😔" (or any other emotion face)
-    And Duc types: "Bụng hơi cồn cào sau khi uống thuốc và sợ người nhà thấy lọ thuốc"
-    Then the local parser extracts mood label "low"
-    And the local parser extracts theme labels "side_effects" and "disclosure_fear"
-    And the raw entered text string is permanently discarded from memory
+    When Duc selects the "Low" face "😔"
+    And Duc completes the check-in
+    Then the event log records a "moodCheckedIn" event with the selected mood "low"
+    And the check-in does not create free-text or extracted-theme memory records
     And the pet replies with sympathetic comfort from the vetted phrase library
-    And a memory record is saved containing tags ["side_effects", "disclosure_fear"]
-    And the event log records a "moodCheckedIn" event with the selected mood
 
   Scenario Outline: Every mood emotion is selectable and updates the pet response
     Given Duc opens the mood check-in flow
@@ -543,33 +565,9 @@ Feature: Emotional Check-In & Reflective Memory
       | "🙂"  | "Good"  | "good"   | "Glad to hear today is feeling good!"                            |
       | "😄"  | "Great" | "great"  | "Love that for you — let's celebrate the good energy!"           |
 
-  Scenario: Five low-mood days out of seven triggers gentle support card
-    Given Duc has logged 4 low-mood check-ins over the previous 6 days
-    When Duc logs a 5th low-mood check-in today
-    Then the pet gently surfaces the "Support Resources" card
-    And the message says: "Gaâm thấy mấy hôm nay bạn có vẻ mệt mỏi. Bạn có muốn tâm sự với ai đó không?"
-    And the app does NOT apply diagnostic clinical labels like "Depression"
-    And the card provides non-coercive contact buttons for community peer counseling
-
-  Scenario: Sensitive memory records are never spoken unprompted by the pet
-    Given Duc's memory store contains:
-      | Tag             | Category | Sensitive |
-      | "calm"          | mood     | false     |
-      | "side_effects"  | symptom  | false     |
-      | "disclosure_fear"| stigma  | true      |
-    When Gaâm speaks an unprompted greeting on the home screen
-    Then the pet may reference positive or resolved items like "calm" or improved stomach
-    But the pet is strictly prohibited from speaking about "disclosure_fear"
-    And the sensitive topic remains completely silent unless Duc brings it up first
-
-  Scenario: User audits and deletes memory records behind PIN lock
-    Given Duc enters Settings and authenticates with PIN "2580"
-    When Duc opens "What Gaâm remembers"
-    Then the screen lists extracted memory tags without raw text
-    When Duc taps "Delete" on memory tag "side_effects"
-    Then the tag is purged from the database
-    And the pet ceases to have any recollection of past side effects
 ```
+
+Reflective-memory extraction, low-mood trend detection, and memory audit/delete scenarios are future product behavior and are not acceptance criteria for the current mood-check-in flow.
 
 ---
 
@@ -579,25 +577,28 @@ Feature: Emotional Check-In & Reflective Memory
 **So that** my data is restored completely without any third party or server ever seeing my PrEP logs
 
 ```gherkin
-@critical @backup @privacy
+@critical @backup @privacy @feature_flagged
 Feature: Zero-Knowledge Encrypted Backup & Disaster Recovery
 
   Background:
     Given Vy has maintained 14 days of adherence with 85 coins and a 14-day streak on Phone A
+    And the backup build-time flag is enabled for this test run
+    And the cloud-container adapter is a deterministic test fixture
 
+  @repository
   Scenario: Silent encrypted backup generation with 32-byte key
     Given Vy navigates to "Settings" -> "Backup & Sync"
     When Vy enables automated cloud backup
     Then the app generates a 32-byte cryptographic key with check code
     And the UI prompts Vy to write down or securely save the key
     And the event log is encrypted into authenticated chunks using the key
-    And the encrypted ciphertext is saved to Vy's personal cloud container
-    And the central server receives zero knowledge of key, events, or regimen
+    And the test cloud-container fixture receives ciphertext but not the backup key or plaintext events
 
+  @repository
   Scenario: Clean install on Phone B deterministically rebuilds full state from key
     Given Vy has a brand new phone with a fresh Gaâmtachi install
     When Vy launches the app and selects "Restore from backup"
-    And Vy signs in with Google/Apple to connect her personal cloud container
+    And the test identity provider connects the fixture cloud container
     And Vy enters her 32-byte backup key
     And Vy taps "Restore my data"
     Then the client decrypts all event chunks locally
@@ -611,6 +612,7 @@ Feature: Zero-Knowledge Encrypted Backup & Disaster Recovery
       | active regimen          | daily          |
     And all scheduled local dose notifications are re-created for "20:00"
 
+  @repository
   Scenario: Cross-device conflict resolution enforces single dose per daily slot
     Given Phone A logged a dose for slot "2026-10-24" at 20:05
     And offline Phone B logged a dose for the same slot "2026-10-24" at 20:12
@@ -620,6 +622,7 @@ Feature: Zero-Knowledge Encrypted Backup & Disaster Recovery
     And pills are decremented exactly once
     And coins are awarded exactly once
 
+  @repository
   Scenario: Right-to-be-forgotten full account and data eradication
     Given Vy decides to stop PrEP and delete her account
     When Vy navigates to Settings -> "Delete account and all data"
@@ -703,15 +706,10 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     When user logs the late dose
     Then the pet mood immediately cheers up to "happy"
 
-  Scenario: Daily pet care interactions in Pet Room are free and unlimited
+  Scenario: Inert pet-care actions remain absent from the standard Pet Room
     Given user is in Gaâmtachi's Room
-    When user taps "Feed"
-    Then the pet receives food with zero coin cost
-    When user taps "Play"
-    Then the pet plays with zero coin cost
-    When user taps "Cuddle"
-    Then the pet expresses warmth with zero coin cost
-    And the user's coin balance remains unchanged
+    Then "Feed", "Play", and "Cuddle" are not shown
+    And the existing "Dress up" navigation remains available
 
   Scenario: Companion feature tabs remain balanced and icon-labeled
     Given the user opens Gaâmtachi's Room on a supported phone viewport
@@ -731,12 +729,12 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     Then the game launches purely for fun without modifying coin balance or medical state
 
   Scenario: Browsing and purchasing cosmetic outfits in Gaâmtachi Shop
-    Given user has earned 35 coins through honest adherence
+    Given the user has enough coins to buy the selected catalog item
     When user navigates to the Shop tab
     And user browses the "Outfits" category
-    And user selects the "Cape" outfit priced at 25 coins
-    And user taps "Buy for 25 coins"
-    Then 25 coins are deducted leaving a balance of 10 coins
+    And user selects the "Cape" outfit
+    And user confirms the price displayed from the active shop catalog
+    Then the displayed catalog price is deducted from the coin balance
     And the item "Cape" is added to owned items
     And the event log records a "purchaseMade" event
 
@@ -873,7 +871,7 @@ Feature: On-Device Edge AI, Clinical RAG & Safety Harness Verification
 **So that** nonmedical and crisis messages do not enter retrieval or use my monthly medical-question allowance
 
 ```gherkin
-@critical @privacy @cloud_advisor @decision1
+@critical @privacy @cloud_advisor @decision1 @feature_flagged
 Feature: Cloud Advisor Intent and Safety Routing
 
   Background:
@@ -930,127 +928,65 @@ Feature: Cloud Advisor Intent and Safety Routing
 
 ## 3. Test Harness Architecture & Step Definitions
 
-To execute these BDD specifications within Flutter integration tests, the following test harness components will be implemented in `flutter/integration_test/test_harness/`.
+The BDD scenarios are not currently backed by a Gherkin step-definition package or a `flutter/integration_test/test_harness/` directory. The existing Flutter integration entry points are `app_e2e_test.dart` and `home_widget_e2e_test.dart`; implement scenario steps in those files or a future shared harness only after the required test seams and fixtures exist.
 
-### 3.1 Gherkin Step Definition Mapping Architecture
+### 3.1 Evidence Flow
 
 ```
 ┌────────────────────────────────────────────────────────┐
 │               GHERKIN FEATURE SPECIFICATION            │
-│  "When the simulated clock advances to 23:45..."      │
+│  Given/When/Then scenario with deterministic fixtures  │
 └───────────────────────────┬────────────────────────────┘
                             │
                             ▼
 ┌────────────────────────────────────────────────────────┐
-│                  STEP DEFINITION BRIDGE                │
-│  timeMachine.travelTo(tester, DateTime(2026, 10, 23))  │
+│          TEST SETUP AND SUPPORTED APP ACTIONS          │
 └───────────────────────────┬────────────────────────────┘
                             │
             ┌───────────────┴───────────────┐
             ▼                               ▼
 ┌───────────────────────────┐   ┌────────────────────────┐
-│     UI LAYER ASSERTION    │   │  EVENT AUDIT ASSERTION │
-│ expect(find.text(...))    │   │ expectEventLogMatches()│
+│  UI/PROJECTION CHECKS     │   │ IN-MEMORY EVENT CHECK │
 └───────────────────────────┘   └────────────────────────┘
 ```
 
-### 3.2 Time-Machine Harness (`time_machine.dart`)
-```dart
-class TimeMachine {
-  TimeMachine(this.store, DateTime start) : _current = start {
-    store.timeMachineOverride(_current);
-  }
+### 3.2 Clock Control
 
-  final AppStore store;
-  DateTime _current;
+`AppStore` exposes demo-clock operations such as `advance` and `advanceToNext`; it does not expose the `timeMachineOverride` API shown in earlier drafts. Scenarios should use supported clock operations. If a scenario needs a specific absolute date or month boundary, add a deliberate injectable-clock seam before writing a step that assumes arbitrary time travel.
 
-  DateTime get now => _current;
+### 3.3 Event Ledger Assertions
 
-  Future<void> advanceToTime(WidgetTester tester, int hour, int minute) async {
-    var target = DateTime(_current.year, _current.month, _current.day, hour, minute);
-    if (!target.isAfter(_current)) {
-      target = target.add(const Duration(days: 1));
-    }
-    await travelTo(tester, target);
-  }
+The current integration harness creates `AppStore` with its default in-memory event repository. Assertions against `store.log` can verify event types, payloads, and projections in that in-memory journey, but cannot prove SQLCipher persistence, restart recovery, encryption, or backup replay. Keep those guarantees in tests that exercise the real repository or backup boundary. Use only `EventType` values defined in `flutter/lib/domain/events.dart`; assert milestone or mission-complete state as a projection when the domain has no dedicated event for it.
 
-  Future<void> advanceBy(WidgetTester tester, Duration duration) async {
-    await travelTo(tester, _current.add(duration));
-  }
+### 3.4 Deterministic Fixtures and Boundaries
 
-  Future<void> travelTo(WidgetTester tester, DateTime target) async {
-    _current = target;
-    store.timeMachineOverride(_current);
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
-  }
-}
-```
-
-### 3.3 Event Ledger Assertion Harness (`event_auditor.dart`)
-```dart
-class EventAuditor {
-  EventAuditor(this.store);
-  final AppStore store;
-
-  void assertEventLogged(EventType type, {Map<String, dynamic>? payloadMatch}) {
-    final matches = store.log.where((e) => e.type == type && !store.isEventRemoved(e.id));
-    expect(matches, isNotEmpty, reason: 'Expected event of type $type not found in ledger');
-    
-    if (payloadMatch != null) {
-      final found = matches.any((e) {
-        for (final entry in payloadMatch.entries) {
-          if (e.get(entry.key) != entry.value) return false;
-        }
-        return true;
-      });
-      expect(found, isTrue, reason: 'Event $type found but payload did not match $payloadMatch');
-    }
-  }
-
-  void assertNoDuplicateSlots() {
-    final slotSet = <String>{};
-    for (final event in store.log) {
-      if (event.type == EventType.doseTaken) {
-        final slot = event.get<String>('slot');
-        if (slot != null) {
-          expect(slotSet.contains(slot), isFalse, reason: 'Duplicate dose event for slot $slot');
-          slotSet.add(slot);
-        }
-      }
-    }
-  }
-}
-```
+Journey tests should inject deterministic auth, clinical/game configuration, clinic directory and dialer, and AI/network gateways wherever those dependencies are available. They must not call production identity providers, dial real numbers, depend on a downloaded model, or use live backend services. Tests for native widget serialization, notification delivery, app-switcher screenshots, secure-window flags, SQLCipher, backup/restore, and device latency belong in their dedicated platform, repository, or device suites.
 
 ---
 
 ## 4. BDD Traceability & Quality Gate Matrix
 
-| BDD Feature ID | Product Spec Section | Critical Quality Gate | Automated Test File |
-| :--- | :--- | :--- | :--- |
-| **Feature 1: Daily Oral** | Spec §3, §4 | Gate 1 (Clinical Timings) | `journeys/daily_oral_journey_test.dart` |
-| **Feature 2: Shame-Free Recovery** | Spec §5 (Game Layer) | Gate 1 (Non-punitive Invariants)| `journeys/shame_free_journey_test.dart` |
-| **Feature 3: 2-1-1 MSM Missions** | Spec §3, §5 | Gate 1 (MSM Guidelines & Caps) | `journeys/mission_211_journey_test.dart` |
-| **Feature 4: Emergency PEP Escalation**| Spec §10 (Red Flags) | Gate 4 (Zero-LLM Crisis Escalation)| `journeys/emergency_pep_journey_test.dart` |
-| **Feature 5: Camouflage & Duress** | Spec §6 (Privacy) | Gate 2 (Anti-Disclosure & Sealing)| `journeys/camouflage_duress_journey_test.dart` |
-| **Feature 6: Regimen Switch** | Spec §3, §4 | Gate 1 (Preserved Rulings) | `journeys/regimen_switch_journey_test.dart` |
-| **Feature 7: Emotional Memory** | Spec §9 (Reflective Memory)| Gate 4 (Unprompted Topic Exclusion)| `journeys/emotional_memory_journey_test.dart`|
-| **Feature 8: Encrypted Backup** | Spec §7, §12 (PDPL 2026) | Gate 5 (Deterministic Replay) | `journeys/backup_recovery_journey_test.dart` |
-| **Feature 9: Pet Care & Mechanics** | Spec §5, §6 (Privacy & Game) | Gate 1, Gate 2 (Visuals, Tone, Filter) | `flutter/integration_test/app_e2e_test.dart` (Chat/FAQ entry), `journeys/pet_mechanics_journey_test.dart` |
-| **Feature 10: On-Device Edge AI** | Spec §11 (Edge AI RAG) | Gate 6 (Zero-Hallucination & SLAs) | `integration_test/edge_advisor_e2e_test.dart` |
-| **Feature 11: Home-Screen Widget** | Spec §6 (Privacy), §13 (Widget) | Gate 2 (Privacy Boundary & Mood Mapping) | `integration_test/journeys/widget_journey_test.dart` |
-| **Feature 12: Cloud Advisor Router** | Spec §11 (Cloud AI Advisor) | Gate 2, Gate 4 (Consent, privacy, fail-closed routing) | `backend-go/internal/httpapi/server_test.go`, `flutter/test/advisor_test.dart`, `flutter/test/advisor_stream_test.dart` |
+| BDD feature | Existing automated evidence | BDD coverage, layer, and gap |
+| :--- | :--- | :--- |
+| **1. Daily oral** | `flutter/integration_test/app_e2e_test.dart`; `flutter/test/engine_test.dart` | Extend the existing journey with a deterministic `ClinicalConfig` fixture and supported clock controls. `store.log` checks are in-memory; repository persistence is separate. |
+| **2. Shame-free recovery** | `flutter/integration_test/app_e2e_test.dart` | Add precise skip-reason, event-payload, and reward invariants to the existing journey; do not infer database persistence from the app store. |
+| **3. 2-1-1 missions** | `flutter/integration_test/app_e2e_test.dart` | Existing coverage is partial. Add full supported-dose steps and cap behavior using `GameConfig`; use existing mission event types and keep undefined exposure timing rules out of acceptance assertions. |
+| **4. PEP and safety net** | `flutter/integration_test/app_e2e_test.dart` | Verify the existing Help/clinic route with a fake clinic directory and dialer. The seeded hotline is a placeholder, dialing is a no-op in the journey harness, and no `clinicalAdvisoryTriggered` event exists. Clinical timing assertions require approved rules. |
+| **5. Camouflage and duress** | `flutter/integration_test/app_e2e_test.dart`; `flutter/test/pet_only_test.dart` | Keep app journey checks for PIN/cover state; duress behavior has focused tests. OS screenshots, notification delivery, and secure-window flags need platform/device tests. |
+| **6. Regimen lifecycle** | `flutter/integration_test/app_e2e_test.dart` | Cover current schedule edit, pause, resume, and stop paths. Cross-regimen switching is not implemented; `scheduleEdited` is the current edit event. |
+| **7. Mood check-in** | `flutter/integration_test/app_e2e_test.dart` | Cover the five mood choices and selected-label event. Text-to-theme extraction, reflective memory, and memory deletion are future behavior, not current tests. |
+| **8. Encrypted backup** | `flutter/test/backup_feature_flag_test.dart`; `flutter/test/backup_service_test.dart`; `flutter/test/backup_screens_test.dart`; related backup tests | Backup is disabled by default. Keep service/key/screen checks in their focused tests; a restore journey requires the flag plus a deterministic storage/auth fixture. Do not claim cloud or SQLCipher coverage from screen rendering. |
+| **9. Pet care and mechanics** | `flutter/integration_test/app_e2e_test.dart` | Existing journey covers pet setup, room/shop, and wardrobe; it asserts Feed/Play/Cuddle are absent. Read prices from the catalog. Chat assertions must remain conditional on model/device setup. |
+| **10. On-device Edge AI** | `flutter/test/edge_advisor_gateway_test.dart` and related RAG/model tests | Use deterministic gateway tests for routing/retrieval guards. Offline network isolation and latency/memory SLAs require a supported-device benchmark, not the general app journey. |
+| **11. Home-screen widget** | `flutter/integration_test/home_widget_e2e_test.dart`; `flutter/test/home_widget_test.dart`; `flutter/test/app_store_widget_test.dart` | Existing coverage verifies lifecycle/display values, but the integration privacy verifier is a no-op. Add a serialized-payload allowlist test that fails on extra keys; native rendering belongs to platform tests. |
+| **12. Cloud Advisor** | `backend-go/internal/httpapi/server_test.go`; `flutter/test/advisor_test.dart`; `flutter/test/advisor_stream_test.dart` | Existing tests cover backend/client routing, not an app user journey. An app journey requires the build flag enabled and a mocked gateway; keep consent, redaction, and fail-closed checks at their actual boundaries. |
 
 ---
 
-## 5. Continuous Integration Execution Strategy
+## 5. Test Execution Strategy
 
-1. **Pre-Submit PR Gate (Lightweight BDD Smoke):**
-   - Runs `daily_oral_journey_test.dart` (Days 1–7) + `emergency_pep_journey_test.dart`.
-   - Ensures no PR breaks baseline daily adherence or emergency PEP routing.
-   - Target execution time: `< 90 seconds`.
+The named per-feature journey files and an all-12-feature nightly BDD job do not currently exist. Keep the two current integration tests and focused Flutter/backend suites as the baseline; do not report proposed journeys or gates as active CI coverage.
 
-2. **Nightly Full BDD Suite:**
-   - Runs all 12 Features across complete time-travel permutations.
-   - Runs in dual locales (`en` and `vi`).
-   - Asserts zero unhandled exceptions, zero leaky notification strings, and strict SQLCipher event consistency.
+1. **Deterministic app journeys:** Extend `flutter/integration_test/app_e2e_test.dart` for supported UI flows and `flutter/integration_test/home_widget_e2e_test.dart` for widget-data lifecycle. Use fixture-backed auth/configuration and existing app clock operations; measure runtime before setting a time budget.
+2. **Repository, service, and backend checks:** Verify SQLCipher persistence, encrypted backup, restore/replay, and cloud routing in tests that exercise those boundaries directly. Keep feature-flagged backup and cloud-advisor cases in explicitly configured jobs.
+3. **Platform and device checks:** Verify native widget rendering, notification payloads/delivery, app-switcher privacy, secure-window behavior, offline network isolation, and model performance on supported platforms/devices. These results must not be inferred from Flutter widget assertions or an in-memory event log.

@@ -2,7 +2,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../../l10n/l10n.dart';
-import '../../models/device_profile.dart';
 import '../kit.dart';
 
 /// Settings

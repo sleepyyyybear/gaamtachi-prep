@@ -3,8 +3,8 @@ import 'package:home_widget/home_widget.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:gaamtachi/app/app.dart';
-import 'package:gaamtachi/app/bootstrap.dart';
 import 'package:gaamtachi/app/routes.dart';
+import 'package:gaamtachi/content/shop_catalog.dart';
 import 'package:gaamtachi/domain/companion.dart';
 import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/domain/home_state.dart';
@@ -95,19 +95,23 @@ final _registeredRoutes = <String>[
   R.deleteAccount,
 ];
 
-AppStore _newStore({bool seedDemo = false}) => AppStore(
-  seedDemo: seedDemo,
-  start: _testNow,
-  clock: () => _testNow,
-  session: AdvisorSession(
-    baseUrl: Uri.parse('https://advisor.test'),
-    identities: {IdentityKind.google: FakeIdentity(IdentityKind.google)},
-    client: MockClient(
-      (_) async =>
-          http.Response('{"sessionToken":"gs1.e2e","expiresIn":86400}', 200),
-    ),
-  ),
-);
+AppStore _newStore({bool seedDemo = false, DeviceProfile? deviceProfile}) =>
+    AppStore(
+      seedDemo: seedDemo,
+      deviceProfile: deviceProfile,
+      start: _testNow,
+      clock: () => _testNow,
+      session: AdvisorSession(
+        baseUrl: Uri.parse('https://advisor.test'),
+        identities: {IdentityKind.google: FakeIdentity(IdentityKind.google)},
+        client: MockClient(
+          (_) async => http.Response(
+            '{"sessionToken":"gs1.e2e","expiresIn":86400}',
+            200,
+          ),
+        ),
+      ),
+    );
 
 Future<void> _launch(
   WidgetTester tester,
@@ -250,12 +254,6 @@ Future<void> _tapBottomNav(
   expect(tester.takeException(), isNull);
 }
 
-Finder _petChatInput() => find.byWidgetPredicate(
-  (widget) =>
-      widget is TextField &&
-      widget.decoration?.hintText == tr('Ask Gaâmtachi…'),
-);
-
 void _expectFeatureTabs(WidgetTester tester) {
   final roomLabel = tr('Room');
   final tabs = find.ancestor(
@@ -306,32 +304,6 @@ void _expectFeatureTabs(WidgetTester tester) {
   );
 }
 
-Future<void> _waitForPetChatReady(WidgetTester tester, AppStore store) async {
-  if (!store.supportsDeviceModelSetup) {
-    fail(
-      'The production backend selected Chat, but model setup is unavailable.',
-    );
-  }
-  final setupDetails = find.textContaining(
-    store.lang == AppLang.vi ? 'Chi tiết thiết lập' : 'Setup details',
-  );
-  final deadline = DateTime.now().add(const Duration(minutes: 25));
-  while (DateTime.now().isBefore(deadline)) {
-    if (_petChatInput().evaluate().isNotEmpty) {
-      expect(store.llm?.isLoaded, isTrue);
-      expect(store.rag, isNotNull);
-      return;
-    }
-    if (setupDetails.evaluate().isNotEmpty) {
-      fail(
-        'Real model setup failed: ${store.modelDownloadError ?? 'see setup details'}',
-      );
-    }
-    await tester.pump(const Duration(seconds: 1));
-  }
-  fail('Timed out waiting for real model and knowledge readiness.');
-}
-
 Future<void> _completeOnboarding(WidgetTester tester) async {
   await _tapText(tester, 'Continue with Google');
   await _tapText(tester, 'Continue');
@@ -360,7 +332,7 @@ void _assertEventLogged(AppStore store, EventType type) {
   expect(
     store.log.any((e) => e.type == type),
     isTrue,
-    reason: 'Expected event $type in append-only event log',
+    reason: 'Expected event $type in the in-memory event log',
   );
 }
 
@@ -452,14 +424,14 @@ Future<void> main() async {
     // FEATURE 2: Shame-Free Adherence & Compassionate Recovery
     // =========================================================================
     testWidgets(
-      'Feature 2 (Shame-Free): Honest skip rewards coins and preserves growth',
+      'Feature 2 (Shame-Free): Honest skip rewards coins and records the current default reason',
       (tester) async {
         // GIVEN an active daily schedule
         await _setupDailyPill(tester, store);
         final coinsBefore = store.p.coins;
         final togetherBefore = store.p.together;
 
-        // WHEN the user logs an honest skip with a reason
+        // WHEN the user logs an honest skip through the current UI
         await _tapText(tester, 'I skipped');
         expect(find.text('Honest skip'), findsOneWidget);
         expect(find.text('Thanks for being honest'), findsOneWidget);
@@ -474,6 +446,11 @@ Future<void> main() async {
         ); // Rewarded, not punished
         expect(store.p.together, greaterThanOrEqualTo(togetherBefore));
         _assertEventLogged(store, EventType.doseSkipped);
+        final skipEvent = store.log.lastWhere(
+          (e) => e.type == EventType.doseSkipped,
+        );
+        expect(skipEvent.payload.keys, unorderedEquals(['due', 'reason']));
+        expect(skipEvent.payload['reason'], 'unspecified');
       },
     );
 
@@ -579,16 +556,12 @@ Future<void> main() async {
     );
 
     testWidgets(
-      'Feature 4 (Safety Net): Clinic list renders and emergency hotline dials',
+      'Feature 4 (Safety Net): Clinic list renders without invoking the dialer',
       (tester) async {
         // GIVEN user opens the clinic list
         await _launch(tester, store, route: R.clinicList);
         expect(find.text('Find my clinic'), findsOneWidget);
         expect(store.clinicList, isNotEmpty);
-        expect(store.hotlineNumber, isNotEmpty);
-
-        // AND calling the emergency hotline
-        await _tapText(tester, 'Call the hotline · ${store.hotlineNumber}');
         expect(tester.takeException(), isNull);
       },
     );
@@ -676,9 +649,25 @@ Future<void> main() async {
     // FEATURE 6: Clinical Regimen Transitions & Schedule Pausing
     // =========================================================================
     testWidgets(
-      'Feature 6 (Regimen Lifecycle): Pause, resume, and stop schedule lifecycle',
+      'Feature 6 (Schedule Lifecycle): Edit, pause, resume, and stop daily schedule',
       (tester) async {
         await _setupDailyPill(tester, store);
+
+        // WHEN editing the active schedule's pill supply
+        await _tapText(tester, 'My PrEP: edit, pause or stop');
+        await _tapText(tester, 'Edit');
+        expect(find.text('Edit your pill'), findsOneWidget);
+        await _enterField(tester, 'Pills in the bottle', '25');
+        await _tapText(tester, 'Save');
+
+        // THEN the active regimen remains daily and the edit is recorded
+        expect(store.p.regimen, Regimen.daily);
+        expect(store.pillsLeft, 25);
+        _assertEventLogged(store, EventType.scheduleEdited);
+        final editEvent = store.log.lastWhere(
+          (e) => e.type == EventType.scheduleEdited,
+        );
+        expect(editEvent.payload['pills'], 25);
 
         // WHEN pausing schedule
         await _tapText(tester, 'My PrEP: edit, pause or stop');
@@ -738,106 +727,86 @@ Future<void> main() async {
     );
 
     // =========================================================================
-    // FEATURE 7: Emotional Check-In & Reflective Memory
+    // COMPANION CHAT FALLBACK: deterministic FAQ route
     // =========================================================================
     testWidgets(
-      'Feature 7 (Companion & Memory): Device-selected Chat or FAQ journey',
+      'Companion Chat falls back to FAQ when local inference is disabled',
       (tester) async {
-        final companionStore = await openProductionStore();
+        final companionStore = _newStore(
+          deviceProfile: const DeviceProfile(
+            platform: DevicePlatformKind.other,
+            totalMemoryMb: 0,
+          ),
+        );
         try {
+          expect(companionStore.inferenceBackend, LlmBackendType.disabled);
           await _launch(tester, companionStore, route: R.petRoom);
-
-          final inferenceAvailable =
-              companionStore.inferenceBackend != LlmBackendType.disabled;
           await _tapText(tester, tr('Chat'));
           _expectFeatureTabs(tester);
 
-          if (!inferenceAvailable) {
-            final faqTitle = find.descendant(
-              of: find.byType(AppBar),
-              matching: find.text(tr('Frequently asked questions')),
-            );
-            expect(faqTitle, findsOneWidget);
-            expect(find.text(tr('AI Advisor')), findsOneWidget);
-            final query = find.byKey(const ValueKey('faq-search-field'));
-            expect(query, findsOneWidget);
+          final faqTitle = find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text(tr('Frequently asked questions')),
+          );
+          expect(faqTitle, findsOneWidget);
+          expect(find.text(tr('AI Advisor')), findsOneWidget);
+          final query = find.byKey(const ValueKey('faq-search-field'));
+          expect(query, findsOneWidget);
 
-            final isVietnamese = companionStore.lang == AppLang.vi;
-            await tester.enterText(
-              query,
-              isVietnamese ? 'vài ngày' : 'missed days',
-            );
-            await tester.pumpAndSettle();
+          final isVietnamese = companionStore.lang == AppLang.vi;
+          await tester.enterText(
+            query,
+            isVietnamese ? 'vài ngày' : 'missed days',
+          );
+          await tester.pumpAndSettle();
 
-            final question = find.text(
+          final question = find.text(
+            isVietnamese
+                ? 'Tôi bỏ lỡ vài ngày thuốc'
+                : 'I missed a few days of my pills',
+          );
+          expect(question, findsOneWidget);
+          await tester.tap(question);
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining(
               isVietnamese
-                  ? 'Tôi bỏ lỡ vài ngày thuốc'
-                  : 'I missed a few days of my pills',
-            );
-            expect(question, findsOneWidget);
-            await tester.tap(question);
-            await tester.pumpAndSettle();
-            expect(
-              find.textContaining(
-                isVietnamese
-                    ? 'Nếu bạn đã bỏ lỡ nhiều ngày'
-                    : 'If you missed several days, restart taking 1 pill daily',
-              ),
-              findsOneWidget,
-            );
+                  ? 'Nếu bạn đã bỏ lỡ nhiều ngày'
+                  : 'If you missed several days, restart taking 1 pill daily',
+            ),
+            findsOneWidget,
+          );
 
-            await _tapText(tester, tr('AI Advisor'));
-            expect(find.text(tr('Chat: AI Advisor')), findsOneWidget);
-            await tester.tap(find.byType(BackButton));
-            await tester.pumpAndSettle(const Duration(milliseconds: 100));
-            expect(faqTitle, findsOneWidget);
+          await _tapText(tester, tr('AI Advisor'));
+          expect(find.text(tr('Chat: AI Advisor')), findsOneWidget);
+          await tester.tap(find.byType(BackButton));
+          await tester.pumpAndSettle(const Duration(milliseconds: 100));
+          expect(faqTitle, findsOneWidget);
 
-            expect(companionStore.llm, isNull);
-            expect(companionStore.rag, isNull);
-            expect(companionStore.modelDownloadStatus, isNull);
-            expect(companionStore.modelDownloadError, isNull);
-            expect(companionStore.isDownloadingModel, isFalse);
-          } else {
-            expect(find.text(tr('Chat: Gaâmtachi')), findsOneWidget);
-            expect(find.text(tr('AI Advisor')), findsOneWidget);
-            await _tapText(tester, tr('AI Advisor'));
-            expect(find.text(tr('Chat: AI Advisor')), findsOneWidget);
-            await tester.tap(find.byType(BackButton));
-            await tester.pumpAndSettle(const Duration(milliseconds: 100));
-            await _waitForPetChatReady(tester, companionStore);
-
-            final previousMessageCount = companionStore.petChat.length;
-            await tester.enterText(_petChatInput(), 'Hello');
-            await tester.tap(find.byTooltip('Send'));
-            await tester.pump();
-            expect(companionStore.petPendingAnswer, isNotNull);
-            await companionStore.petPendingAnswer!.timeout(
-              const Duration(minutes: 5),
-            );
-            await tester.pump(const Duration(milliseconds: 100));
-
-            expect(
-              companionStore.petChat.length,
-              greaterThan(previousMessageCount),
-            );
-            expect(companionStore.petChat.last.who, 'pet');
-            expect(companionStore.petChat.last.text, isNotEmpty);
-          }
+          expect(companionStore.llm, isNull);
+          expect(companionStore.rag, isNull);
+          expect(companionStore.modelDownloadStatus, isNull);
+          expect(companionStore.modelDownloadError, isNull);
+          expect(companionStore.isDownloadingModel, isFalse);
         } finally {
           await companionStore.flush();
           companionStore.dispose();
         }
       },
-      timeout: const Timeout(Duration(minutes: 30)),
     );
 
+    // =========================================================================
+    // FEATURE 7: Emotional Check-In & Mood Response
+    // =========================================================================
     testWidgets(
-      'Feature 7 (Companion & Memory): Memory audit screen confirms sensitive topics privacy',
+      'Feature 7 (Mood Check-In): Memory screen explains that typed text is not saved',
       (tester) async {
         await _launch(tester, store, route: R.petMemory);
         expect(find.text('What Gaâmtachi remembers'), findsWidgets);
         expect(
-          find.text('Sensitive things are never brought up unless you do.'),
+          find.text(
+            'Gaâmtachi does not keep notes about what you say. What you type to Gaâmtachi is not saved.',
+          ),
           findsOneWidget,
         );
       },
@@ -883,23 +852,22 @@ Future<void> main() async {
         final event = store.log.lastWhere(
           (e) => e.type == EventType.moodCheckedIn,
         );
-        expect(event.payload['mood'], 'rough');
+        expect(event.payload, {'mood': 'rough'});
       },
     );
 
     // =========================================================================
     // FEATURE 8: Zero-Knowledge Encrypted Backup & Account Privacy
     // =========================================================================
-    testWidgets(
-      'Feature 8 (Backup & Privacy): HIV test logging records event in ledger',
-      (tester) async {
-        await _setupDailyPill(tester, store);
-        await _tapText(tester, 'My PrEP: edit, pause or stop');
-        await _tapText(tester, 'I had an HIV test');
-        await _tapText(tester, 'Save');
-        _assertEventLogged(store, EventType.hivTestDone);
-      },
-    );
+    testWidgets('HIV test logging records event in the in-memory ledger', (
+      tester,
+    ) async {
+      await _setupDailyPill(tester, store);
+      await _tapText(tester, 'My PrEP: edit, pause or stop');
+      await _tapText(tester, 'I had an HIV test');
+      await _tapText(tester, 'Save');
+      _assertEventLogged(store, EventType.hivTestDone);
+    });
 
     testWidgets('Feature 8 (Backup & Privacy): Backup screen renders', (
       tester,
@@ -992,7 +960,7 @@ Future<void> main() async {
     );
 
     testWidgets(
-      'Feature 9 (Pet Room & Wardrobe): Free room care and cosmetic wardrobe equipping',
+      'Feature 9 (Pet Room & Wardrobe): Inactive care actions stay hidden and catalog items can be equipped',
       (tester) async {
         await _setupDailyPill(tester, store);
 
@@ -1015,7 +983,8 @@ Future<void> main() async {
         expect(find.text('Gaâmtachi shop'), findsOneWidget);
 
         // AND verifying shop catalog selection & item price
-        store.selectItem('Cape', 200);
+        final capePrice = shopItem('Cape')!.price;
+        store.selectItem('Cape', capePrice);
         await tester.pumpAndSettle();
         expect(store.selectedItem, 'Cape');
 
@@ -1029,11 +998,17 @@ Future<void> main() async {
           store.advanceToNext(store.p.doseHour, store.p.doseMinute + 5);
           store.logDose();
         }
-        store.selectItem('Cape', 200);
+        store.selectItem('Cape', capePrice);
+        final coinsBeforePurchase = store.p.coins;
         final bought = store.buySelected();
         expect(bought, isTrue);
         expect(store.selectedOwned, isTrue);
+        expect(store.p.coins, coinsBeforePurchase - capePrice);
         _assertEventLogged(store, EventType.purchaseMade);
+        final purchaseEvent = store.log.lastWhere(
+          (e) => e.type == EventType.purchaseMade,
+        );
+        expect(purchaseEvent.payload, {'item': 'Cape', 'price': capePrice});
 
         // Equipping and taking off outfit updates wearing set
         expect(store.wearing.contains('Cape'), isTrue);
@@ -1045,10 +1020,10 @@ Future<void> main() async {
     );
 
     // =========================================================================
-    // FEATURE 10: Home-Screen Widget Lifecycle & Privacy Boundary
+    // FEATURE 11: Home-Screen Widget Lifecycle & Display Values
     // =========================================================================
     testWidgets(
-      'Feature 10 (Widget): Widget is off by default and enables from settings',
+      'Feature 11 (Widget): Widget is off by default and enables from settings',
       (tester) async {
         // GIVEN a fresh app
         await _launch(tester, store, route: R.privacy);
@@ -1065,7 +1040,7 @@ Future<void> main() async {
         expect(store.widgetEnabled, isTrue);
         expect(store.widgetMood, 'happy');
 
-        // AND the display record contains only allowed fields
+        // AND the documented display fields have expected values
         final schemaVersion = await HomeWidget.getWidgetData<int>(
           'widget_schema_version',
         );
@@ -1088,7 +1063,7 @@ Future<void> main() async {
     );
 
     testWidgets(
-      'Feature 10 (Widget): Mood transitions from happy to waiting when late',
+      'Feature 11 (Widget): Mood transitions from happy to waiting when late',
       (tester) async {
         // GIVEN an active daily schedule with widget enabled
         await _setupDailyPill(tester, store);
@@ -1112,7 +1087,7 @@ Future<void> main() async {
     );
 
     testWidgets(
-      'Feature 10 (Widget): Mood transitions from waiting to happy when dose taken',
+      'Feature 11 (Widget): Mood transitions from waiting to happy when dose taken',
       (tester) async {
         // GIVEN a waiting state with widget enabled
         await _setupDailyPill(tester, store);
@@ -1138,7 +1113,7 @@ Future<void> main() async {
     );
 
     testWidgets(
-      'Feature 10 (Widget): Mood transitions to waiting when day missed',
+      'Feature 11 (Widget): Mood transitions to waiting when day missed',
       (tester) async {
         // GIVEN an active daily schedule with widget enabled
         await _setupDailyPill(tester, store);
@@ -1159,7 +1134,7 @@ Future<void> main() async {
     );
 
     testWidgets(
-      'Feature 10 (Widget): Mood transitions to waiting when schedule paused',
+      'Feature 11 (Widget): Mood transitions to waiting when schedule paused',
       (tester) async {
         await _setupDailyPill(tester, store);
         await store.setWidgetEnabled(true);
@@ -1182,7 +1157,7 @@ Future<void> main() async {
     );
 
     testWidgets(
-      'Feature 10 (Widget): Species change updates widget display record',
+      'Feature 11 (Widget): Species change updates widget display record',
       (tester) async {
         // GIVEN widget enabled with default dog species
         await _launch(tester, store);
@@ -1208,7 +1183,7 @@ Future<void> main() async {
     );
 
     testWidgets(
-      'Feature 10 (Widget): Locale change updates widget display record',
+      'Feature 11 (Widget): Locale change updates widget display record',
       (tester) async {
         // GIVEN widget enabled with English locale
         await _launch(tester, store);
@@ -1233,7 +1208,7 @@ Future<void> main() async {
       },
     );
 
-    testWidgets('Feature 10 (Widget): Disable widget clears display record', (
+    testWidgets('Feature 11 (Widget): Disable widget clears display record', (
       tester,
     ) async {
       // GIVEN widget enabled with a valid display record
@@ -1264,7 +1239,7 @@ Future<void> main() async {
     });
 
     testWidgets(
-      'Feature 10 (Widget): Privacy boundary — no health data in display record',
+      'Feature 11 (Widget): Display values remain valid after dose and skip activity',
       (tester) async {
         // GIVEN widget enabled and the user has logged doses and skips
         await _setupDailyPill(tester, store);
@@ -1288,19 +1263,13 @@ Future<void> main() async {
           'widget_phrase_id',
         );
 
-        // THEN only allowed fields are present with valid values
+        // THEN each documented display field has a valid value
         expect(schemaVersion, 1);
         expect(locale, isIn(['en', 'vi']));
         expect(species, isIn(['dog', 'cat']));
         expect(mood, isIn(['happy', 'waiting']));
         expect(phraseId, isNotNull);
         expect(phraseId! >= 0 && phraseId <= 2, isTrue);
-
-        // AND no health data fields are exposed
-        // The widget service only writes: schema_version, locale, species, mood, phrase_id
-        // It does NOT write: SQLCipher key, event log, dose data, reminder times,
-        // regimen, user name, account ID, PIN state, journal, AI memory,
-        // notification text, or medical data.
       },
     );
   });

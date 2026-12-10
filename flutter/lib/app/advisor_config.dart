@@ -1,5 +1,11 @@
-/// TODO(backend): the real host of the Advisor gateway. Shared by the phone and web builds.
-final Uri kAdvisorBaseUrl = Uri.parse('https://advisor.example.invalid');
+/// Set ADVISOR_BASE_URL to the Cloudflare Pages origin at build time.
+/// The Pages Function at /v1/* proxies these requests to the private Cloud Run service.
+final Uri kAdvisorBaseUrl = Uri.parse(
+  const String.fromEnvironment(
+    'ADVISOR_BASE_URL',
+    defaultValue: 'https://advisor.example.invalid',
+  ),
+);
 
 /// Enable only alongside ADVISOR_ROUTER_PROVIDER=google_decisions on the gateway.
 const bool kAdvisorDecisionRouterEnabled = bool.fromEnvironment(

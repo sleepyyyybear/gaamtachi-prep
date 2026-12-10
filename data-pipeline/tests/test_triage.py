@@ -146,6 +146,10 @@ class TestTriageClassifier(unittest.TestCase):
                 'title: "Hướng dẫn HIV"\n'
                 "retrieved: 2026-11-25\n"
                 "language: vi\n"
+                "translation_of: source-guide\n"
+                "translation_provider: google-ai-studio\n"
+                "translation_model: gemini-3.8-flash\n"
+                "translation_source_checksum: abc123\n"
                 'notice: "Raw crawl material. Do not ingest."\n'
                 "---\n\n"
                 + clinical_content,
@@ -174,6 +178,9 @@ class TestTriageClassifier(unittest.TestCase):
                 self.assertIn("license: REVIEW REQUIRED", content)
                 self.assertIn("permission_status: pending", content)
             self.assertIn("source: https://example.org/hiv-guide", drafts[0].read_text(encoding="utf-8"))
+            self.assertIn("translation_of: source-guide", drafts[0].read_text(encoding="utf-8"))
+            self.assertIn("translation_provider: google-ai-studio", drafts[0].read_text(encoding="utf-8"))
+            self.assertIn("translation_source_checksum: abc123", drafts[0].read_text(encoding="utf-8"))
             self.assertNotIn(".raw", "".join(path.name for path in review_dir.iterdir()))
 
             drafts[0].write_text("reviewer changes", encoding="utf-8")

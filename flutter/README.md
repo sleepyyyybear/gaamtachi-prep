@@ -502,14 +502,15 @@ The app talks only to our own gateway, never to an AI vendor. Before this the Ad
 ```
 POST {baseUrl}/v1/advisor/ask        Authorization: Bearer <token>   (optional for now)
 { "schema": 1, "question": "<redacted>", "summary": { "streak": 12, "regimen": "daily", "language": "vi" } }
--> 200 { "answer": "...", "citations": [ { "title": "WHO PrEP guideline", "version": "2025" } ] }
+-> 200 { "answer": "...", "citations": [ { "title": "WHO PrEP guideline", "version": "2025" } ], "usage": { "remaining": 29, "total": 30 } }
    401/403 consent or auth   429 monthly cap   400/422 question refused   5xx server
 ```
+`usage` is included for generated answers; fixed nonmedical routes omit it.
 The gateway should check consent again, add retrieved guideline text, call the model, and log events and errors without message text. The app validates the response structure but does not screen generated answer content; see [the output-guard removal note](../docs/advisor_output_guard.md).
 
 **On the phone, in order:**
 1. Local safety checks route non-crisis red flags to Help before sending. Crisis questions are sent to the gateway after redaction; its optional Decision 1 router can route suicidal intent to Help, and the backend has a deterministic urgent-question check before answer generation.
-2. Consent, internet, and questions left this month are checked (30 a month, a placeholder).
+2. Consent and internet are checked on the phone. The monthly cap is enforced by the backend, not by a local preflight check.
 3. The question is **redacted**: phone numbers and long digit runs, emails, links, @handles, full dates, and any name the app knows (the pill nickname, the alias, clinic names; whole words of 3+ letters only). Ordinary numbers such as "72 hours" and "2-1-1" stay. Cut to 500 characters. The person's own message stays as typed in the chat.
 4. Sent with a small summary only: streak, regimen name, language. Never the dose log, journal or events.
 5. The app checks the response structure, then displays the generated answer and its citations without a client-side content guard. The upstream model/gateway is responsible for answer safety; this does not establish that the answer is medically correct.
@@ -517,7 +518,7 @@ The gateway should check consent again, add retrieved guideline text, call the m
 
 **Failures are kind and cost nothing**: offline or slow (25 s), cap reached, refused, server trouble, bad answer, each with its own line in English and Vietnamese. Only questions that really reached the server count against the monthly limit (a rejected answer does count, as it was used). The chat event records the length, rule, and `sent: true/false`, never the text.
 
-**What changed on screen**: the consent card says an online question, including potentially sensitive or crisis content, is sent to the Advisor gateway after redaction; Google also receives it for classification only when cloud Decision 1 routing is enabled. It asks people not to type their name or where they live, because the app cannot spot a name it has never seen. "Questions left this month" shows the real number.
+**What changed on screen**: the consent card says an online question, including potentially sensitive or crisis content, is sent to the Advisor gateway after redaction; Google also receives it for classification only when cloud Decision 1 routing is enabled. It asks people not to type their name or where they live, because the app cannot spot a name it has never seen. "Questions left this month" uses the server's remaining/total counter after a generated answer and a local estimate until then.
 
 - **Checked**: `test/advisor_test.dart` (redaction, every status code, timeout, malformed bodies, request shape and token, store flow, quota and month rollover, busy re-entry, event contents, Vietnamese). Please run the tests; nothing is compiled. The redaction rules were also run in a Python port.
 - **Not done**:
@@ -525,7 +526,7 @@ The gateway should check consent again, add retrieved guideline text, call the m
   - Streaming answers.
   - "That helped" and "Flag for human review" are still placeholders.
   - "What the Advisor remembers" is still a mock.
-  - The monthly limit is a placeholder and is counted on the phone, so it can be bypassed by reinstalling; the gateway must enforce the real cap.
+  - Before the first generated answer in a month, the displayed count is only a local estimate; the backend remains authoritative for allowing or refusing a question.
   - Redaction cannot catch a name or place the app has never seen; a second model-based check could be added later.
 
 

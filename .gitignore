@@ -18,3 +18,4 @@ data-pipeline/**/.venv/**
 flutter/.dart_tool/**
 .DS_Store
 .env
+flutter/.dart_tool/**

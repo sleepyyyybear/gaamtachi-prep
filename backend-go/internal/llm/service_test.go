@@ -100,8 +100,12 @@ func TestNamedServicesRouteModelsAndGenerationSettings(t *testing.T) {
 		t.Fatalf("Gemini generation request = %+v", geminiGeneration)
 	}
 	generationConfig, ok := geminiGeneration["generationConfig"].(map[string]any)
-	if !ok || generationConfig["temperature"] != 0.1 || generationConfig["maxOutputTokens"] != float64(140) {
+	if !ok || generationConfig["maxOutputTokens"] != float64(140) {
 		t.Fatalf("Gemini generation config = %+v", geminiGeneration["generationConfig"])
+	}
+	thinkingConfig, ok := generationConfig["thinkingConfig"].(map[string]any)
+	if !ok || thinkingConfig["thinkingLevel"] != "MEDIUM" {
+		t.Fatalf("Gemini generation thinking config = %+v", generationConfig["thinkingConfig"])
 	}
 	if queryTaskType != "RETRIEVAL_QUERY" || passageTaskType != "RETRIEVAL_DOCUMENT" {
 		t.Fatalf("Gemini embedding task types = query:%q passage:%q; requests=%+v", queryTaskType, passageTaskType, geminiRequests)

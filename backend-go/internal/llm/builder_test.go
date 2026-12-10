@@ -8,6 +8,7 @@ import (
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/genkit"
+	"google.golang.org/genai"
 
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/config"
@@ -47,8 +48,10 @@ func TestBuildModelsKeepsLegacyRoutes(t *testing.T) {
 	if rewriteProfile.modelName != "chat/legacy-chat" || queryProfile.modelName != "chat/legacy-chat" {
 		t.Fatalf("legacy prompt routes = %q, %q", rewriteProfile.modelName, queryProfile.modelName)
 	}
-	if rewriteProfile.config["max_tokens"] != 250 || queryProfile.config["max_tokens"] != 700 {
-		t.Fatalf("legacy generation settings = %+v, %+v", rewriteProfile.config, queryProfile.config)
+	rewriteConfig := generationOptions(t, rewriteProfile.config)
+	queryConfig := generationOptions(t, queryProfile.config)
+	if rewriteConfig["max_tokens"] != 250 || queryConfig["max_tokens"] != 700 {
+		t.Fatalf("legacy generation settings = %+v, %+v", rewriteConfig, queryConfig)
 	}
 	if _, ok := chatModel.generationProfiles["progress"]; ok {
 		t.Fatal("progress-only generation profile should not be configured")
@@ -143,6 +146,51 @@ func TestBuildModelsRejectsInvalidDecisionRerankerSettings(t *testing.T) {
 				t.Fatalf("BuildModels() error = %v, want %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestGemini35FlashLiteUsesConfiguredThinkingWithoutSamplingOverrides(t *testing.T) {
+	ctx := context.Background()
+	gemini := testkit.NewGeminiStub(t, nil,
+		`{"standalone":"persistent headache","queries":[],"keywords":"headache care","kind":"SYMPTOM"}`,
+		`{"analysis":[{"question":"What is asked?","solution":"A PrEP question."}],"answer":"Follow the clinical guidance.","used":[1]}`)
+	_, _, queryService, rewriteService, _, _, err := BuildModels(ctx, &config.Config{
+		RewriteProvider: "googleai", RewriteModel: "googleai/gemini-3.5-flash-lite",
+		RewriteThinkingLevel: "low",
+		GenerateProvider:     "googleai", GenerateModel: "googleai/gemini-3.5-flash-lite",
+		GenerateThinkingLevel: "high",
+		GenerateTemperature:   0.2, GenerateMaxTokens: 700,
+		GeminiAPIKey: "test-key", GeminiBaseURL: gemini.BaseURL(),
+		EmbedProvider: "googleai", EmbedModel: "gemini-embedding-001", EmbedDim: 3,
+	})
+	if err != nil {
+		t.Fatalf("BuildModels() error = %v", err)
+	}
+	if _, err := rewriteService.Rewrite(ctx, "headache", "en"); err != nil {
+		t.Fatalf("Rewrite() error = %v", err)
+	}
+	if _, err := queryService.Generate(ctx, advisor.GenInput{Question: "headache", Language: "en"}); err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+
+	requests := gemini.Requests()
+	if len(requests) != 2 {
+		t.Fatalf("Gemini generation requests = %d, want rewrite and generate", len(requests))
+	}
+	for i, wantLevel := range []genai.ThinkingLevel{genai.ThinkingLevelLow, genai.ThinkingLevelHigh} {
+		if !strings.Contains(requests[i].Path, "gemini-3.5-flash-lite:generateContent") {
+			t.Fatalf("Gemini request %d path = %q", i, requests[i].Path)
+		}
+		generationConfig, _ := requests[i].Body["generationConfig"].(map[string]any)
+		thinkingConfig, ok := generationConfig["thinkingConfig"].(map[string]any)
+		if !ok || thinkingConfig["thinkingLevel"] != string(wantLevel) {
+			t.Fatalf("request %d thinking config = %+v, want %s", i, generationConfig["thinkingConfig"], wantLevel)
+		}
+		for _, key := range []string{"temperature", "topP", "topK"} {
+			if _, ok := generationConfig[key]; ok {
+				t.Errorf("request %d unexpectedly sets %q: %+v", i, key, generationConfig)
+			}
+		}
 	}
 }
 
@@ -256,8 +304,12 @@ func TestChatModelRoutesNamedProfilesToolsAndEmbeddingRoles(t *testing.T) {
 		t.Fatalf("Gemini rewrite request did not include its configured tool: %+v", geminiGeneration)
 	}
 	generationConfig, ok := geminiGeneration["generationConfig"].(map[string]any)
-	if !ok || generationConfig["temperature"] != 0.1 || generationConfig["maxOutputTokens"] != float64(140) {
+	if !ok || generationConfig["maxOutputTokens"] != float64(140) {
 		t.Fatalf("Gemini rewrite config = %+v", geminiGeneration["generationConfig"])
+	}
+	thinkingConfig, ok := generationConfig["thinkingConfig"].(map[string]any)
+	if !ok || thinkingConfig["thinkingLevel"] != string(genai.ThinkingLevelMedium) {
+		t.Fatalf("Gemini rewrite thinking config = %+v", generationConfig["thinkingConfig"])
 	}
 	if queryTaskType != "RETRIEVAL_QUERY" || passageTaskType != "RETRIEVAL_DOCUMENT" {
 		t.Fatalf("embedding task types: query=%q passage=%q", queryTaskType, passageTaskType)
@@ -289,4 +341,13 @@ func TestBuildModelsRejectsInvalidTemperature(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "temperatures must be finite numbers") {
 		t.Fatalf("BuildModels() error = %v, want invalid temperature error", err)
 	}
+}
+
+func generationOptions(t *testing.T, config any) map[string]any {
+	t.Helper()
+	options, ok := config.(map[string]any)
+	if !ok {
+		t.Fatalf("generation config type = %T, want map[string]any", config)
+	}
+	return options
 }

@@ -255,6 +255,28 @@ func (s *Store) TakeUsage(ctx context.Context, subject []byte) (bool, error) {
 	return accepted, err
 }
 
+func (s *Store) Usage(ctx context.Context, subject []byte) (int, int, error) {
+	total := s.monthCap
+	if total <= 0 {
+		return 0, total, nil
+	}
+	snap, err := s.usageRef(subject, s.month()).Get(ctx)
+	if status.Code(err) == codes.NotFound {
+		return 0, total, nil
+	}
+	if err != nil {
+		return 0, total, err
+	}
+	if !snap.Exists() {
+		return 0, total, nil
+	}
+	var usage usageRecord
+	if err := snap.DataTo(&usage); err != nil {
+		return 0, total, err
+	}
+	return int(usage.QuestionCount), total, nil
+}
+
 type usageRecord struct {
 	SubjectHash   []byte    `firestore:"subjectHash"`
 	Month         time.Time `firestore:"month"`

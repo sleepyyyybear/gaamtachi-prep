@@ -23,11 +23,13 @@ http.Response ok({
   Object? citations,
   String route = 'answer',
   String? topic,
+  Object? usage,
 }) =>
     http.Response(
       jsonEncode({
         'route': route,
-        if (topic != null) 'topic': topic,
+        'topic': ?topic,
+        'usage': ?usage,
         'answer': answer,
         'citations':
             citations ??
@@ -79,9 +81,8 @@ class ScriptedGateway implements AdvisorGateway {
 class ScriptedCloudTriageGateway extends ScriptedGateway
     implements CloudTriageAdvisorGateway {
   ScriptedCloudTriageGateway(
-    Future<AdvisorReply> Function(String question, Map<String, Object?> summary)
-    script,
-  ) : super(script);
+    super.script,
+  );
 
   @override
   bool get cloudTriageEnabled => true;
@@ -226,6 +227,15 @@ void main() {
         expect(reply.text, test.answer);
         expect(reply.citation, test.wantCitation);
       }
+    });
+
+    test('parses server usage counters from JSON answers', () async {
+      final reply = await gw(
+        MockClient((_) async => ok(usage: const {'remaining': 7, 'total': 12})),
+      ).ask(question: 'Q?', summary: const {});
+
+      expect(reply.usage?.remaining, 7);
+      expect(reply.usage?.total, 12);
     });
 
     test('unknown route and empty template are rejected', () async {
@@ -493,59 +503,84 @@ void main() {
     });
 
     test('cloud Help is honored but local crisis fallbacks are not applied', () async {
-      final gateway = ScriptedCloudTriageGateway((question, _) async {
-        expect(question, 'I want to kill myself');
-        return const AdvisorReply('', '', route: 'help', topic: 'crisis');
-      });
-      final s = store(gateway, limit: 0);
-      expect(await s.sendAdvisor('I want to kill myself'), R.help);
-      expect(gateway.questions, ['I want to kill myself']);
-      expect(s.takePendingHelpTopic(), 'crisis');
-      expect(s.advisorQuestionsLeft, 0);
+        final gateway = ScriptedCloudTriageGateway((question, _) async {
+          expect(question, 'I want to kill myself');
+          return const AdvisorReply('', '', route: 'help', topic: 'crisis');
+        });
+        final s = store(gateway, limit: 0);
+        expect(await s.sendAdvisor('I want to kill myself'), R.help);
+        expect(gateway.questions, ['I want to kill myself']);
+        expect(s.takePendingHelpTopic(), 'crisis');
+        expect(s.advisorQuestionsLeft, 0);
 
-      final failedGateway = ScriptedCloudTriageGateway(
-        (_, _) async => throw const AdvisorUnavailable('offline'),
-      );
-      final failedStore = store(failedGateway, limit: 0);
-      expect(await failedStore.sendAdvisor('I want to kill myself'), kStay);
-      expect(failedGateway.questions, ['I want to kill myself']);
-      expect(failedStore.takePendingHelpTopic(), isNull);
-      expect(failedStore.aiChat.last.text, contains('could not reach'));
-      expect(failedStore.advisorQuestionsLeft, 0);
+        final failedGateway = ScriptedCloudTriageGateway(
+          (_, _) async => throw const AdvisorUnavailable('offline'),
+        );
+        final failedStore = store(failedGateway, limit: 0);
+        expect(await failedStore.sendAdvisor('I want to kill myself'), kStay);
+        expect(failedGateway.questions, ['I want to kill myself']);
+        expect(failedStore.takePendingHelpTopic(), isNull);
+        expect(failedStore.aiChat.last.text, contains('could not reach'));
+        expect(failedStore.advisorQuestionsLeft, 0);
 
-      final misclassifiedGateway = ScriptedCloudTriageGateway(
-        (_, _) async => const AdvisorReply('Medical answer', 'Source'),
-      );
-      final misclassifiedStore = store(misclassifiedGateway, limit: 3);
+        final misclassifiedGateway = ScriptedCloudTriageGateway(
+          (_, _) async => const AdvisorReply('Medical answer', 'Source'),
+        );
+        final misclassifiedStore = store(misclassifiedGateway, limit: 3);
       expect(await misclassifiedStore.sendAdvisor('I want to kill myself'), kStay);
-      expect(misclassifiedStore.aiChat.last.text, contains('Medical answer'));
-      expect(misclassifiedStore.advisorCanRate, isTrue);
-      final event = misclassifiedStore.log.lastWhere(
-        (e) => e.type == EventType.chatSent,
-      );
-      expect(event.payload['sent'], isTrue);
-      expect(event.payload['flag'], 'none');
+        expect(misclassifiedStore.aiChat.last.text, contains('Medical answer'));
+        expect(misclassifiedStore.advisorCanRate, isTrue);
+        final event = misclassifiedStore.log.lastWhere(
+          (e) => e.type == EventType.chatSent,
+        );
+        expect(event.payload['sent'], isTrue);
+        expect(event.payload['flag'], 'none');
     });
 
-    test('questions left counts only what was sent, per month', () async {
-      final g = ScriptedGateway(answers());
-      final s = store(g, limit: 3);
-      expect(s.advisorQuestionsLeft, 3);
-      await s.sendAdvisor('one');
-      await s.sendAdvisor('two');
-      expect(s.advisorQuestionsLeft, 1);
-      g.script = (q, sm) async => throw const AdvisorUnavailable('offline');
-      await s.sendAdvisor('failed');
-      expect(s.advisorQuestionsLeft, 1); // a failure costs nothing
-      g.script = answers();
-      await s.sendAdvisor('three');
-      expect(s.advisorQuestionsLeft, 0);
-      final calls = g.questions.length;
-      await s.sendAdvisor('four');
-      expect(g.questions.length, calls); // not sent
-      expect(s.aiChat.last.text, contains('used all your Advisor questions'));
-      s.advance(const Duration(days: 40));
-      expect(s.advisorQuestionsLeft, 3);
+    test(
+      'local usage estimate does not block requests; failures cost nothing',
+      () async {
+        final g = ScriptedGateway(answers());
+        final s = store(g, limit: 3);
+        expect(s.advisorQuestionsLeft, 3);
+        await s.sendAdvisor('one');
+        await s.sendAdvisor('two');
+        expect(s.advisorQuestionsLeft, 1);
+        g.script = (q, sm) async => throw const AdvisorUnavailable('offline');
+        await s.sendAdvisor('failed');
+        expect(s.advisorQuestionsLeft, 1); // a failure costs nothing
+        g.script = answers();
+        await s.sendAdvisor('three');
+        expect(s.advisorQuestionsLeft, 0);
+        g.script = (q, sm) async =>
+            throw const AdvisorUnavailable('capReached');
+        final calls = g.questions.length;
+        await s.sendAdvisor('four');
+        expect(
+          g.questions.length,
+          calls + 1,
+        ); // the server decides whether it can answer
+        expect(s.aiChat.last.text, contains('reached its limit'));
+        s.advance(const Duration(days: 40));
+        expect(s.advisorQuestionsLeft, 3);
+      },
+    );
+
+    test('server usage replaces the local estimate after an answer', () async {
+      final g = ScriptedGateway(
+        (question, summary) async => const AdvisorReply(
+          'Answer',
+          'WHO',
+          usage: AdvisorUsage(remaining: 7, total: 12),
+        ),
+      );
+      final s = store(g, limit: 0);
+
+      await s.sendAdvisor('Can I ask about PrEP?');
+
+      expect(g.questions, ['Can I ask about PrEP?']);
+      expect(s.advisorQuestionsLeft, 7);
+      expect(s.advisorQuestionsTotal, 12);
     });
 
     test(
@@ -578,12 +613,23 @@ void main() {
     );
 
     test('a bad answer used a question; other failures did not', () async {
-      final g = ScriptedGateway(
-        (q, s) async => throw const AdvisorUnavailable('badAnswer'),
-      );
+      var first = true;
+      final g = ScriptedGateway((q, s) async {
+        if (first) {
+          first = false;
+          return const AdvisorReply(
+            'Answer',
+            'WHO',
+            usage: AdvisorUsage(remaining: 4, total: 5),
+          );
+        }
+        throw const AdvisorUnavailable('badAnswer');
+      });
       final s = store(g, limit: 5);
-      await s.sendAdvisor('hello there');
+      await s.sendAdvisor('first answer');
       expect(s.advisorQuestionsLeft, 4);
+      await s.sendAdvisor('malformed answer');
+      expect(s.advisorQuestionsLeft, 3);
     });
 
     test('a second question while one is running is ignored', () async {
@@ -761,10 +807,13 @@ void main() {
       s.dispose();
     });
 
-    testWidgets('exhausted Advisor remains selectable and blocks the gateway', (
+    testWidgets('exhausted Advisor remains selectable and asks the server', (
       tester,
     ) async {
-      final gateway = ScriptedGateway(answers());
+      final gateway = ScriptedGateway(
+        (question, summary) async =>
+            throw const AdvisorUnavailable('capReached'),
+      );
       final s = store(gateway, limit: 0);
       await tester.pumpWidget(
         StoreScope(
@@ -788,11 +837,8 @@ void main() {
       await tester.tap(find.byTooltip('Send'));
       await tester.pumpAndSettle();
 
-      expect(gateway.questions, isEmpty);
-      expect(
-        s.aiChat.last.text,
-        contains('used all your Advisor questions for this month'),
-      );
+      expect(gateway.questions, ['Can I ask about PrEP?']);
+      expect(s.aiChat.last.text, contains('reached its limit'));
       expect(s.advisorQuestionsLeft, 0);
       expect(
         find.descendant(

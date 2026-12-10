@@ -178,6 +178,20 @@ func (s *Store) TakeUsage(ctx context.Context, subject []byte) (bool, error) {
 	return n > 0, nil
 }
 
+func (s *Store) Usage(ctx context.Context, subject []byte) (used int, total int, err error) {
+	total = s.monthCap
+	if total <= 0 {
+		return 0, total, nil
+	}
+	err = s.db.QueryRowContext(ctx,
+		`SELECT question_count FROM advisor_usage WHERE subject_hash = ? AND month = ?`,
+		subject, s.month().Format(dateLayout)).Scan(&used)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return used, total, err
+}
+
 func (s *Store) RefundUsage(ctx context.Context, subject []byte) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE advisor_usage SET question_count = GREATEST(question_count - 1, 0)

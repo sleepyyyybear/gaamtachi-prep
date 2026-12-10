@@ -719,10 +719,10 @@ class WebCollector:
             logger.warning("Exception crawling %s: %s", url, exc)
             return None
 
-    def save_raw(self, doc: Document, out_dir: Path) -> Path:
+    def save_raw(self, doc: Document, out_dir: Path, filename: Optional[str] = None) -> Path:
         """Write the quarantined Markdown .raw contract without corpus metadata."""
         out_dir.mkdir(parents=True, exist_ok=True)
-        raw_file = out_dir / self._raw_filename(doc.source)
+        raw_file = out_dir / (filename or self._raw_filename(doc.source))
         if raw_file.exists():
             logger.info("already saved, skipping %s", raw_file.name)
             return raw_file
@@ -731,6 +731,16 @@ class WebCollector:
             retrieved = retrieved_at.astimezone(timezone.utc).date().isoformat()
         else:
             retrieved = str(retrieved_at).split("T", 1)[0] or datetime.now(timezone.utc).date().isoformat()
+        translation_metadata = "".join(
+            f"{key}: {json.dumps(str(doc.metadata[key]), ensure_ascii=False)}\n"
+            for key in (
+                "translation_of",
+                "translation_provider",
+                "translation_model",
+                "translation_source_checksum",
+            )
+            if doc.metadata.get(key)
+        )
         front_matter = (
             "---\n"
             f"source: {json.dumps(doc.source, ensure_ascii=False)}\n"
@@ -738,6 +748,7 @@ class WebCollector:
             f"retrieved: {retrieved}\n"
             f"language: {doc.language}\n"
             f"notice: {json.dumps(RAW_NOTICE, ensure_ascii=False)}\n"
+            f"{translation_metadata}"
             "---\n\n"
         )
         with raw_file.open("x", encoding="utf-8", newline="\n") as raw_handle:

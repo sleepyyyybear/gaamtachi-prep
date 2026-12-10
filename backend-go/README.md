@@ -24,7 +24,7 @@ with RRF; it does not replace retrieval.
 
 ## Streaming
 
-`POST /v1/advisor/ask/stream` returns one `answer` or one `error` server-sent event. Its answer data uses the same `route`, `topic`, `answer`, and `citations` contract as the JSON endpoint; medical answer text is sent once after the output guard accepts it, while fixed templates and navigation routes bypass generation. `POST /v1/advisor/ask` stays for older apps. Behind a reverse proxy, turn off response buffering and compression for this route; the client handles its loading animation locally.
+`POST /v1/advisor/ask/stream` returns one `answer` or one `error` server-sent event. Its answer data uses the same `route`, `topic`, `answer`, and `citations` contract as the JSON endpoint; successful `route=answer` replies also include `usage: {remaining, total}` from the account store. Fixed templates and navigation routes bypass generation and omit usage. Medical answer text is sent once after the output guard accepts it. `POST /v1/advisor/ask` stays for older apps. Behind a reverse proxy, turn off response buffering and compression for this route; the client handles its loading animation locally.
 
 ## Front-door Advisor routing
 
@@ -93,15 +93,19 @@ Compose. Leave `HTTP_HOST` blank in the container so the published port can reac
 The `.env.example` selects Gemini for query rewriting, answer generation, and embeddings. Create an
 API key in [Google AI Studio](https://aistudio.google.com/app/apikey), copy `.env.example` to `.env`,
 and set `GEMINI_API_KEY` there; do not commit the key. Example model IDs are
-`googleai/gemini-flash-latest` for both prompt operations and
-`googleai/gemini-embedding-001` for embeddings. The embedding model defaults to 3072 dimensions,
-which must match `EMBED_DIM` and the selected Qdrant collection.
+`googleai/gemini-flash-latest` for query rewriting, `googleai/gemini-3.5-flash-lite` for answer
+generation, and `googleai/gemini-embedding-001` for embeddings. The embedding model defaults to 3072
+dimensions, which must match `EMBED_DIM` and the selected Qdrant collection.
 
 `REWRITE_PROVIDER`/`REWRITE_MODEL` and `GENERATE_PROVIDER`/`GENERATE_MODEL` are independent; their
 temperature and token limits are controlled by the corresponding `*_TEMPERATURE` and
-`*_MAX_TOKENS` settings. `EMBED_PROVIDER` selects the one embedding model shared by query and
-passage vectors; `EMBED_QUERY_TASK_TYPE` and `EMBED_PASSAGE_TASK_TYPE` configure Gemini's retrieval
-task roles. Provider values are `googleai` and `openai`. To keep using OpenRouter and NVIDIA,
+`*_MAX_TOKENS` settings. `REWRITE_THINKING_LEVEL` and `GENERATE_THINKING_LEVEL` independently select
+Gemini's thinking level (`minimal`, `low`, `medium`, or `high`; both default to `medium`). For
+`gemini-3.5-flash-lite`, the configured level is sent while temperature, top-p, and top-k remain
+unset as required by the model; other models retain their provider settings.
+`EMBED_PROVIDER` selects the one embedding model shared by query and passage vectors; `EMBED_QUERY_TASK_TYPE` and
+`EMBED_PASSAGE_TASK_TYPE` configure Gemini's retrieval task roles. Provider values are `googleai`
+and `openai`. To keep using OpenRouter and NVIDIA,
 select `openai` for the relevant operations and fill in the existing `CHAT_*` and `EMBED_*`
 endpoint credentials. Unset selectors continue to use the OpenAI-compatible endpoints by default.
 
@@ -247,12 +251,11 @@ docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
 approved `.md` and `.txt` files from that directory; `gamatachi-pipeline seed-all` remains a
 preparation/export workflow for the legacy backend Markdown and mobile outputs, not the live MySQL
 or Qdrant writer. Keep review drafts, raw crawl output, and unapproved sources out of the curated
-directory. Production seeding is skipped unless `SEED_CONTENT=true` is explicitly configured after
+directory. Production corpus sync is skipped by default; set `SEED_CONTENT=true` only after
 clinical review.
 
-The Go `internal/seed/content/` files remain only for the offline `seed-check` utility; they are not
-loaded by the advisor service. New or updated live content must be maintained under the Python
-curated corpus and synchronized through the dedicated Docker image.
+New or updated live content must be maintained under the Python curated corpus and synchronized
+through the dedicated Docker image.
 
 ### Rebuilding embeddings
 
@@ -269,10 +272,6 @@ The Compose one-shot service creates the new collection, synchronizes all curate
 leaves the old collection untouched. Use the same new collection name for the serving backend and
 only switch traffic after the sync succeeds. `--force-reembed` refreshes unchanged documents;
 normal runs skip documents whose checksums have not changed.
-
-**Legacy offline check:** `make -C .. seed-check` (or `go run ./cmd/seedcheck`) validates the historical Go
-starter notes in memory. It does not validate or write the live curated corpus; use the Python
-backend-sync tests and Compose job for that.
 
 ## Web collection and triage
 

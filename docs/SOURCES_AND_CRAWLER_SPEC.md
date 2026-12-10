@@ -120,14 +120,12 @@ corpus.
 
 ## 2. Corpus ingestion
 
-### 2.1 Existing guideline and seed path
+### 2.1 Existing curated corpus path
 
 - `data-pipeline/data/curated/*.md` is the approved live backend input. The Python backend-sync job
   reads `.md` and `.txt` files directly from one directory and does not recurse.
 - The backend-sync job skips unchanged checksums and replaces changed document chunks and Qdrant
   points.
-- Go's embedded starter notes remain only for the offline `seed-check` utility; they are not loaded
-  into the live backend.
 - Do not put books or raw crawl pages in the curated directory.
 
 ### 2.2 Book path
@@ -173,7 +171,7 @@ Converter behavior:
   it.
 - Support `--check` to list chapters, page ranges, and output counts without writing.
 - Refuse to write if `permission_status` is not `cleared`.
-- Never embed books in the seed or the app binary.
+- Never embed books in the backend or the app binary.
 
 Add Makefile targets:
 
@@ -599,8 +597,8 @@ Add or update tests for:
 7. `data-pipeline`: bounded discovery, reviewed URL lists, safe crawl output, and triage drafts.
 8. Add corpus-parser rejection for review-required and pending drafts; verify raw isolation.
 9. Remove the Go crawler/classifier commands and packages; update Python/backend usage docs.
-10. Verification: Python tests, `go vet ./...`, `go test ./...`, `go run ./cmd/seedcheck`, converter
-    smoke test, and one manual ingest of explicitly approved files into a test database.
+10. Verification: Python tests, `go vet ./...`, `go test ./...`, converter smoke test, and one manual
+    ingest of explicitly approved files into a test database.
 
 ## 6. Acceptance criteria
 

@@ -84,6 +84,11 @@ func (m *memAccounts) TakeUsage(_ context.Context, s []byte) (bool, error) {
 	m.usage[string(s)]++
 	return true, nil
 }
+func (m *memAccounts) Usage(_ context.Context, s []byte) (int, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.usage[string(s)], m.cap, nil
+}
 func (m *memAccounts) RefundUsage(_ context.Context, s []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -343,6 +348,9 @@ func TestNonMedicalRoutesBypassUsageAndMatchJSONAndSSE(t *testing.T) {
 				if !ok || got.Route != want.Route || got.Topic != want.Topic || got.Answer != want.Answer || len(got.Citations) != 0 {
 					t.Fatalf("response = %+v, want %+v", got, want)
 				}
+				if strings.Contains(string(body), `"usage"`) {
+					t.Fatalf("nonmedical route returned usage counters: %s", body)
+				}
 				if classifier.calls != 1 || classifier.questions[0] != askBodyOK()["question"] {
 					t.Fatalf("classifier calls/questions = %d/%q", classifier.calls, classifier.questions)
 				}
@@ -378,6 +386,13 @@ func TestMedicalRouteChargesAndUsesAskerForJSONAndSSE(t *testing.T) {
 		}
 		if got.Route != advisor.RouteAnswer || got.Answer != "ok" {
 			t.Fatalf("%s response = %+v", endpoint.name, got)
+		}
+		wantUsage := `"usage":{"remaining":1,"total":2}`
+		if endpoint.name == "sse" {
+			wantUsage = `"usage":{"remaining":0,"total":2}`
+		}
+		if !strings.Contains(string(body), wantUsage) {
+			t.Fatalf("%s usage response missing %s: %s", endpoint.name, wantUsage, body)
 		}
 	}
 	totalUsage := 0

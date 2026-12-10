@@ -141,8 +141,8 @@ func TestLoadKeepsLegacyProviderAndModelDefaults(t *testing.T) {
 	if c.RewriteModel != "legacy-chat" || c.GenerateModel != "legacy-chat" || c.EmbedModel != "legacy-embed" {
 		t.Fatalf("model defaults = %q, %q, %q", c.RewriteModel, c.GenerateModel, c.EmbedModel)
 	}
-	if c.RewriteTemperature != 0 || c.RewriteMaxTokens != 250 || c.GenerateTemperature != 0.2 || c.GenerateMaxTokens != 700 {
-		t.Fatalf("generation defaults = rewrite(%v, %d), generate(%v, %d)", c.RewriteTemperature, c.RewriteMaxTokens, c.GenerateTemperature, c.GenerateMaxTokens)
+	if c.RewriteThinkingLevel != "medium" || c.RewriteTemperature != 0 || c.RewriteMaxTokens != 250 || c.GenerateThinkingLevel != "medium" || c.GenerateTemperature != 0.2 || c.GenerateMaxTokens != 700 {
+		t.Fatalf("generation defaults = rewrite(%q, %v, %d), generate(%q, %v, %d)", c.RewriteThinkingLevel, c.RewriteTemperature, c.RewriteMaxTokens, c.GenerateThinkingLevel, c.GenerateTemperature, c.GenerateMaxTokens)
 	}
 	if c.RerankProvider != "" || c.RerankModel != "" || c.RerankMaxCandidates != 30 || c.RerankTopN != 6 {
 		t.Fatalf("rerank defaults = provider %q, model %q, max candidates %d, top N %d",
@@ -224,9 +224,11 @@ func TestLoadUsesIndependentOperationSettings(t *testing.T) {
 	t.Setenv("EMBED_MODEL", "legacy-embed")
 	t.Setenv("EMBED_DIM", "1024")
 	t.Setenv("REWRITE_MODEL", "cheap-rewriter")
+	t.Setenv("REWRITE_THINKING_LEVEL", "low")
 	t.Setenv("REWRITE_TEMPERATURE", "0.1")
 	t.Setenv("REWRITE_MAX_TOKENS", "120")
 	t.Setenv("GENERATE_MODEL", "answer-model")
+	t.Setenv("GENERATE_THINKING_LEVEL", "high")
 	t.Setenv("GENERATE_TEMPERATURE", "0.4")
 	t.Setenv("GENERATE_MAX_TOKENS", "900")
 
@@ -234,11 +236,27 @@ func TestLoadUsesIndependentOperationSettings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if c.RewriteModel != "cheap-rewriter" || c.RewriteTemperature != 0.1 || c.RewriteMaxTokens != 120 {
-		t.Fatalf("rewrite settings = %q, %v, %d", c.RewriteModel, c.RewriteTemperature, c.RewriteMaxTokens)
+	if c.RewriteModel != "cheap-rewriter" || c.RewriteThinkingLevel != "low" || c.RewriteTemperature != 0.1 || c.RewriteMaxTokens != 120 {
+		t.Fatalf("rewrite settings = %q, %q, %v, %d", c.RewriteModel, c.RewriteThinkingLevel, c.RewriteTemperature, c.RewriteMaxTokens)
 	}
-	if c.GenerateModel != "answer-model" || c.GenerateTemperature != 0.4 || c.GenerateMaxTokens != 900 {
-		t.Fatalf("generate settings = %q, %v, %d", c.GenerateModel, c.GenerateTemperature, c.GenerateMaxTokens)
+	if c.GenerateModel != "answer-model" || c.GenerateThinkingLevel != "high" || c.GenerateTemperature != 0.4 || c.GenerateMaxTokens != 900 {
+		t.Fatalf("generate settings = %q, %q, %v, %d", c.GenerateModel, c.GenerateThinkingLevel, c.GenerateTemperature, c.GenerateMaxTokens)
+	}
+}
+
+func TestLoadRejectsInvalidThinkingLevels(t *testing.T) {
+	for _, name := range []string{"REWRITE_THINKING_LEVEL", "GENERATE_THINKING_LEVEL"} {
+		for _, value := range []string{"none", "MEDIUM", "very-high"} {
+			t.Run(name+"/"+value, func(t *testing.T) {
+				setRequiredEnv(t)
+				setLegacyModelEnv(t)
+				t.Setenv(name, value)
+				_, err := Load()
+				if err == nil || !strings.Contains(err.Error(), name+" must be minimal, low, medium or high") {
+					t.Fatalf("Load() error = %v, want invalid thinking-level error", err)
+				}
+			})
+		}
 	}
 }
 
@@ -401,10 +419,12 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("EMBED_DIM", "1024")
 	t.Setenv("REWRITE_PROVIDER", "")
 	t.Setenv("REWRITE_MODEL", "")
+	t.Setenv("REWRITE_THINKING_LEVEL", "")
 	t.Setenv("REWRITE_TEMPERATURE", "")
 	t.Setenv("REWRITE_MAX_TOKENS", "")
 	t.Setenv("GENERATE_PROVIDER", "")
 	t.Setenv("GENERATE_MODEL", "")
+	t.Setenv("GENERATE_THINKING_LEVEL", "")
 	t.Setenv("GENERATE_TEMPERATURE", "")
 	t.Setenv("GENERATE_MAX_TOKENS", "")
 	t.Setenv("EMBED_PROVIDER", "")
