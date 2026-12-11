@@ -981,7 +981,11 @@ gcloud iam service-accounts add-iam-policy-binding \
   --role="roles/iam.serviceAccountOpenIdTokenCreator"
 ```
 
-Create a JSON key for that account and store its contents only as the Pages secret above. This key is a long-lived credential: restrict its IAM roles, rotate it if exposed, and remove the local key file after storing it in Cloudflare. Cloud Run's request audience must be the `run.app` service URL in `CLOUD_RUN_ORIGIN`, even if users access the API through a Pages URL. See [Cloud Run service-to-service authentication](https://cloud.google.com/run/docs/authenticating/service-to-service) and [Google ID token permissions](https://cloud.google.com/iam/docs/create-short-lived-credentials-direct).
+The token-creator grant is on the proxy service account resource itself: the member and the resource are both `<proxy-sa>@<project-id>.iam.gserviceaccount.com`. In the Console, open **IAM & Admin → Service Accounts**, select the proxy service account, open its **Permissions** tab, and under **Principals with access** choose **Grant access**. Enter the same proxy service account email as the principal, select **Service Account OpenID Connect Identity Token Creator** (`roles/iam.serviceAccountOpenIdTokenCreator`), then save. This is separate from **Cloud Run Invoker**, which is granted on the Cloud Run service (shown in the command above).
+
+Create a JSON key for this dedicated proxy account in **IAM & Admin → Service Accounts → <proxy service account> → Keys → Add key → Create new key → JSON**. Store the complete downloaded JSON contents only as the Pages secret `GCP_SERVICE_ACCOUNT_KEY`; never commit the file or put it in Flutter's `--dart-define` values. This is a long-lived credential. Keep this account limited to the two permissions above, remove the downloaded local key file after securely storing it in Cloudflare, and rotate/delete the key if exposed. If your organization blocks user-managed service-account keys, this Pages Function's current authentication implementation cannot use that policy as-is; an approved keyless authentication design would be needed.
+
+Cloud Run's request audience must be the `run.app` service URL in `CLOUD_RUN_ORIGIN`, even if users access the API through a Pages URL. See [Cloud Run service-to-service authentication](https://cloud.google.com/run/docs/authenticating/service-to-service) and [Google ID token permissions](https://cloud.google.com/iam/docs/create-short-lived-credentials-direct).
 
 #### Abuse and cost controls
 

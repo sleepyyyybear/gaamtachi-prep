@@ -19,6 +19,7 @@ import '../services/speech_recognizer.dart';
 import '../services/background_backup.dart';
 import '../services/workmanager_background_backup.dart';
 import '../store/app_store.dart';
+import 'advisor_config.dart';
 import 'backup_wiring.dart';
 
 /// Builds the real app for Android and iOS: SQLCipher log, background backup, local reminders,
@@ -47,20 +48,17 @@ Future<AppStore> openProductionStore() async {
     backupChoices: backupChoicesForThisPhone(),
     session: session,
     background: background,
-    // TODO(backend): the real URL of the published clinic list.
     clinicService: ClinicDirectoryService(
       cache: FileClinicCache(),
       source: HttpClinicSource(
-        Uri.parse('https://clinics.example.invalid/v1/clinics.signed.json'),
+        advisorApiUrl('/v1/clinics.signed.json'),
       ),
       verifier: const SignedEnvelope(kTrustedKeys),
     ),
     configService: ClinicalConfigService(
       cache: FileClinicCache(name: 'clinical-config.json'),
       source: HttpClinicSource(
-        Uri.parse(
-          'https://clinics.example.invalid/v1/clinical-config.signed.json',
-        ),
+        advisorApiUrl('/v1/clinical-config.signed.json'),
       ),
       verifier: const SignedEnvelope(kTrustedKeys),
       baseline: const ClinicalConfig(),

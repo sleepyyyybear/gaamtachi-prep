@@ -21,3 +21,5 @@ flutter/.dart_tool/**
 flutter/.dart_tool/**
 flutter/.wrangler/**
 flutter/playwright-report/**
+flutter/test-results/**
+runtime.env.yaml

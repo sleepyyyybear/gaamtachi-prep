@@ -94,7 +94,7 @@ The `.env.example` selects Gemini for query rewriting, answer generation, and em
 API key in [Google AI Studio](https://aistudio.google.com/app/apikey), copy `.env.example` to `.env`,
 and set `GEMINI_API_KEY` there; do not commit the key. Example model IDs are
 `googleai/gemini-flash-latest` for query rewriting, `googleai/gemini-3.5-flash-lite` for answer
-generation, and `googleai/gemini-embedding-001` for embeddings. The embedding model defaults to 3072
+generation, and `googleai/gemini-embedding-001` for embeddings. The embedding model defaults to 1536
 dimensions, which must match `EMBED_DIM` and the selected Qdrant collection.
 
 `REWRITE_PROVIDER`/`REWRITE_MODEL` and `GENERATE_PROVIDER`/`GENERATE_MODEL` are independent; their

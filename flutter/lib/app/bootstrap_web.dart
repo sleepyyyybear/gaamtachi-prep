@@ -75,16 +75,14 @@ Future<AppStore> openProductionStore() async {
     clinicService: ClinicDirectoryService(
       cache: InMemoryClinicCache(),
       source: HttpClinicSource(
-        Uri.parse('https://clinics.example.invalid/v1/clinics.signed.json'),
+        advisorApiUrl('/v1/clinics.signed.json'),
       ),
       verifier: const SignedEnvelope(kTrustedKeys),
     ),
     configService: ClinicalConfigService(
       cache: InMemoryClinicCache(),
       source: HttpClinicSource(
-        Uri.parse(
-          'https://clinics.example.invalid/v1/clinical-config.signed.json',
-        ),
+        advisorApiUrl('/v1/clinical-config.signed.json'),
       ),
       verifier: const SignedEnvelope(kTrustedKeys),
       baseline: const ClinicalConfig(),

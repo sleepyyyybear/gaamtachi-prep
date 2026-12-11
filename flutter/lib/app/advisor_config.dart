@@ -7,6 +7,11 @@ final Uri kAdvisorBaseUrl = Uri.parse(
   ),
 );
 
+/// Builds a backend API URL while preserving any path prefix in ADVISOR_BASE_URL.
+Uri advisorApiUrl(String path) => kAdvisorBaseUrl.replace(
+  path: '${kAdvisorBaseUrl.path.replaceAll(RegExp(r'/+$'), '')}$path',
+);
+
 /// Enable only alongside ADVISOR_ROUTER_PROVIDER=google_decisions on the gateway.
 const bool kAdvisorDecisionRouterEnabled = bool.fromEnvironment(
   'ADVISOR_ROUTER_ENABLED',
