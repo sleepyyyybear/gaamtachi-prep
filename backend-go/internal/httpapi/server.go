@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,13 +17,16 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gaamtachi/advisor/internal/accountstore"
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/auth"
+	"github.com/gaamtachi/advisor/internal/observability"
 )
 
 type Asker interface {
@@ -58,6 +62,8 @@ type Server struct {
 	files   *fileCache
 }
 
+var requestSequence atomic.Uint64
+
 func New(o Options) *Server {
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -87,14 +93,86 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/clinics.signed.json", s.static("clinics.signed.json"))
 	mux.HandleFunc("GET /v1/clinical-config.signed.json", s.static("clinical-config.signed.json"))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	return s.recoverer(mux)
+	return s.trace(s.recoverer(mux))
+}
+
+func (s *Server) trace(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := newRequestID()
+		started := time.Now()
+		recorder := &statusRecorder{ResponseWriter: w}
+		recorder.Header().Set("X-Request-ID", id)
+		req := r.WithContext(observability.WithRequestID(r.Context(), id))
+		next.ServeHTTP(recorder, req)
+		route := req.Pattern
+		if route == "" {
+			route = "unmatched"
+		}
+		s.o.Log.Info("http request", "request_id", id, "method", r.Method, "route", route,
+			"status", recorder.status(), "duration_ms", time.Since(started).Milliseconds())
+	})
+}
+
+func newRequestID() string {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err == nil {
+		return hex.EncodeToString(id[:])
+	}
+	return strconv.FormatInt(time.Now().UnixNano(), 36) + "-" + strconv.FormatUint(requestSequence.Add(1), 36)
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	code int
+}
+
+func (w *statusRecorder) WriteHeader(code int) {
+	if w.code != 0 {
+		return
+	}
+	w.code = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusRecorder) Write(data []byte) (int, error) {
+	if w.code == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *statusRecorder) status() int {
+	if w.code == 0 {
+		return http.StatusOK
+	}
+	return w.code
+}
+
+func (s *Server) requestLogger(r *http.Request) *slog.Logger {
+	return s.contextLogger(r.Context())
+}
+
+func (s *Server) contextLogger(ctx context.Context) *slog.Logger {
+	if id := observability.RequestID(ctx); id != "" {
+		return s.o.Log.With("request_id", id)
+	}
+	return s.o.Log
+}
+
+func (s *Server) logError(r *http.Request, message, action string, err error) {
+	attrs := []any{"action", action}
+	attrs = append(attrs, observability.ErrorAttrs(err)...)
+	s.requestLogger(r).Error(message, attrs...)
 }
 
 func (s *Server) recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				s.o.Log.Error("panic in handler", "path", r.URL.Path) // never the value: it may hold request text
+				attrs := append([]any{"action", "http_handler"}, observability.PanicAttrs(rec)...)
+				s.requestLogger(r).Error("panic in handler", attrs...)
 				w.WriteHeader(http.StatusInternalServerError)
 			}
 		}()
@@ -173,7 +251,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) (subject, token
 	hash := auth.HashToken(raw)
 	subj, live, err := s.o.Accounts.LookupSession(r.Context(), hash)
 	if err != nil {
-		s.o.Log.Error("session lookup failed")
+		s.logError(r, "session lookup failed", "lookup_session", err)
 		status(w, http.StatusInternalServerError)
 		return nil, nil, false
 	}
@@ -218,7 +296,9 @@ func (s *Server) signIn(provider string, v IDVerifier, field string) http.Handle
 			err = s.o.Accounts.CreateSession(r.Context(), hash, subject, provider)
 		}
 		if err != nil {
-			s.o.Log.Error("create session failed", "provider", provider)
+			attrs := []any{"action", "create_session", "provider", provider}
+			attrs = append(attrs, observability.ErrorAttrs(err)...)
+			s.requestLogger(r).Error("create session failed", attrs...)
 			status(w, http.StatusInternalServerError)
 			return
 		}
@@ -234,6 +314,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.o.Accounts.RevokeSession(r.Context(), hash); err != nil {
+		s.logError(r, "revoke session failed", "revoke_session", err)
 		status(w, http.StatusInternalServerError)
 		return
 	}
@@ -271,6 +352,7 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.o.Accounts.SetConsent(r.Context(), subject, *body.Granted); err != nil {
+		s.logError(r, "set consent failed", "set_consent", err)
 		status(w, http.StatusInternalServerError)
 		return
 	}
@@ -283,6 +365,7 @@ func (s *Server) erase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.o.Accounts.EraseSubject(r.Context(), subject); err != nil {
+		s.logError(r, "erase advisor data failed", "erase_subject", err)
 		status(w, http.StatusInternalServerError)
 		return
 	}
@@ -324,6 +407,7 @@ func (s *Server) prepareAsk(w http.ResponseWriter, r *http.Request) (subject []b
 	}
 	consented, err := s.o.Accounts.HasConsent(r.Context(), subject)
 	if err != nil {
+		s.logError(r, "consent lookup failed", "check_consent", err)
 		status(w, http.StatusInternalServerError)
 		return nil, in, nil, false
 	}
@@ -334,12 +418,14 @@ func (s *Server) prepareAsk(w http.ResponseWriter, r *http.Request) (subject []b
 	if s.o.Classifier != nil {
 		category, err := s.o.Classifier.Classify(r.Context(), in.Question)
 		if err != nil {
-			s.o.Log.Warn("advisor routing unavailable", "outcome", "classifier_error")
+			attrs := []any{"action", "classify_advisor_request", "outcome", "classifier_error"}
+			attrs = append(attrs, observability.ErrorAttrs(err)...)
+			s.requestLogger(r).Error("advisor routing unavailable", attrs...)
 			status(w, http.StatusServiceUnavailable)
 			return nil, in, nil, false
 		}
 		if !category.Valid() {
-			s.o.Log.Warn("advisor routing unavailable", "outcome", "invalid_category")
+			s.requestLogger(r).Error("advisor routing unavailable", "action", "classify_advisor_request", "outcome", "invalid_category")
 			status(w, http.StatusServiceUnavailable)
 			return nil, in, nil, false
 		}
@@ -347,13 +433,14 @@ func (s *Server) prepareAsk(w http.ResponseWriter, r *http.Request) (subject []b
 			return subject, in, &routed, true
 		}
 		if category != advisor.CategoryMedical {
-			s.o.Log.Warn("advisor routing unavailable", "outcome", "unmapped_category")
+			s.requestLogger(r).Error("advisor routing unavailable", "action", "classify_advisor_request", "outcome", "unmapped_category")
 			status(w, http.StatusServiceUnavailable)
 			return nil, in, nil, false
 		}
 	}
 	took, err := s.o.Accounts.TakeUsage(r.Context(), subject)
 	if err != nil {
+		s.logError(r, "take advisor usage failed", "take_usage", err)
 		status(w, http.StatusInternalServerError)
 		return nil, in, nil, false
 	}
@@ -373,11 +460,12 @@ func (s *Server) outcome(r *http.Request, subject []byte, err error) int {
 	case errors.Is(err, advisor.ErrNoEvidence):
 		return http.StatusUnprocessableEntity
 	}
+	s.logError(r, "advisor request failed", "advisor_pipeline", err)
 	// Our failure: give the count back. A fresh context, because the request's may be spent.
 	rc, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	defer cancel()
 	if rerr := s.o.Accounts.RefundUsage(rc, subject); rerr != nil {
-		s.o.Log.Error("refund failed")
+		s.logError(r, "refund advisor usage failed", "refund_usage", rerr)
 	}
 	return http.StatusInternalServerError
 }
@@ -385,7 +473,9 @@ func (s *Server) outcome(r *http.Request, subject []byte, err error) int {
 func (s *Server) advisorUsage(ctx context.Context, subject []byte) *advisorUsageResponse {
 	used, total, err := s.o.Accounts.Usage(ctx, subject)
 	if err != nil {
-		s.o.Log.Warn("advisor usage unavailable")
+		attrs := []any{"action", "read_usage"}
+		attrs = append(attrs, observability.ErrorAttrs(err)...)
+		s.contextLogger(ctx).Error("advisor usage unavailable", attrs...)
 		return nil
 	}
 	remaining := total - used
@@ -449,25 +539,36 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no") // proxies must not hold events back
 	w.WriteHeader(http.StatusOK)
-	ctx, cancel := context.WithTimeout(r.Context(), s.o.AskTimeout)
-	defer cancel()
+	streamCtx, cancelStream := context.WithCancel(r.Context())
+	defer cancelStream()
+	ctx, cancelAsk := context.WithTimeout(streamCtx, s.o.AskTimeout)
+	defer cancelAsk()
 	var mu sync.Mutex
 	writeFrame := func(frame string) bool {
-		if ctx.Err() != nil {
+		if streamCtx.Err() != nil {
 			return false
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		if ctx.Err() != nil {
+		if streamCtx.Err() != nil {
 			return false
 		}
 		written, err := io.WriteString(w, frame)
 		if err != nil || written != len(frame) {
-			cancel()
+			if err == nil {
+				err = io.ErrShortWrite
+			}
+			attrs := []any{"action", "write_stream_frame"}
+			attrs = append(attrs, observability.ErrorAttrs(err)...)
+			s.requestLogger(r).Error("stream write failed", attrs...)
+			cancelStream()
 			return false
 		}
 		if err := rc.Flush(); err != nil {
-			cancel()
+			attrs := []any{"action", "flush_stream_frame"}
+			attrs = append(attrs, observability.ErrorAttrs(err)...)
+			s.requestLogger(r).Error("stream flush failed", attrs...)
+			cancelStream()
 			return false
 		}
 		return true
@@ -475,7 +576,10 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request) {
 	send := func(event string, v any) bool {
 		data, err := json.Marshal(v)
 		if err != nil {
-			cancel()
+			attrs := []any{"action", "encode_stream_event"}
+			attrs = append(attrs, observability.ErrorAttrs(err)...)
+			s.requestLogger(r).Error("stream event encoding failed", attrs...)
+			cancelStream()
 			return false
 		}
 		return writeFrame(fmt.Sprintf("event: %s\ndata: %s\n\n", event, data))
@@ -494,7 +598,7 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-done:
 				return
-			case <-ctx.Done():
+			case <-streamCtx.Done():
 				return
 			case <-t.C:
 				if !ping() {
@@ -509,21 +613,29 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, err := s.o.Asker.Ask(ctx, in)
-	if ctx.Err() != nil {
+	if streamCtx.Err() != nil {
 		s.outcome(r, subject, ctx.Err())
 		return
+	}
+	if ctx.Err() != nil {
+		err = ctx.Err()
 	}
 	if errors.Is(err, advisor.ErrNoEvidence) {
 		out, err = advisor.NoEvidenceResponse(in.Language), nil
 	}
 	if code := s.outcome(r, subject, err); code != http.StatusOK {
-		if ctx.Err() == nil {
+		if streamCtx.Err() == nil {
 			send("error", map[string]int{"status": code})
 		}
 		return
 	}
-	if ctx.Err() != nil {
+	if streamCtx.Err() != nil {
 		s.outcome(r, subject, ctx.Err())
+		return
+	}
+	if ctx.Err() != nil {
+		code := s.outcome(r, subject, ctx.Err())
+		send("error", map[string]int{"status": code})
 		return
 	}
 	out.Route = advisor.RouteAnswer

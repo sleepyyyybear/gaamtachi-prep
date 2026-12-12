@@ -2,6 +2,8 @@ package llm
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -320,6 +322,88 @@ func TestChatModelRoutesNamedProfilesToolsAndEmbeddingRoles(t *testing.T) {
 	}
 	if _, ok := compatibleRequests[0]["tools"]; ok {
 		t.Fatalf("rewrite tools leaked to query profile: %+v", compatibleRequests[0])
+	}
+}
+
+func TestChatModelRawOutputDiagnosticsAreOptIn(t *testing.T) {
+	const rawOutput = `{"answer":"malformed model output"`
+	for _, enabled := range []bool{false, true} {
+		name := "disabled"
+		if enabled {
+			name = "enabled"
+		}
+		t.Run(name, func(t *testing.T) {
+			stub := testkit.NewOpenAIStub(t, nil, rawOutput)
+			_, chatModel, _, _, _, _, err := BuildModels(context.Background(), &config.Config{
+				ChatBaseURL: stub.BaseURL(), ChatAPIKey: "chat-key", ChatModel: "answer-model",
+				EmbedBaseURL: stub.BaseURL(), EmbedAPIKey: "embed-key", EmbedModel: "embed-model", EmbedDim: 3,
+				LogRawModelOutput: enabled,
+			})
+			if err != nil {
+				t.Fatalf("BuildModels(): %v", err)
+			}
+			_, err = chatModel.Generate(context.Background(), GenerateRequest{
+				Profile: queryProfileName, System: "system", Prompt: "prompt", Output: &advisor.Advice{},
+			})
+			if err == nil {
+				t.Fatal("Generate() error = nil, want malformed structured output error")
+			}
+			var diagnostics interface {
+				GenerationBoundary() string
+				GenerationLogAttrs() []any
+			}
+			if !errors.As(err, &diagnostics) {
+				t.Fatalf("Generate() error %T does not expose generation diagnostics", err)
+			}
+			if diagnostics.GenerationBoundary() != "model_call" {
+				t.Fatalf("generation boundary = %q", diagnostics.GenerationBoundary())
+			}
+			attrs := diagnostics.GenerationLogAttrs()
+			loggedAttrs := fmt.Sprint(attrs)
+			if enabled && (!strings.Contains(loggedAttrs, "raw_provider_response") || !strings.Contains(loggedAttrs, "malformed model output")) {
+				t.Fatalf("raw provider response missing malformed output; attrs=%v", attrs)
+			}
+			if !enabled && strings.Contains(loggedAttrs, "raw_provider_response") {
+				t.Fatalf("raw provider response must be absent when flag is disabled: %v", attrs)
+			}
+			if enabled && (!strings.Contains(loggedAttrs, "provider_http_status 200") || !strings.Contains(loggedAttrs, "provider_response_bytes")) {
+				t.Fatalf("provider response metadata missing: %v", attrs)
+			}
+			if !enabled && strings.Contains(loggedAttrs, "provider_http_status") {
+				t.Fatalf("provider response metadata must be absent when flag is disabled: %v", attrs)
+			}
+		})
+	}
+}
+
+func TestGoogleModelFailureCapturesRawProviderResponseWhenEnabled(t *testing.T) {
+	const rawOutput = `{"answer":"malformed generated text"`
+	gemini := testkit.NewGeminiStub(t, nil, rawOutput)
+	_, chatModel, _, _, _, _, err := BuildModels(context.Background(), &config.Config{
+		RewriteProvider: "googleai", RewriteModel: "gemini-test",
+		GenerateProvider: "googleai", GenerateModel: "gemini-test",
+		GeminiAPIKey: "test-key", GeminiBaseURL: gemini.BaseURL(),
+		EmbedProvider: "googleai", EmbedModel: "embedding-test", EmbedDim: 3,
+		LogRawModelOutput: true,
+	})
+	if err != nil {
+		t.Fatalf("BuildModels(): %v", err)
+	}
+	_, err = chatModel.Generate(context.Background(), GenerateRequest{
+		Profile: queryProfileName, System: "system", Prompt: "prompt", Output: &advisor.Advice{},
+	})
+	if err == nil {
+		t.Fatal("Generate() error = nil, want malformed structured output error")
+	}
+	var diagnostics interface {
+		GenerationLogAttrs() []any
+	}
+	if !errors.As(err, &diagnostics) {
+		t.Fatalf("Generate() error %T does not expose generation diagnostics", err)
+	}
+	attrs := fmt.Sprint(diagnostics.GenerationLogAttrs())
+	if !strings.Contains(attrs, "raw_provider_response") || !strings.Contains(attrs, "malformed generated text") {
+		t.Fatalf("Google provider response not captured: %s", attrs)
 	}
 }
 

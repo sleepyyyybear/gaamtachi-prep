@@ -8,7 +8,11 @@ import 'package:path/path.dart' as p;
 import '../models/model_loader.dart';
 import 'model_download_service_contract.dart';
 
-export 'model_download_service_contract.dart' show ModelDownloadProgress;
+export 'model_download_service_contract.dart'
+    show
+        ModelDownloadCancellation,
+        ModelDownloadCancelledException,
+        ModelDownloadProgress;
 
 /// Thrown when downloaded model content does not match its expected checksum.
 class ModelVerificationException implements Exception {
@@ -48,17 +52,32 @@ class ModelDownloadService implements ModelDownloadServicePort {
     required File destination,
     String? expectedSha256,
     void Function(int receivedBytes, int totalBytes)? onProgress,
+    ModelDownloadCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final parentDir = destination.parent;
     if (!await parentDir.exists()) {
       await parentDir.create(recursive: true);
     }
 
-    final request = http.Request('GET', uri)
-      ..followRedirects = true
-      ..maxRedirects = 5;
+    final request =
+        http.AbortableRequest(
+            'GET',
+            uri,
+            abortTrigger: cancellation?.abortTrigger,
+          )
+          ..followRedirects = true
+          ..maxRedirects = 5;
 
-    final response = await _client.send(request);
+    late final http.StreamedResponse response;
+    try {
+      response = await _client.send(request);
+    } catch (_) {
+      if (cancellation?.isCancelled == true) {
+        throw const ModelDownloadCancelledException();
+      }
+      rethrow;
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException(
         'Failed to download ${destination.path}: HTTP ${response.statusCode}',
@@ -76,6 +95,7 @@ class ModelDownloadService implements ModelDownloadServicePort {
     }
 
     final sink = tempFile.openWrite();
+    var sinkClosed = false;
     try {
       await for (final chunk in response.stream) {
         sink.add(chunk);
@@ -84,31 +104,37 @@ class ModelDownloadService implements ModelDownloadServicePort {
           onProgress(receivedBytes, totalBytes);
         }
       }
-    } finally {
       await sink.close();
-    }
+      sinkClosed = true;
+      cancellation?.throwIfCancelled();
 
-    // Check integrity if SHA-256 is expected
-    if (expectedSha256 != null) {
-      final actualHash = (await fileSha256(tempFile)).toLowerCase();
-      final expected = expectedSha256.toLowerCase();
-      if (actualHash != expected) {
-        if (await tempFile.exists()) {
-          await tempFile.delete();
+      // Check integrity if SHA-256 is expected
+      if (expectedSha256 != null) {
+        final actualHash = (await fileSha256(tempFile)).toLowerCase();
+        final expected = expectedSha256.toLowerCase();
+        if (actualHash != expected) {
+          throw ModelVerificationException(
+            p.basename(destination.path),
+            expected,
+            actualHash,
+          );
         }
-        throw ModelVerificationException(
-          p.basename(destination.path),
-          expected,
-          actualHash,
-        );
       }
-    }
 
-    if (await destination.exists()) {
-      await destination.delete();
+      cancellation?.throwIfCancelled();
+      if (await destination.exists()) {
+        await destination.delete();
+      }
+      await tempFile.rename(destination.path);
+      return destination;
+    } catch (error) {
+      if (!sinkClosed) await sink.close();
+      if (await tempFile.exists()) await tempFile.delete();
+      if (cancellation?.isCancelled == true) {
+        throw const ModelDownloadCancelledException();
+      }
+      rethrow;
     }
-    await tempFile.rename(destination.path);
-    return destination;
   }
 
   /// Checks whether all files in [manifestFile] are present in [modelsDir]
@@ -154,7 +180,9 @@ class ModelDownloadService implements ModelDownloadServicePort {
     String? manifestJson,
     Map<String, String>? customFileUrls,
     void Function(ModelDownloadProgress progress)? onProgress,
+    ModelDownloadCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final dir = modelsDir ?? await modelDirectory();
     final targetBranch = branch ?? defaultBranch;
 
@@ -181,9 +209,14 @@ class ModelDownloadService implements ModelDownloadServicePort {
           ? Uri.parse(manifestUrlStr)
           : urlFor(manifestName);
 
-      await downloadFile(uri: manifestUri, destination: manifestFile);
+      await downloadFile(
+        uri: manifestUri,
+        destination: manifestFile,
+        cancellation: cancellation,
+      );
     }
 
+    cancellation?.throwIfCancelled();
     final m =
         jsonDecode(await manifestFile.readAsString()) as Map<String, dynamic>;
     final pins = ((m['sha256'] as Map<String, dynamic>?) ?? const {}).map(
@@ -195,6 +228,7 @@ class ModelDownloadService implements ModelDownloadServicePort {
 
     // 2. Download each pinned file if not already present and verified
     for (var i = 0; i < totalFiles; i++) {
+      cancellation?.throwIfCancelled();
       final fileName = fileNames[i];
       final expectedSha = pins[fileName];
       final targetFile = File(p.join(dir.path, fileName));
@@ -229,6 +263,7 @@ class ModelDownloadService implements ModelDownloadServicePort {
         uri: fileUri,
         destination: targetFile,
         expectedSha256: expectedSha,
+        cancellation: cancellation,
         onProgress: (received, total) {
           if (onProgress != null) {
             final fileFraction = total > 0 ? (received / total) : 0.0;

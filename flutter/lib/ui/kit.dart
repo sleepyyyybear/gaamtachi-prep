@@ -1096,11 +1096,17 @@ class WInputBar extends StatefulWidget {
     this.mic = true,
     this.enabled = true,
     this.channel = 'pet',
+    this.modeEmoji,
+    this.modeTooltip,
+    this.onModePressed,
   });
   final String hint;
   final bool mic;
   final bool enabled;
   final String channel; // pet | ai
+  final String? modeEmoji;
+  final String? modeTooltip;
+  final VoidCallback? onModePressed;
   @override
   State<WInputBar> createState() => _WInputBarState();
 }
@@ -1144,7 +1150,13 @@ class _WInputBarState extends State<WInputBar> {
     final advisorBusy = widget.channel == 'ai' && s.advisorBusy;
     return Row(
       children: [
-        if (widget.mic)
+        if (widget.modeEmoji != null)
+          IconButton(
+            tooltip: context.tr(widget.modeTooltip ?? 'Switch chat model'),
+            onPressed: widget.onModePressed,
+            icon: Text(widget.modeEmoji!, style: const TextStyle(fontSize: 22)),
+          )
+        else if (widget.mic)
           IconButton(
             tooltip: context.tr('Voice input'),
             onPressed: widget.enabled

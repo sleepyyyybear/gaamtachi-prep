@@ -58,7 +58,7 @@ class FakeQdrantClient:
 
 class TestQdrantIndex(unittest.TestCase):
     def setUp(self):
-        self.settings = QdrantSettings("qdrant", 6334, "", False, "guidelines")
+        self.settings = QdrantSettings("qdrant", 6334, "", False, "knowledge_base")
 
     def test_creates_hybrid_collection_and_keyword_indexes(self):
         client = FakeQdrantClient()
@@ -66,7 +66,7 @@ class TestQdrantIndex(unittest.TestCase):
 
         index.ensure()
 
-        self.assertEqual(client.created["collection_name"], "guidelines")
+        self.assertEqual(client.created["collection_name"], "knowledge_base")
         self.assertEqual(client.created["vectors_config"]["dense"].size, 3)
         self.assertEqual(client.created["vectors_config"]["dense"].distance, models.Distance.COSINE)
         self.assertEqual(
@@ -144,9 +144,9 @@ class TestQdrantIndex(unittest.TestCase):
             dense=[0.1, 0.2, 0.3],
         )
         index.upsert_document(document, [chunk])
-        self.assertEqual(client.count("guidelines").count, 1)
+        self.assertEqual(client.count("knowledge_base").count, 1)
         index.delete_document(document.id)
-        self.assertEqual(client.count("guidelines").count, 0)
+        self.assertEqual(client.count("knowledge_base").count, 0)
 
 
 if __name__ == "__main__":

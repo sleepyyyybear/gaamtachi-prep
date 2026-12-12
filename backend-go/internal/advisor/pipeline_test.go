@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gaamtachi/advisor/internal/observability"
 	"github.com/gaamtachi/advisor/internal/sparse"
 )
 
@@ -127,6 +128,23 @@ type fakeGen struct {
 	run    func(context.Context, GenInput) (Advice, error)
 }
 
+type testGenerationDiagnosticError struct {
+	boundary string
+	attrs    []any
+}
+
+func (e *testGenerationDiagnosticError) Error() string {
+	return "generation failed"
+}
+
+func (e *testGenerationDiagnosticError) GenerationBoundary() string {
+	return e.boundary
+}
+
+func (e *testGenerationDiagnosticError) GenerationLogAttrs() []any {
+	return e.attrs
+}
+
 func (f *fakeGen) Generate(ctx context.Context, in GenInput) (Advice, error) {
 	i := len(f.inputs)
 	f.inputs = append(f.inputs, in)
@@ -195,7 +213,7 @@ func TestHappyPath(t *testing.T) {
 func TestNoCandidatesIsNoEvidenceAndModelNotCalled(t *testing.T) {
 	gen := &fakeGen{outs: []Advice{okAnswer}}
 	s := &fakeSearch{byLang: map[string][]Passage{}}
-	p, _ := newPipe(gen, s)
+	p, logs := newPipe(gen, s)
 	_, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"})
 	if !errors.Is(err, ErrNoEvidence) {
 		t.Fatalf("want ErrNoEvidence, got %v", err)
@@ -205,6 +223,9 @@ func TestNoCandidatesIsNoEvidenceAndModelNotCalled(t *testing.T) {
 	}
 	if len(s.calls) != 4 || countSearchLanguage(s.calls, "") != 2 || countSearchLanguage(s.calls, "vi") != 2 {
 		t.Fatalf("should retry across all languages for both groups, calls=%v", s.calls)
+	}
+	if !strings.Contains(logs.String(), "stage=retrieve status=error") {
+		t.Errorf("no-evidence retrieval status missing: %s", logs.String())
 	}
 }
 
@@ -224,9 +245,12 @@ func TestInvalidFirstAnswerRetriesStrictThenSucceeds(t *testing.T) {
 	gen := &fakeGen{outs: []Advice{
 		{Answer: "Xem https://example.com", Used: []int{1}}, okAnswer,
 	}}
-	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
+	p, logs := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "stage=generate status=success") || !strings.Contains(logs.String(), "attempts=2") {
+		t.Errorf("final generation success after retry missing: %s", logs.String())
 	}
 	if len(gen.inputs) != 2 || gen.inputs[0].Strict || !gen.inputs[1].Strict {
 		t.Fatalf("second attempt must be strict: %+v", gen.inputs)
@@ -264,21 +288,66 @@ func TestProviderErrorsAreUnavailable(t *testing.T) {
 	if strings.Contains(logs.String(), "bí mật") {
 		t.Fatal("an error that echoes the question must not reach the logs")
 	}
+	for _, want := range []string{"level=ERROR msg=\"answer generation generator call failed\"", "action=generate",
+		"stage=generate", "step=generator_call", "err_types=", "stack_trace="} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("provider failure diagnostics lack %q: %s", want, logs.String())
+		}
+	}
+	if strings.Contains(logs.String(), "msg=\"generate failed\"") {
+		t.Fatalf("generation failure must identify its pipeline step: %s", logs.String())
+	}
+	if strings.Contains(logs.String(), "provider says") {
+		t.Fatal("provider error text reached the logs")
+	}
+	if !strings.Contains(logs.String(), "stage=generate status=error") {
+		t.Errorf("failed generation stage status missing: %s", logs.String())
+	}
 
-	p, _ = newPipe(&fakeGen{outs: []Advice{okAnswer}}, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
+	p, logs = newPipe(&fakeGen{outs: []Advice{okAnswer}}, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
 	p.Embed = fakeEmbed{err: boom}
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("embed failure: %v", err)
 	}
-	p, _ = newPipe(&fakeGen{outs: []Advice{okAnswer}}, &fakeSearch{err: boom, bgErr: boom})
+	if !strings.Contains(logs.String(), "action=retrieve_query") || !strings.Contains(logs.String(), "stack_trace=") {
+		t.Errorf("embed failure diagnostics missing: %s", logs.String())
+	}
+	p, logs = newPipe(&fakeGen{outs: []Advice{okAnswer}}, &fakeSearch{err: boom, bgErr: boom})
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("search failure: %v", err)
+	}
+	if !strings.Contains(logs.String(), "stage=retrieve status=error") {
+		t.Errorf("failed retrieval stage status missing: %s", logs.String())
+	}
+}
+
+func TestStructuredOutputFailureLogsDiagnostics(t *testing.T) {
+	const rawOutput = `{"answer":"malformed output"`
+	failure := &testGenerationDiagnosticError{
+		boundary: "structured_output_decode",
+		attrs: []any{"generation_boundary", "structured_output_decode", "provider", "googleai",
+			"model", "googleai/gemini-test", "parser_error", "syntax_error", "parser_offset", int64(29),
+			"raw_model_output", rawOutput, "raw_output_truncated", false},
+	}
+	gen := &fakeGen{outs: []Advice{okAnswer}, errs: []error{failure, failure}}
+	p, logs := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(4)}})
+	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Ask() error = %v, want ErrUnavailable", err)
+	}
+	for _, want := range []string{
+		`msg="answer generation structured output decode failed"`,
+		"generation_boundary=structured_output_decode", "provider=googleai", "model=googleai/gemini-test",
+		"parser_error=syntax_error", "parser_offset=29", "raw_model_output=", "malformed output",
+	} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("structured output diagnostics lack %q: %s", want, logs.String())
+		}
 	}
 }
 
 func TestRewriteAndRerankFailuresAreSoft(t *testing.T) {
 	gen := &fakeGen{outs: []Advice{okAnswer}}
-	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(5)}})
+	p, logs := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": passages(5)}})
 	p.Rewrite = fakeRewrite{err: errors.New("down")}
 	p.Rerank = fakeRerank{err: errors.New("down")}
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); err != nil {
@@ -286,6 +355,12 @@ func TestRewriteAndRerankFailuresAreSoft(t *testing.T) {
 	}
 	if gen.inputs[0].Question != question {
 		t.Fatal("the model gets the person's own wording")
+	}
+	for _, want := range []string{"level=ERROR msg=\"rewrite failed, using the raw question\"", "level=ERROR msg=\"rerank failed, keeping fused order\"",
+		"stage=rewrite status=error", "stage=rerank status=error", "stage=generate status=success"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("stage outcome %q missing: %s", want, logs.String())
+		}
 	}
 }
 
@@ -699,7 +774,7 @@ func TestUnusableRerankResultsKeepFusedOrder(t *testing.T) {
 func TestRerankOrderAndFloor(t *testing.T) {
 	gen := &fakeGen{outs: []Advice{{Answer: "Trả lời ngắn gọn về PrEP mỗi ngày.", Used: []int{1}}}}
 	ps := passages(4)
-	p, _ := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": ps}})
+	p, logs := newPipe(gen, &fakeSearch{byLang: map[string][]Passage{"vi": ps}})
 	p.Rerank = fakeRerank{out: []Ranked{{Index: 3, Score: 0.9}, {Index: 1, Score: 0.5}}}
 	out, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"})
 	if err != nil {
@@ -713,6 +788,9 @@ func TestRerankOrderAndFloor(t *testing.T) {
 	p.RerankMinScore = &floor
 	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); !errors.Is(err, ErrNoEvidence) {
 		t.Fatalf("below the floor is no evidence, got %v", err)
+	}
+	if !strings.Contains(logs.String(), "stage=rerank status=error") {
+		t.Errorf("below-floor rerank status missing: %s", logs.String())
 	}
 }
 
@@ -753,8 +831,18 @@ func TestLogsNeverContainQuestionPassagesOrAnswer(t *testing.T) {
 		Queries:    []string{"What source covers HIV prevention questions?", "Tìm thông tin về phòng ngừa HIV"},
 		Keywords:   "từ khoá riêng", Kind: "HOW_TO",
 	}}
-	if _, err := p.Ask(context.Background(), AskInput{Question: question, Language: "vi"}); err != nil {
+	ctx := observability.WithRequestID(context.Background(), "trace-test-123")
+	if _, err := p.Ask(ctx, AskInput{Question: question, Language: "vi"}); err != nil {
 		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"advisor stage", "stage=rewrite", "stage=retrieve", "stage=rerank", "stage=generate",
+		"stage=rewrite status=success", "stage=retrieve status=success", "stage=rerank status=success", "stage=generate status=success",
+		"request_id=trace-test-123", "duration_ms=",
+	} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("production trace log lacks %q: %s", want, logs.String())
+		}
 	}
 	for _, secret := range []string{"bí mật", "từ khoá", "uống mỗi ngày", "PrEP nên được", "HIV prevention questions", "Đang tìm thông tin"} {
 		if strings.Contains(logs.String(), secret) {

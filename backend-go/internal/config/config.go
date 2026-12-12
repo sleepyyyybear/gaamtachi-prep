@@ -56,6 +56,7 @@ type Config struct {
 	GenerateThinkingLevel string
 	GenerateTemperature   float64
 	GenerateMaxTokens     int
+	LogRawModelOutput     bool
 	GeminiAPIKey          string
 	GeminiBaseURL         string
 	AdvisorRouterProvider string
@@ -202,6 +203,7 @@ func Load() (*Config, error) {
 		GenerateThinkingLevel: str("GENERATE_THINKING_LEVEL", "medium"),
 		GenerateTemperature:   decimal("GENERATE_TEMPERATURE", 0.2),
 		GenerateMaxTokens:     num("GENERATE_MAX_TOKENS", 700),
+		LogRawModelOutput:     boolean("ADVISOR_LOG_RAW_MODEL_OUTPUT", false),
 		GeminiAPIKey:          str("GEMINI_API_KEY", ""),
 		GeminiBaseURL:         str("GEMINI_BASE_URL", ""),
 		AdvisorRouterProvider: str("ADVISOR_ROUTER_PROVIDER", ""),
@@ -226,7 +228,7 @@ func Load() (*Config, error) {
 		QdrantPort:       num("QDRANT_GRPC_PORT", 6334),
 		QdrantAPIKey:     str("QDRANT_API_KEY", ""),
 		QdrantTLS:        boolean("QDRANT_TLS", false),
-		QdrantCollection: str("QDRANT_COLLECTION", "guidelines"),
+		QdrantCollection: str("QDRANT_COLLECTION", "knowledge_base"),
 
 		RetrieveK: num("RETRIEVE_K", 30),
 	}

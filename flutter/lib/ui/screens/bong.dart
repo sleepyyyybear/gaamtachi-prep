@@ -25,6 +25,7 @@ class PetRoomScreen extends StatelessWidget {
     final s = StoreScope.of(context);
     return WScaffold(
       title: 'Gaâmtachi\'s room',
+      back: false,
       nav: 1,
       children: [
         _featureTabs(0),

@@ -13,6 +13,7 @@ class HomeScreen extends StatelessWidget {
     final s = StoreScope.of(context);
     return WScaffold(
       title: 'Home: dose due',
+      back: false,
       nav: 0,
       help: true,
       children: [
@@ -40,6 +41,7 @@ class WaitingScreen extends StatelessWidget {
     final s = StoreScope.of(context);
     return WScaffold(
       title: 'Late dose: the pet waits',
+      back: false,
       nav: 0,
       help: true,
       children: [
@@ -64,6 +66,7 @@ class HomeMissedScreen extends StatelessWidget {
     final s = StoreScope.of(context);
     return WScaffold(
       title: 'Home: a day missed',
+      back: false,
       nav: 0,
       help: true,
       children: [
@@ -86,6 +89,7 @@ class HomeAwayScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return WScaffold(
       title: 'Home: several days away',
+      back: false,
       nav: 0,
       help: true,
       children: [
@@ -108,6 +112,7 @@ class HomePausedScreen extends StatelessWidget {
     final s = StoreScope.of(context);
     return WScaffold(
       title: 'Home: schedule paused',
+      back: false,
       nav: 0,
       help: true,
       children: [
@@ -129,6 +134,7 @@ class HomeInjectionScreen extends StatelessWidget {
     final s = StoreScope.of(context);
     return WScaffold(
       title: 'Home: injection',
+      back: false,
       nav: 0,
       help: true,
       children: [
@@ -151,6 +157,7 @@ class HomeEventScreen extends StatelessWidget {
     final s = StoreScope.of(context);
     return WScaffold(
       title: 'Home: 2-1-1',
+      back: false,
       nav: 0,
       help: true,
       children: [

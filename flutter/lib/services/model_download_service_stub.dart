@@ -16,6 +16,7 @@ class ModelDownloadService implements ModelDownloadServicePort {
     String? manifestJson,
     Map<String, String>? customFileUrls,
     void Function(ModelDownloadProgress progress)? onProgress,
+    ModelDownloadCancellation? cancellation,
   }) async {
     throw UnsupportedError('On-device model downloads are unavailable on web');
   }

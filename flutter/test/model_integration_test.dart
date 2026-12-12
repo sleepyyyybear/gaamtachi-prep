@@ -3,9 +3,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaamtachi/models/device_profile.dart';
+import 'package:gaamtachi/models/model_catalog.dart';
 import 'package:gaamtachi/models/model_loader.dart';
 import 'package:gaamtachi/models/model_runner.dart';
 import 'package:gaamtachi/services/embedding_model.dart';
+import 'package:gaamtachi/services/model_download_service_contract.dart';
+import 'package:gaamtachi/services/rag_knowledge_service.dart';
 import 'package:gaamtachi/services/semantic_safety_net.dart';
 
 class FakeRunner implements ModelRunner {
@@ -40,6 +43,24 @@ class FakeEmbeddingModel implements EmbeddingModel {
   @override
   Future<List<double>?> embed(String text) async =>
       List<double>.filled(dims, 0.1);
+}
+
+class _FakeRagService implements RagKnowledgeService {
+  int closeCalls = 0;
+
+  @override
+  Future<List<RagChunk>> search({
+    required String query,
+    int topK = 3,
+    int candidateLimit = 40,
+    double minScore = 0.65,
+    String? categoryFilter,
+  }) async => [];
+
+  @override
+  Future<void> close() async {
+    closeCalls++;
+  }
 }
 
 void main() {
@@ -229,10 +250,7 @@ void main() {
         expect(safetyNetBuilt, isTrue);
         expect(models.report.semanticOn, isTrue);
         expect(embeddingOpened, isTrue);
-        expect(
-          models.report.notes.contains('llm.gguf: missing'),
-          isTrue,
-        );
+        expect(models.report.notes.contains('llm.gguf: missing'), isTrue);
         expect(
           models.report.notes.contains(
             'rag (zvec): collection directory missing',
@@ -241,6 +259,63 @@ void main() {
         );
         expect(models.llm, isNull);
         expect(models.rag, isNull);
+      },
+    );
+
+    test(
+      'closes a RAG service if cancellation arrives after it opens',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('model_test_');
+        addTearDown(() => dir.delete(recursive: true));
+        final embeddingFile = File('${dir.path}/embedding.gguf');
+        await embeddingFile.writeAsBytes([1, 2, 3]);
+        await Directory('${dir.path}/knowledge.zvec').create();
+        await File('${dir.path}/$kBundledZvecMetadataFile').writeAsString(
+          jsonEncode({
+            'format_version': 1,
+            'embedding_model_id': 'google/embeddinggemma-2',
+            'embedding_dims': 768,
+          }),
+        );
+        await File('${dir.path}/manifest.json').writeAsString(
+          jsonEncode({
+            'embedding': {
+              'kind': 'embeddinggemma2',
+              'runtime': 'gguf',
+              'files': {'model': 'embedding.gguf'},
+            },
+            'rag': {
+              'kind': 'zvec',
+              'runtime': 'zvec',
+              'files': {'collection': 'knowledge.zvec'},
+            },
+            'sha256': {'embedding.gguf': await fileSha256(embeddingFile)},
+          }),
+        );
+
+        final cancellation = ModelDownloadCancellation();
+        final ragService = _FakeRagService();
+        await expectLater(
+          loadModels(
+            dir: dir,
+            manifestSha256: null,
+            allowUnpinnedManifest: true,
+            cancellation: cancellation,
+            deviceProfile: const DeviceProfile(
+              platform: DevicePlatformKind.linux,
+              totalMemoryMb: 8192,
+            ),
+            openEmbedding: (file, {required modelId, required dims}) async =>
+                FakeEmbeddingModel(id: modelId, dims: dims),
+            openRag: (collectionPath, embeddingModel) async {
+              cancellation.cancel();
+              return ragService;
+            },
+          ),
+          throwsA(isA<ModelDownloadCancelledException>()),
+        );
+
+        expect(ragService.closeCalls, 1);
       },
     );
 

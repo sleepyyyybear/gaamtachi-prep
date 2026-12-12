@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'device_profile.dart';
 import 'llama_cpp_engine.dart';
 import 'local_llm_engine.dart';
 import 'native_platform_llm_engine.dart';
+import '../services/model_download_service_contract.dart';
 
 /// Factory and coordinator to instantiate the best [LocalLlmEngine]
 /// based on the evaluated [DeviceProfile].
@@ -56,7 +59,9 @@ class LlmEngineFactory {
     Map<String, dynamic> config = const {},
     LocalLlmEngine? customLlamaEngine,
     LocalLlmEngine? customNativeEngine,
+    ModelDownloadCancellation? cancellation,
   }) async {
+    cancellation?.throwIfCancelled();
     final primaryEngine = createEngine(
       profile,
       preferEfficiency: preferEfficiency,
@@ -70,14 +75,27 @@ class LlmEngineFactory {
     }
 
     try {
-      await primaryEngine.initialize(modelPath: modelPath, config: config);
+      await _initialize(
+        primaryEngine,
+        modelPath: modelPath,
+        config: config,
+        cancellation: cancellation,
+      );
       return primaryEngine;
     } catch (_) {
+      if (cancellation?.isCancelled == true) {
+        throw const ModelDownloadCancelledException();
+      }
+
       // Clean up failed engine
       try {
         await primaryEngine.dispose();
       } catch (_) {
         // A missing native plugin must not prevent the GGUF fallback.
+      }
+
+      if (cancellation?.isCancelled == true) {
+        throw const ModelDownloadCancelledException();
       }
 
       // If already using llamaCpp or fallback disabled, rethrow or return null
@@ -89,11 +107,70 @@ class LlmEngineFactory {
 
       // Fallback to llama.cpp GGUF
       final fallbackEngine = customLlamaEngine ?? LlamaCppEngine();
-      await fallbackEngine.initialize(
+      await _initialize(
+        fallbackEngine,
         modelPath: ggufFallbackModelPath,
         config: config,
+        cancellation: cancellation,
       );
       return fallbackEngine;
     }
+  }
+
+  static Future<void> _initialize(
+    LocalLlmEngine engine, {
+    required String modelPath,
+    required Map<String, dynamic> config,
+    required ModelDownloadCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
+    final Future<void> initialization;
+    if (cancellation != null && engine is CancellableLocalLlmEngine) {
+      initialization = (engine as CancellableLocalLlmEngine)
+          .initializeCancellable(
+            modelPath: modelPath,
+            config: config,
+            cancellation: cancellation.abortTrigger,
+          );
+    } else {
+      initialization = engine.initialize(modelPath: modelPath, config: config);
+    }
+
+    if (cancellation == null) {
+      await initialization;
+      return;
+    }
+
+    try {
+      await Future.any<void>([
+        initialization,
+        cancellation.abortTrigger.then<void>(
+          (_) => throw const ModelDownloadCancelledException(),
+        ),
+      ]);
+    } catch (_) {
+      if (cancellation.isCancelled) {
+        unawaited(_disposeAfterInitialization(initialization, engine));
+        throw const ModelDownloadCancelledException();
+      }
+      rethrow;
+    }
+
+    if (cancellation.isCancelled) {
+      await engine.dispose();
+      throw const ModelDownloadCancelledException();
+    }
+  }
+
+  static Future<void> _disposeAfterInitialization(
+    Future<void> initialization,
+    LocalLlmEngine engine,
+  ) async {
+    try {
+      await initialization;
+    } catch (_) {}
+    try {
+      await engine.dispose();
+    } catch (_) {}
   }
 }

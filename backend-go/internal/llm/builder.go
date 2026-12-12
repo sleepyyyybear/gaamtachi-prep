@@ -120,10 +120,12 @@ func BuildModels(ctx context.Context, c *config.Config) (*genkit.Genkit, *ChatMo
 		}
 	}
 	rewriteProfile := generationProfile{
+		provider:  rewriteProvider,
 		modelName: rewriteStrategy.modelName("chat", rewriteModel),
 		config:    generationConfigForModel(rewriteStrategy, rewriteProvider, c.RewriteThinkingLevel, c.RewriteTemperature, rewriteMaxTokens),
 	}
 	queryProfile := generationProfile{
+		provider:  generateProvider,
 		modelName: generateStrategy.modelName("chat", generateModel),
 		config:    generationConfigForModel(generateStrategy, generateProvider, c.GenerateThinkingLevel, generateTemperature, generateMaxTokens),
 	}
@@ -134,6 +136,7 @@ func BuildModels(ctx context.Context, c *config.Config) (*genkit.Genkit, *ChatMo
 	chatModel := &ChatModel{
 		g:                  g,
 		generationProfiles: generationProfiles,
+		logRawModelOutput:  c.LogRawModelOutput,
 		embeddingProfiles: map[string]embeddingProfile{
 			embeddingProfileName: {
 				provider: embedProvider, query: query, passage: passage, mode: mode,

@@ -132,14 +132,24 @@ docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
   backend-sync backend-sync --input-dir /data/curated
 
 # Re-embed unchanged documents while rebuilding a fresh collection
-QDRANT_COLLECTION=guidelines-v2 docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
+QDRANT_COLLECTION=knowledge_base-v2 docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
   backend-sync backend-sync --input-dir /data/curated --force-reembed
 ```
 
-For standalone operator use, `run-backend-sync.sh` runs the Python CLI directly through
-`uv` (despite the historical script name). Provide `DATABASE_URL`, `DATABASE_ADMIN_URL`, embedding,
-and Qdrant settings in the environment or with `--env-file`; the configured MySQL and Qdrant
-endpoints must be reachable from the host.
+For standalone operator use, `run-backend-sync.sh` runs the Python CLI through `uv`, while
+`run-backend-sync-in-conda.sh` runs it in the Intel macOS Conda environment. The Conda environment
+includes the backend-sync dependencies; update an existing environment after changing its
+definition with `conda env update --file environment-intel.yml`. Provide `DATABASE_URL`,
+`DATABASE_ADMIN_URL`, embedding, and Qdrant settings in the environment or with `--env-file`; the
+configured MySQL and Qdrant endpoints must be reachable from the host. For example, from
+`data-pipeline/`:
+
+```bash
+./run-backend-sync-in-conda.sh --env-file ../.env
+```
+
+Set `QDRANT_TLS=true` in the environment when connecting to Qdrant Cloud if the env file does not
+enable TLS.
 
 The bilingual app-usage guides, `data/curated/gaamtachi-app-guide-en.md` and
 `data/curated/gaamtachi-app-guide-vi.md`, are included in this standard mobile export. They use

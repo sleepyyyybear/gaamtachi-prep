@@ -96,3 +96,12 @@ abstract interface class LocalLlmEngine {
   /// Unloads the model and releases all allocated native resources.
   Future<void> dispose();
 }
+
+/// Local engines that can cooperatively interrupt model resolution while loading.
+abstract interface class CancellableLocalLlmEngine {
+  Future<void> initializeCancellable({
+    required String modelPath,
+    Map<String, dynamic> config = const {},
+    required Future<void> cancellation,
+  });
+}

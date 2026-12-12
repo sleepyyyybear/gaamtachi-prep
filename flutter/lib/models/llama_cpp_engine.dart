@@ -5,9 +5,10 @@ import 'package:llamadart/llamadart.dart';
 
 import 'device_profile.dart';
 import 'local_llm_engine.dart';
+import '../services/model_download_service_contract.dart';
 
 /// [LocalLlmEngine] implementation powered by `llama.cpp` through `llamadart`.
-class LlamaCppEngine implements LocalLlmEngine {
+class LlamaCppEngine implements LocalLlmEngine, CancellableLocalLlmEngine {
   LlamaCppEngine({
     this.contextSize = 2048,
     this.gpuLayers = 0,
@@ -31,7 +32,29 @@ class LlamaCppEngine implements LocalLlmEngine {
   Future<void> initialize({
     required String modelPath,
     Map<String, dynamic> config = const {},
+  }) => _initialize(modelPath: modelPath, config: config);
+
+  @override
+  Future<void> initializeCancellable({
+    required String modelPath,
+    Map<String, dynamic> config = const {},
+    required Future<void> cancellation,
+  }) => _initialize(
+    modelPath: modelPath,
+    config: config,
+    cancellation: cancellation,
+  );
+
+  Future<void> _initialize({
+    required String modelPath,
+    required Map<String, dynamic> config,
+    Future<void>? cancellation,
   }) async {
+    final loadCancellation = ModelDownloadCancelToken();
+    if (cancellation != null) {
+      unawaited(cancellation.then((_) => loadCancellation.cancel()));
+    }
+
     if (!await File(modelPath).exists()) {
       throw StateError('Model file not found at $modelPath');
     }
@@ -40,15 +63,28 @@ class LlamaCppEngine implements LocalLlmEngine {
     final gpu = (config['gpuLayers'] as int?) ?? gpuLayers;
     final threads = (config['numberOfThreads'] as int?) ?? numberOfThreads;
 
-    _engine = await LlamaEngine.load(
-      LlamaModel(ModelSource.path(modelPath)),
-      params: ModelParams(
-        contextSize: ctx,
-        gpuLayers: gpu,
-        numberOfThreads: threads,
-      ),
-    );
-    _disposed = false;
+    try {
+      final engine = await LlamaEngine.load(
+        LlamaModel(ModelSource.path(modelPath)),
+        params: ModelParams(
+          contextSize: ctx,
+          gpuLayers: gpu,
+          numberOfThreads: threads,
+        ),
+        download: ModelLoadOptions(cancelToken: loadCancellation),
+      );
+      if (loadCancellation.isCancelled) {
+        await engine.dispose();
+        throw const ModelDownloadCancelledException();
+      }
+      _engine = engine;
+      _disposed = false;
+    } catch (_) {
+      if (loadCancellation.isCancelled) {
+        throw const ModelDownloadCancelledException();
+      }
+      rethrow;
+    }
   }
 
   LlamaChatRole _mapRole(LlmChatRole role) {
@@ -65,10 +101,8 @@ class LlamaCppEngine implements LocalLlmEngine {
   List<LlamaChatMessage> _mapMessages(List<LlmChatMessage> messages) {
     return messages
         .map(
-          (m) => LlamaChatMessage.fromText(
-            role: _mapRole(m.role),
-            text: m.text,
-          ),
+          (m) =>
+              LlamaChatMessage.fromText(role: _mapRole(m.role), text: m.text),
         )
         .toList();
   }

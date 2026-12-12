@@ -19,7 +19,7 @@ x-advisor-common: &advisor-common
     - QDRANT_GRPC_PORT=${QDRANT_GRPC_PORT:-6334}
     - QDRANT_API_KEY=${QDRANT_API_KEY:-}
     - QDRANT_TLS=${QDRANT_TLS:-false}
-    - QDRANT_COLLECTION=${QDRANT_COLLECTION:-guidelines}
+    - QDRANT_COLLECTION=${QDRANT_COLLECTION:-knowledge_base}
     - SIGNED_FILES_DIR=${SIGNED_FILES_DIR:-/signed}
     - IDENTITY_HMAC_KEY=${IDENTITY_HMAC_KEY:-}
     - GOOGLE_CLIENT_IDS=${GOOGLE_CLIENT_IDS:-}
@@ -36,13 +36,14 @@ x-advisor-common: &advisor-common
     - GENERATE_MODEL=${GENERATE_MODEL:-}
     - GENERATE_TEMPERATURE=${GENERATE_TEMPERATURE:-}
     - GENERATE_MAX_TOKENS=${GENERATE_MAX_TOKENS:-}
+    - ADVISOR_LOG_RAW_MODEL_OUTPUT=${ADVISOR_LOG_RAW_MODEL_OUTPUT:-false}
     - CHAT_BASE_URL=${CHAT_BASE_URL:-https://openrouter.ai/api/v1}
     - CHAT_API_KEY=${CHAT_API_KEY:-}
     - CHAT_MODEL=${CHAT_MODEL:-}
     - EMBED_BASE_URL=${EMBED_BASE_URL:-https://integrate.api.nvidia.com/v1}
     - EMBED_API_KEY=${EMBED_API_KEY:-}
     - EMBED_MODEL=${EMBED_MODEL:-}
-    - EMBED_DIM=${EMBED_DIM:-1024}
+    - EMBED_DIM=${EMBED_DIM:-1536}
     - EMBED_PROVIDER=${EMBED_PROVIDER:-}
     - EMBED_SEND_DIMENSIONS=${EMBED_SEND_DIMENSIONS:-true}
     - EMBED_INPUT_TYPE_MODE=${EMBED_INPUT_TYPE_MODE:-field}
@@ -74,7 +75,7 @@ x-backend-sync-common: &backend-sync-common
     - EMBED_BASE_URL=${EMBED_BASE_URL:-https://integrate.api.nvidia.com/v1}
     - EMBED_API_KEY=${EMBED_API_KEY:-}
     - EMBED_MODEL=${EMBED_MODEL:-}
-    - EMBED_DIM=${EMBED_DIM:-1024}
+    - EMBED_DIM=${EMBED_DIM:-1536}
     - EMBED_SEND_DIMENSIONS=${EMBED_SEND_DIMENSIONS:-true}
     - EMBED_INPUT_TYPE_MODE=${EMBED_INPUT_TYPE_MODE:-field}
     - EMBED_PASSAGE_TASK_TYPE=${EMBED_PASSAGE_TASK_TYPE:-}
@@ -85,7 +86,7 @@ x-backend-sync-common: &backend-sync-common
     - QDRANT_GRPC_PORT=${QDRANT_GRPC_PORT:-6334}
     - QDRANT_API_KEY=${QDRANT_API_KEY:-}
     - QDRANT_TLS=${QDRANT_TLS:-false}
-    - QDRANT_COLLECTION=${QDRANT_COLLECTION:-guidelines}
+    - QDRANT_COLLECTION=${QDRANT_COLLECTION:-knowledge_base}
   volumes:
     - ./data-pipeline/data/curated:/data/curated:ro
 

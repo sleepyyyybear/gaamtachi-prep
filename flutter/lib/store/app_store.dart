@@ -187,13 +187,14 @@ class AppStore extends ChangeNotifier {
   int _petResourceGeneration = 0;
   bool _petSessionActive = false;
   Future<void>? _petUnloadOperation;
+  ModelDownloadCancellation? _modelDownloadCancellation;
   int _petActiveGenerations = 0;
   final Set<ChatMessage> _petPendingMessages = <ChatMessage>{};
 
   bool get petSessionActive => _petSessionActive;
 
   void beginPetSession() {
-    if (_petSessionActive) return;
+    if (_petSessionActive || !supportsPetChat) return;
     _petSessionActive = true;
     _petResourceGeneration++;
     notifyListeners();
@@ -205,6 +206,7 @@ class AppStore extends ChangeNotifier {
       if (_petSessionActive) {
         _petSessionActive = false;
         _petResourceGeneration++;
+        _modelDownloadCancellation?.cancel();
         _cancelPetGeneration();
         notifyListeners();
       }
@@ -220,6 +222,7 @@ class AppStore extends ChangeNotifier {
 
     _petSessionActive = false;
     _petResourceGeneration++;
+    _modelDownloadCancellation?.cancel();
     final engine = llm;
     final knowledge = rag;
     final stopGeneration =
@@ -299,14 +302,17 @@ class AppStore extends ChangeNotifier {
   String? modelDownloadStatus;
   String? modelDownloadError;
 
+  bool get supportsPetChat =>
+      deviceProfile.isSupportedForPetChat(isWeb: kIsWeb);
+
   bool get supportsDeviceModelSetup =>
-      deviceProfile.isSupportedForLlm &&
+      supportsPetChat &&
       modelManifestJson != null &&
       installModelBundle != null &&
       isModelBundleInstalled != null;
 
   Future<bool> checkModelsProvisioned() async =>
-      deviceProfile.isSupportedForLlm && await modelDownloader.isProvisioned();
+      supportsPetChat && await modelDownloader.isProvisioned();
 
   Future<bool> checkDeviceSetupComplete() async {
     if (!supportsDeviceModelSetup) return true;
@@ -319,7 +325,7 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> installBundledModelAssets() async {
-    if (!deviceProfile.isSupportedForLlm) {
+    if (!supportsPetChat) {
       throw StateError('Local AI is not supported on this device.');
     }
     final installer = installModelBundle;
@@ -330,22 +336,50 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> loadProvisionedModels() async {
-    if (!deviceProfile.isSupportedForLlm) return;
+    if (!supportsPetChat) return;
+    if (isDownloadingModel) return;
     final generation = _petResourceGeneration;
-    final pendingUnload = _petUnloadOperation;
-    if (pendingUnload != null) await pendingUnload;
-    if (!_isActivePetSession(generation)) return;
-    final models = await _loadPetModels();
-    if (!_isActivePetSession(generation)) {
-      await _releasePetResources(models.llm, models.rag, stopGeneration: false);
-      return;
+    final cancellation = ModelDownloadCancellation();
+    _modelDownloadCancellation = cancellation;
+    isDownloadingModel = true;
+    modelDownloadStatus = 'Loading verified models…';
+    modelDownloadError = null;
+    notifyListeners();
+
+    try {
+      final pendingUnload = _petUnloadOperation;
+      if (pendingUnload != null) await pendingUnload;
+      cancellation.throwIfCancelled();
+      if (!_isActivePetSession(generation)) return;
+
+      final models = await _loadPetModels(cancellation: cancellation);
+      if (!_isActivePetSession(generation)) {
+        await _releasePetResources(
+          models.llm,
+          models.rag,
+          stopGeneration: false,
+        );
+        return;
+      }
+      useModels(semantic: models.semantic, llm: models.llm, rag: models.rag);
+      modelDownloadStatus = 'Models loaded successfully';
+      debugPrint(
+        '[model-setup] provisioned load result: '
+        'llm=${models.llm != null}, rag=${models.rag != null}; '
+        'notes=${models.report.notes.join('; ')}',
+      );
+    } catch (e) {
+      if (cancellation.isCancelled || !_isActivePetSession(generation)) return;
+      debugPrint('[model-setup] provisioned load failed: $e');
+      modelDownloadError = e.toString();
+      modelDownloadStatus = 'Download failed';
+    } finally {
+      if (identical(_modelDownloadCancellation, cancellation)) {
+        _modelDownloadCancellation = null;
+      }
+      isDownloadingModel = false;
+      notifyListeners();
     }
-    useModels(semantic: models.semantic, llm: models.llm, rag: models.rag);
-    debugPrint(
-      '[model-setup] provisioned load result: '
-      'llm=${models.llm != null}, rag=${models.rag != null}; '
-      'notes=${models.report.notes.join('; ')}',
-    );
   }
 
   Future<bool> downloadAndLoadModels({
@@ -353,7 +387,7 @@ class AppStore extends ChangeNotifier {
     String? branch,
     Map<String, String>? customFileUrls,
   }) async {
-    if (!deviceProfile.isSupportedForLlm) return false;
+    if (!supportsPetChat) return false;
     if (isDownloadingModel) return false;
     final generation = _petResourceGeneration;
     final pendingUnload = _petUnloadOperation;
@@ -361,6 +395,8 @@ class AppStore extends ChangeNotifier {
     if (!_isActivePetSession(generation)) return false;
 
     isDownloadingModel = true;
+    final cancellation = ModelDownloadCancellation();
+    _modelDownloadCancellation = cancellation;
     modelDownloadProgress = 0.0;
     modelDownloadStatus = 'Starting download…';
     modelDownloadError = null;
@@ -372,6 +408,7 @@ class AppStore extends ChangeNotifier {
         branch: branch,
         manifestJson: modelManifestJson,
         customFileUrls: {...kModelDownloadUrls, ...?customFileUrls},
+        cancellation: cancellation,
         onProgress: (p) {
           if (!_isActivePetSession(generation)) return;
           modelDownloadProgress = p.fraction;
@@ -384,7 +421,7 @@ class AppStore extends ChangeNotifier {
       modelDownloadStatus = 'Loading models…';
       notifyListeners();
 
-      final m = await _loadPetModels();
+      final m = await _loadPetModels(cancellation: cancellation);
       if (!_isActivePetSession(generation)) {
         await _releasePetResources(m.llm, m.rag, stopGeneration: false);
         return false;
@@ -408,13 +445,17 @@ class AppStore extends ChangeNotifier {
       }
       return ready;
     } catch (e) {
-      debugPrint('[model-setup] download/load failed: $e');
-      if (_isActivePetSession(generation)) {
-        modelDownloadError = e.toString();
-        modelDownloadStatus = 'Download failed';
+      if (cancellation.isCancelled || !_isActivePetSession(generation)) {
+        return false;
       }
+      debugPrint('[model-setup] download/load failed: $e');
+      modelDownloadError = e.toString();
+      modelDownloadStatus = 'Download failed';
       return false;
     } finally {
+      if (identical(_modelDownloadCancellation, cancellation)) {
+        _modelDownloadCancellation = null;
+      }
       isDownloadingModel = false;
       notifyListeners();
     }
@@ -423,9 +464,15 @@ class AppStore extends ChangeNotifier {
   bool _isActivePetSession(int generation) =>
       _petSessionActive && generation == _petResourceGeneration;
 
-  Future<LoadedModels> _loadPetModels() =>
+  Future<LoadedModels> _loadPetModels({
+    ModelDownloadCancellation? cancellation,
+  }) =>
       petModelLoader?.call() ??
-      loadModels(allowUnpinnedManifest: true, deviceProfile: deviceProfile);
+      loadModels(
+        allowUnpinnedManifest: true,
+        deviceProfile: deviceProfile,
+        cancellation: cancellation,
+      );
 
   final PetAnswerer pet;
   final AdvisorGateway advisor;
@@ -2543,8 +2590,7 @@ class AppStore extends ChangeNotifier {
       sent = r.route == 'answer';
       if (sent) {
         _advisorUsage = r.usage;
-        _advisorUsageMonth =
-            r.usage == null ? null : Projection.month(now);
+        _advisorUsageMonth = r.usage == null ? null : Projection.month(now);
       }
       switch (r.route) {
         case 'template':
@@ -2580,7 +2626,8 @@ class AppStore extends ChangeNotifier {
         return kStay;
       }
       reply = _advisorMessage(e.reason);
-      sent = e.reason == 'badAnswer'; // it reached the server and used a question
+      sent =
+          e.reason == 'badAnswer'; // it reached the server and used a question
       if (sent) {
         _advisorUsage = null;
         _advisorUsageMonth = null;
@@ -2689,7 +2736,8 @@ class AppStore extends ChangeNotifier {
 
   /// Any slot past the moderate window with no log becomes a missed slot.
   void _closeMissedSlots() {
-    if (p.scheduleStatus != ScheduleStatus.active || p.regimen != Regimen.daily) {
+    if (p.scheduleStatus != ScheduleStatus.active ||
+        p.regimen != Regimen.daily) {
       return;
     }
     var due = currentDue;

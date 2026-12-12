@@ -132,14 +132,8 @@ void main() {
       _expectNoModelInitialization(store);
 
       await _pumpRoute(tester, store, R.ask);
-      expect(
-        find.byType(ModelSetupPanel),
-        findsNothing,
-      );
-      expect(
-        find.byType(FaqContent),
-        findsOneWidget,
-      );
+      expect(find.byType(ModelSetupPanel), findsNothing);
+      expect(find.byType(FaqContent), findsOneWidget);
       _expectNoModelInitialization(store);
 
       await _pumpRoute(tester, store, R.settings);
@@ -148,10 +142,7 @@ void main() {
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(
-        find.text('Phone performance'),
-        findsOneWidget,
-      );
+      expect(find.text('Phone performance'), findsOneWidget);
       _expectNoModelInitialization(store);
 
       await _pumpRoute(tester, store, R.performance);
@@ -249,6 +240,7 @@ class _ProvisioningProbe extends ModelDownloadService {
     String? manifestJson,
     Map<String, String>? customFileUrls,
     void Function(ModelDownloadProgress progress)? onProgress,
+    ModelDownloadCancellation? cancellation,
   }) async {
     provisionAttempts++;
   }

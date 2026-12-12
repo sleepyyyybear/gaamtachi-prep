@@ -628,7 +628,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_idx_qd = subparsers.add_parser("index-qdrant", help="Index chunks from SQLite directly into Qdrant")
     p_idx_qd.add_argument("--db-file", "-d", default="data/corpus.sqlite", help="SQLite corpus file")
     p_idx_qd.add_argument("--qdrant-url", default="http://localhost:6333", help="Qdrant HTTP URL")
-    p_idx_qd.add_argument("--collection", default="advisor_corpus", help="Qdrant collection name")
+    p_idx_qd.add_argument("--collection", default="knowledge_base", help="Qdrant collection name")
     p_idx_qd.add_argument("--api-key", default=None, help="Qdrant API Key (if enabled)")
     p_idx_qd.set_defaults(func=cmd_index_qdrant)
 

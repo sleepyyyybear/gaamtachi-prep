@@ -33,11 +33,7 @@ class AskScreen extends StatelessWidget {
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
           icons: _featureTabIcons,
         ),
-        WTabs(
-          ['FAQs', 'Chat'],
-          index: 0,
-          routes: [null, R.advisorChat],
-        ),
+        WTabs(['FAQs', 'Chat'], index: 0, routes: [null, R.advisorChat]),
         const FaqContent(),
         WLink('Ask the AI Advisor', to: R.advisorConsent),
         WLink('Find my clinic', to: R.clinicList),
@@ -74,11 +70,7 @@ class AskListeningScreen extends StatelessWidget {
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
           icons: _featureTabIcons,
         ),
-        WTabs(
-          ['FAQs', 'Chat'],
-          index: 1,
-          routes: [R.ask, R.advisorChat],
-        ),
+        WTabs(['FAQs', 'Chat'], index: 1, routes: [R.ask, R.advisorChat]),
         if (hasModel) ...[
           WChatLive('pet'),
           WListening(),
@@ -123,11 +115,7 @@ class AskOfflineScreen extends StatelessWidget {
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
           icons: _featureTabIcons,
         ),
-        WTabs(
-          ['FAQs', 'Chat'],
-          index: 1,
-          routes: [R.ask, R.advisorChat],
-        ),
+        WTabs(['FAQs', 'Chat'], index: 1, routes: [R.ask, R.advisorChat]),
         WNote(
           hasModel
               ? 'You\'re offline. Gaâmtachi still works.'
@@ -234,7 +222,7 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
     if (!_initialized) {
       _initialized = true;
       _petReady =
-          store.deviceProfile.isSupportedForLlm &&
+          store.supportsPetChat &&
           store.llm?.isLoaded == true &&
           store.rag != null;
     }
@@ -257,16 +245,113 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
     });
   }
 
-  void _selectMode(int index) {
+  Future<void> _selectMode(int index) async {
     final store = StoreScope.of(context);
     if (index == 1) {
+      if (_petMode || !store.supportsPetChat) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(dialogContext.tr('Set up Gaâmtachi chat?')),
+          content: Text(
+            dialogContext.tr(
+              'Gaâmtachi runs on this device. First-time setup verifies its knowledge base and downloads about 610 MB of language models. Wi-Fi is recommended. Continue?',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(dialogContext.tr('Cancel')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(dialogContext.tr('Yes')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
       store.beginPetSession();
-      setState(() => _petMode = true);
+      setState(() {
+        _petMode = true;
+        _petReady = store.llm?.isLoaded == true && store.rag != null;
+      });
       return;
     }
-    setState(() => _petMode = false);
+    if (!_petMode) return;
+    setState(() {
+      _petMode = false;
+      _petReady = false;
+    });
     unawaited(store.unloadPetResources());
   }
+
+  void _openModelPicker() {
+    final petAvailable = _store?.supportsPetChat == true;
+    if (!petAvailable) return;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 12, bottom: 8),
+                child: Text(
+                  sheetContext.tr('Choose a chat model'),
+                  style: Theme.of(sheetContext).textTheme.titleLarge,
+                ),
+              ),
+              _modelOption(
+                sheetContext,
+                emoji: '🤖',
+                title: 'AI Advisor',
+                subtitle: 'Online AI guidance',
+                selected: !_petMode,
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(_selectMode(0));
+                },
+              ),
+              if (petAvailable)
+                _modelOption(
+                  sheetContext,
+                  emoji: '🐶',
+                  title: 'Gaâmtachi',
+                  subtitle: 'On-device • private & offline',
+                  selected: _petMode,
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(_selectMode(1));
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _modelOption(
+    BuildContext context, {
+    required String emoji,
+    required String title,
+    required String subtitle,
+    required bool selected,
+    required VoidCallback onTap,
+  }) => ListTile(
+    selected: selected,
+    selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    leading: Text(emoji, style: const TextStyle(fontSize: 28)),
+    title: Text(context.tr(title)),
+    subtitle: Text(context.tr(subtitle)),
+    trailing: selected ? const Icon(Icons.check) : null,
+    onTap: onTap,
+  );
 
   void _onPetReady() {
     if (!mounted || !_petMode || _store?.petSessionActive != true) return;
@@ -276,24 +361,22 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    final petAvailable = s.deviceProfile.isSupportedForLlm;
+    final petAvailable = s.supportsPetChat;
     final petReady = _petReady || (s.llm?.isLoaded == true && s.rag != null);
     return WScaffold(
       title: _petMode ? 'Chat: Gaâmtachi' : 'Chat: AI Advisor',
       nav: 1,
       help: true,
-      bottom: _petMode
-          ? petReady
-                ? [WInputBar('Ask Gaâmtachi…', channel: 'pet')]
-                : const []
-          : [
-              WInputBar(
-                'Ask the Advisor…',
-                mic: true,
-                enabled: true,
-                channel: 'ai',
-              ),
-            ],
+      bottom: [
+        WInputBar(
+          _petMode ? 'Ask Gaâmtachi…' : 'Ask the Advisor…',
+          mic: false,
+          enabled: !_petMode || petReady,
+          channel: _petMode ? 'pet' : 'ai',
+          modeEmoji: petAvailable ? (_petMode ? '🐶' : '🤖') : null,
+          onModePressed: petAvailable ? _openModelPicker : null,
+        ),
+      ],
       children: [
         WTabs(
           ['Room', 'Chat', 'Shop', 'Rewards'],
@@ -301,18 +384,7 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
           icons: _featureTabIcons,
         ),
-        WTabs(
-          ['FAQs', 'Chat'],
-          index: 1,
-          routes: [R.ask, null],
-        ),
-        WTabs(
-          petAvailable ? ['AI Advisor', 'Gaâmtachi'] : ['AI Advisor'],
-          index: _petMode && petAvailable ? 1 : 0,
-          onSelected: petAvailable
-              ? _selectMode
-              : null,
-        ),
+        WTabs(['FAQs', 'Chat'], index: 1, routes: [R.ask, null]),
         if (_petMode && petAvailable) ...[
           if (petReady) ...[
             WChatLive('pet'),
@@ -322,7 +394,8 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
               prepareModels: widget.prepareModels,
               verifyModels: widget.verifyModels,
               onReady: _onPetReady,
-            )
+              onCancel: () => unawaited(_selectMode(0)),
+            ),
         ] else ...[
           WNote(
             'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
@@ -377,11 +450,7 @@ class AdvisorOfflineScreen extends StatelessWidget {
           routes: [R.petRoom, R.ask, R.shop, R.rewards],
           icons: _featureTabIcons,
         ),
-        WTabs(
-          ['FAQs', 'Chat'],
-          index: 1,
-          routes: [R.ask, R.advisorChat],
-        ),
+        WTabs(['FAQs', 'Chat'], index: 1, routes: [R.ask, R.advisorChat]),
         WNote(
           hasEdgeLlm ? 'On-device AI Active · Offline' : 'Needs internet',
           tone: hasEdgeLlm ? 'info' : 'warn',

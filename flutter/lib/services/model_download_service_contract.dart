@@ -1,3 +1,27 @@
+import 'dart:async';
+
+class ModelDownloadCancellation {
+  final Completer<void> _cancelled = Completer<void>();
+
+  bool get isCancelled => _cancelled.isCompleted;
+  Future<void> get abortTrigger => _cancelled.future;
+
+  void cancel() {
+    if (!_cancelled.isCompleted) _cancelled.complete();
+  }
+
+  void throwIfCancelled() {
+    if (isCancelled) throw const ModelDownloadCancelledException();
+  }
+}
+
+class ModelDownloadCancelledException implements Exception {
+  const ModelDownloadCancelledException();
+
+  @override
+  String toString() => 'Model download cancelled';
+}
+
 class ModelDownloadProgress {
   const ModelDownloadProgress({
     required this.fileName,
@@ -32,5 +56,6 @@ abstract interface class ModelDownloadServicePort {
     String? manifestJson,
     Map<String, String>? customFileUrls,
     void Function(ModelDownloadProgress progress)? onProgress,
+    ModelDownloadCancellation? cancellation,
   });
 }

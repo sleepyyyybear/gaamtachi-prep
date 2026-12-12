@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../services/embedding_model.dart';
+import '../services/model_download_service_contract.dart';
 import '../services/rag_knowledge_service.dart';
 import '../services/semantic_safety_net.dart';
 import '../services/zvec_rag_knowledge_service.dart';
@@ -257,7 +258,7 @@ Future<ModelRunner> _defaultRunner(File f, ModelSpec spec) {
   throw UnsupportedError('unknown runtime ${spec.runtime}');
 }
 
-/// Loads whatever the manifest names and is valid; everything else stays off. Never throws.
+/// Loads valid models named by the manifest; cancellation is the only expected throw.
 /// Safe to call after the app has started: the checks simply start working once it returns.
 Future<LoadedModels> loadModels({
   Directory? dir,
@@ -268,7 +269,9 @@ Future<LoadedModels> loadModels({
   RagLoader? openRag,
   DeviceProfile? deviceProfile,
   Map<String, SafetyNetBuilder>? safetyBuilders,
+  ModelDownloadCancellation? cancellation,
 }) async {
+  cancellation?.throwIfCancelled();
   await LlamaLogging.configure(
     level: LlamaLogLevel.info,
     nativeLevel: LlamaLogLevel.info,
@@ -282,17 +285,22 @@ Future<LoadedModels> loadModels({
   EmbeddingModel? ragEmbedding;
   try {
     final d = dir ?? await modelDirectory();
+    cancellation?.throwIfCancelled();
     final mf = File(p.join(d.path, kManifestFile));
     if (!await mf.exists()) {
+      cancellation?.throwIfCancelled();
       report.notes.add('$kManifestFile: missing');
       return LoadedModels(semantic: semantic, report: report);
     }
     if (manifestSha256 != null) {
-      if (await fileSha256(mf) != manifestSha256.toLowerCase()) {
+      final actualManifestSha = await fileSha256(mf);
+      cancellation?.throwIfCancelled();
+      if (actualManifestSha != manifestSha256.toLowerCase()) {
         report.notes.add('$kManifestFile: hash does not match, nothing loaded');
         return LoadedModels(semantic: semantic, report: report);
       }
     } else if (!allowUnpinnedManifest) {
+      cancellation?.throwIfCancelled();
       report.notes.add('no manifest hash on record, nothing loaded');
       return LoadedModels(semantic: semantic, report: report);
     }
@@ -302,6 +310,7 @@ Future<LoadedModels> loadModels({
     );
 
     Future<File?> verify(String name) async {
+      cancellation?.throwIfCancelled();
       final f = File(p.join(d.path, name));
       if (!await f.exists()) {
         report.notes.add('$name: missing');
@@ -316,6 +325,7 @@ Future<LoadedModels> loadModels({
         report.notes.add('$name: hash does not match, not loaded');
         return null;
       }
+      cancellation?.throwIfCancelled();
       return f;
     }
 
@@ -342,7 +352,9 @@ Future<LoadedModels> loadModels({
         report.notes.add('safety net kind "${sb.kind}": unknown');
       } else {
         try {
+          cancellation?.throwIfCancelled();
           final net = await build(ctx(sb));
+          cancellation?.throwIfCancelled();
           if (net != null) {
             semantic = net;
             report.semanticOn = true;
@@ -362,13 +374,16 @@ Future<LoadedModels> loadModels({
         final modelFile = await ctx(eb).file('model');
         if (modelFile != null) {
           try {
+            cancellation?.throwIfCancelled();
             final modelId =
                 eb.config['model_id']?.toString() ?? 'google/embeddinggemma-2';
             final dims = (eb.config['dims'] as num?)?.toInt() ?? 768;
             ragEmbedding = await ctx(
               eb,
             ).embedding(modelFile, modelId: modelId, dims: dims);
+            cancellation?.throwIfCancelled();
           } catch (e) {
+            if (cancellation?.isCancelled == true) rethrow;
             report.notes.add('embedding (${eb.kind}) failed to load: $e');
           }
         }
@@ -379,6 +394,7 @@ Future<LoadedModels> loadModels({
         final modelFile = await verify(lb.files['model'] ?? '');
         if (modelFile != null) {
           try {
+            cancellation?.throwIfCancelled();
             llmEngine = await LlmEngineFactory.loadWithFallback(
               profile: profile,
               modelPath: modelFile.path,
@@ -387,12 +403,15 @@ Future<LoadedModels> loadModels({
                   : null,
               forceLlamaCpp: lb.runtime == 'gguf',
               config: lb.config,
+              cancellation: cancellation,
             );
+            cancellation?.throwIfCancelled();
             if (llmEngine != null && llmEngine.isLoaded) {
               report.llmOn = true;
               report.llmBackend = llmEngine.backendType.name;
             }
           } catch (e) {
+            if (cancellation?.isCancelled == true) rethrow;
             report.notes.add('llm (${lb.kind}) failed to load: $e');
           }
         }
@@ -430,24 +449,37 @@ Future<LoadedModels> loadModels({
                     'rag (zvec): embedding model does not match bundle',
                   );
                 } else {
+                  cancellation?.throwIfCancelled();
                   ragService =
                       await (openRag ??
                           (path, embedding) => ZvecRagKnowledgeService.open(
                             collectionPath: path,
                             embeddingModel: embedding,
                           ))(collectionPath, embedModel);
+                  cancellation?.throwIfCancelled();
                   report.ragOn = true;
                   report.ragRuntime = 'zvec';
                 }
               }
             }
           } catch (e) {
+            if (cancellation?.isCancelled == true) rethrow;
             report.notes.add('rag (zvec) failed to load: $e');
           }
         }
       }
     }
+    cancellation?.throwIfCancelled();
   } catch (e) {
+    if (cancellation?.isCancelled == true) {
+      try {
+        await llmEngine?.dispose();
+      } catch (_) {}
+      try {
+        await ragService?.close();
+      } catch (_) {}
+      rethrow;
+    }
     report.notes.add('models: ${e.runtimeType}');
   }
   return LoadedModels(

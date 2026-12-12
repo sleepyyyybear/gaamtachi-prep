@@ -24,7 +24,7 @@ class QdrantSettings:
     @classmethod
     def from_environment(cls):
         host = os.getenv("QDRANT_HOST", "localhost").strip() or "localhost"
-        collection = os.getenv("QDRANT_COLLECTION", "guidelines").strip() or "guidelines"
+        collection = os.getenv("QDRANT_COLLECTION", "knowledge_base").strip() or "knowledge_base"
         try:
             grpc_port = int(os.getenv("QDRANT_GRPC_PORT", "6334"))
             http_port = int(os.getenv("QDRANT_HTTP_PORT", "6333"))

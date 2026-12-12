@@ -14,12 +14,14 @@ class ModelSetupPanel extends StatefulWidget {
     this.prepareModels,
     this.verifyModels,
     this.onReady,
+    this.onCancel,
   });
 
   final Future<void> Function(AppStore store)? installBundle;
   final Future<bool> Function(AppStore store)? prepareModels;
   final Future<bool> Function(AppStore store)? verifyModels;
   final VoidCallback? onReady;
+  final VoidCallback? onCancel;
 
   @override
   State<ModelSetupPanel> createState() => _ModelSetupPanelState();
@@ -118,6 +120,8 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
 
   Future<bool> _prepareModels(AppStore store) async {
     if (await store.checkModelsProvisioned()) {
+      if (!mounted) return false;
+      setState(() => _status = 'Loading verified models…');
       await store.loadProvisionedModels();
     } else if (!await store.downloadAndLoadModels()) {
       return false;
@@ -203,6 +207,14 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
               },
             ),
           ],
+          if (widget.onCancel != null)
+            WBtn(
+              context.tr('Stop setup and use AI Advisor'),
+              act: (_) {
+                widget.onCancel?.call();
+                return kStay;
+              },
+            ),
         ],
       ],
     );

@@ -142,6 +142,7 @@ class _CheckinScreenState extends State<CheckinScreen> {
     final selected = _moodOptions[_selectedIndex];
     return WScaffold(
       title: 'Mood check-in',
+      back: false,
       nav: 2,
       children: [
         WBubble('How are you today?'),

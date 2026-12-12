@@ -32,6 +32,7 @@ backend-sync = [
     "alembic>=1.20.1",
     "pymysql>=1.2.4",
     "openai>=3.66.0",
+    "python-dotenv>=1.0.1",
     "qdrant-client>=1.20.0",
 ]
 dev = [

@@ -153,6 +153,28 @@ func TestLoadKeepsLegacyProviderAndModelDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadRawModelOutputLoggingFlag(t *testing.T) {
+	setRequiredEnv(t)
+	setLegacyModelEnv(t)
+
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load() with default flag: %v", err)
+	}
+	if c.LogRawModelOutput {
+		t.Fatal("raw model output logging must default to disabled")
+	}
+
+	t.Setenv("ADVISOR_LOG_RAW_MODEL_OUTPUT", "true")
+	c, err = Load()
+	if err != nil {
+		t.Fatalf("Load() with enabled flag: %v", err)
+	}
+	if !c.LogRawModelOutput {
+		t.Fatal("raw model output logging flag was not enabled")
+	}
+}
+
 func TestLoadGeminiDoesNotRequireCompatibleProviderCredentials(t *testing.T) {
 	setRequiredEnv(t)
 	t.Setenv("REWRITE_PROVIDER", "googleai")

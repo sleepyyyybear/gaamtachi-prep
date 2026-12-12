@@ -26,6 +26,7 @@ import (
 	"github.com/gaamtachi/advisor/internal/flows"
 	"github.com/gaamtachi/advisor/internal/httpapi"
 	"github.com/gaamtachi/advisor/internal/llm"
+	"github.com/gaamtachi/advisor/internal/observability"
 	"github.com/gaamtachi/advisor/internal/pubmed"
 	"github.com/gaamtachi/advisor/internal/search"
 )
@@ -38,7 +39,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, cmd, os.Args[1:]); err != nil {
-		slog.Error("fatal", "err", err)
+		command := "unknown"
+		switch cmd {
+		case "serve", "pubmed", "initdb", "migrate", "seed", "ingest":
+			command = cmd
+		}
+		attrs := []any{"action", "command_execution", "command", command}
+		attrs = append(attrs, observability.ErrorAttrs(err)...)
+		slog.Error("fatal", attrs...)
 		os.Exit(1)
 	}
 }
@@ -46,10 +54,6 @@ func main() {
 func run(ctx context.Context, cmd string, args []string) error {
 	if cmd == "pubmed" {
 		return pubmedExport(ctx, args) // needs only NCBI_* settings; touches no database
-	}
-	switch cmd {
-	case "initdb", "migrate", "seed", "ingest":
-		return fmt.Errorf("advisor %s command has been retired; use data-pipeline/run-backend-sync-in-docker.sh", cmd)
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -128,7 +132,17 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, db account
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if db.Ping(c) != nil || idx.Ping(c) != nil {
+		if err := db.Ping(c); err != nil {
+			attrs := []any{"action", "readiness_check", "dependency", "account_store"}
+			attrs = append(attrs, observability.ErrorAttrs(err)...)
+			log.Error("readiness check failed", attrs...)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if err := idx.Ping(c); err != nil {
+			attrs := []any{"action", "readiness_check", "dependency", "search_index"}
+			attrs = append(attrs, observability.ErrorAttrs(err)...)
+			log.Error("readiness check failed", attrs...)
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -162,7 +176,9 @@ func dailyCleanup(ctx context.Context, db accountstore.RuntimeStore, log *slog.L
 			return
 		case <-t.C:
 			if err := db.Cleanup(ctx); err != nil {
-				log.Error("cleanup failed")
+				attrs := []any{"action", "daily_account_cleanup"}
+				attrs = append(attrs, observability.ErrorAttrs(err)...)
+				log.Error("cleanup failed", attrs...)
 			}
 		}
 	}
@@ -180,12 +196,28 @@ func pubmedExport(ctx context.Context, args []string) error {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	opts.Logf = func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) }
+	opts.Logf = func(event string, values ...any) {
+		attrs := []any{"action", "pubmed_export", "event", event}
+		hasError := false
+		for _, value := range values {
+			if err, ok := value.(error); ok {
+				hasError = true
+				attrs = append(attrs, observability.ErrorAttrs(err)...)
+			} else if count, ok := value.(int); ok {
+				attrs = append(attrs, "count", count)
+			}
+		}
+		if hasError {
+			log.Error("pubmed operation failed", attrs...)
+		} else {
+			log.Info("pubmed operation", attrs...)
+		}
+	}
 	rep, err := pubmed.Export(ctx, c, opts, args[1])
 	if err != nil {
 		return err
 	}
 	log.Info("pubmed export finished", "found", rep.Found, "written", rep.Written, "left_out", rep.Rejected)
-	log.Info("next: have a clinician review " + args[1] + " (see _review.csv), remove what should not be used, then run backend-sync")
+	log.Info("next: review the PubMed export (see _review.csv), remove what should not be used, then run backend-sync")
 	return nil
 }

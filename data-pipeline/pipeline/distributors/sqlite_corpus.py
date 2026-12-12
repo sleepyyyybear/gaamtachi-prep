@@ -188,7 +188,7 @@ class SqliteCorpusDistributor:
         self,
         db_path: Path,
         qdrant_url: str = "http://localhost:6333",
-        collection_name: str = "advisor_corpus",
+        collection_name: str = "knowledge_base",
         api_key: Optional[str] = None,
         batch_size: int = 32,
     ) -> int:

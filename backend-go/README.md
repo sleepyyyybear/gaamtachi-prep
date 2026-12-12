@@ -129,6 +129,14 @@ Question and passage contents are sent to Google, so confirm the applicable medi
 approval requirements before enabling it in production. Keep `RERANK_MIN_SCORE` unset unless its
 probability threshold has been calibrated for the selected model and candidate pool.
 
+For temporary generation troubleshooting, set `ADVISOR_LOG_RAW_MODEL_OUTPUT=true`. On generation
+failures, the backend may log up to 16 KiB of the provider's raw HTTP response; when structured
+output decoding fails after a response is available, it also logs the generated text (up to 16 KiB)
+and safe parser metadata. The response can include health or personal information, so keep this
+disabled by default, restrict log access and retention, and turn it off after collecting the needed
+diagnostic. The code default is disabled; `runtime.env.yaml` currently enables the flag temporarily
+for this troubleshooting pass.
+
 RAG-Fusion is the required retrieval path: the Advisor always attempts query rewriting for in-scope
 questions, searches the original question as an independent anchor alongside validated variants,
 and fuses successful result lists with weighted reciprocal-rank fusion before optional reranking.
@@ -264,7 +272,7 @@ Changing the embedding provider, model, or dimension requires a complete re-embe
 new collection and populate it before switching the serving backend to it:
 
 ```bash
-QDRANT_COLLECTION=guidelines-gemini-v1 docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
+QDRANT_COLLECTION=knowledge_base-gemini-v1 docker compose --env-file .env -f ../docker-compose.yml run --build --rm \
   backend-sync backend-sync --input-dir /data/curated --force-reembed
 ```
 
@@ -317,7 +325,8 @@ committed.
 
 ## Privacy rules kept in code
 
-- Questions, passages, prompts and answers are never logged or stored; errors are logged by kind, never by text (tests assert this).
+- Questions, passages, prompts and answers are never logged or stored; errors and recovered panics never include their raw text or value. Failure logs include the action, safe error type/class and, where available, allowlisted network/syscall metadata, plus the logging-site stack trace (tests assert sensitive text stays out).
+- HTTP completion logs include a generated request ID, method, route template, status, and duration; Advisor stage completion logs share that ID and include success/error status and duration without user content.
 - Genkit traces hold prompts and answers. No exporter is configured, and `GENKIT_ENV=dev` is **refused** when `APP_ENV=production`.
 - Only `sub` is read from identity tokens; stored identity is `HMAC(key, provider:sub)`; session tokens are stored as SHA-256 only.
 

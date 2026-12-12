@@ -161,6 +161,7 @@ class HomeNewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return WScaffold(
       title: 'Home: first day',
+      back: false,
       nav: 0,
       help: true,
       children: [

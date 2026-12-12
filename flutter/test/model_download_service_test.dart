@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -125,6 +126,32 @@ void main() {
         expect(await dest.readAsString(), content);
       },
     );
+
+    test('downloadFile aborts and removes a partial file', () async {
+      final cancellation = ModelDownloadCancellation();
+      final responseStarted = Completer<void>();
+      final body = StreamController<List<int>>();
+      final client = _StreamingClient(body, responseStarted);
+      final service = ModelDownloadService(client: client);
+      final destination = File('${tempDir.path}/cancelled.bin');
+      final download = service.downloadFile(
+        uri: Uri.parse('https://example.com/cancelled.bin'),
+        destination: destination,
+        cancellation: cancellation,
+      );
+
+      await responseStarted.future;
+      body.add([1, 2, 3]);
+      await Future<void>.delayed(Duration.zero);
+      cancellation.cancel();
+
+      await expectLater(
+        download,
+        throwsA(isA<ModelDownloadCancelledException>()),
+      );
+      expect(await destination.exists(), isFalse);
+      expect(await File('${destination.path}.tmp').exists(), isFalse);
+    });
 
     test(
       'downloadFile throws ModelVerificationException and deletes corrupt temp file on hash mismatch',
@@ -312,4 +339,23 @@ void main() {
       },
     );
   });
+}
+
+class _StreamingClient extends http.BaseClient {
+  _StreamingClient(this.body, this.responseStarted);
+
+  final StreamController<List<int>> body;
+  final Completer<void> responseStarted;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    responseStarted.complete();
+    if (request is http.AbortableRequest) {
+      request.abortTrigger?.then((_) => body.close());
+    }
+    return http.StreamedResponse(body.stream, 200, contentLength: 100);
+  }
+
+  @override
+  void close() {}
 }

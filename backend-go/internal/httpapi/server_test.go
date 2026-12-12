@@ -628,6 +628,29 @@ func TestLogsHoldNoTokenSubjectOrQuestion(t *testing.T) {
 			t.Fatalf("log leaked %q", secret)
 		}
 	}
+	for _, want := range []string{"advisor request failed", "action=advisor_pipeline", "err_types=", "stack_trace="} {
+		if !strings.Contains(out, want) {
+			t.Errorf("error diagnostics lack %q: %s", want, out)
+		}
+	}
+}
+
+func TestRequestTraceLogsStatusAndReturnsCorrelationID(t *testing.T) {
+	e := setup(t, 30)
+	resp, err := http.Get(e.srv.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	id := resp.Header.Get("X-Request-ID")
+	if resp.StatusCode != http.StatusNoContent || len(id) != 32 {
+		t.Fatalf("response status=%d request_id=%q", resp.StatusCode, id)
+	}
+	for _, want := range []string{"http request", "request_id=" + id, `route="GET /healthz"`, "status=204", "duration_ms="} {
+		if !strings.Contains(e.logs.String(), want) {
+			t.Errorf("trace log lacks %q: %s", want, e.logs.String())
+		}
+	}
 }
 
 func TestPanicIs500NotCrash(t *testing.T) {
@@ -636,7 +659,8 @@ func TestPanicIs500NotCrash(t *testing.T) {
 	e.do(t, "PUT", "/v1/advisor/consent", tok, map[string]bool{"granted": true})
 	e.asker.err = nil
 	s := New(Options{Accounts: e.acc, Asker: panicAsker{}, Google: fakeVerifier{"s"}, Apple: fakeVerifier{"s"},
-		SubjectKey: bytes.Repeat([]byte{1}, 32), AskTimeout: time.Second, SignedDir: t.TempDir(), Now: time.Now})
+		SubjectKey: bytes.Repeat([]byte{1}, 32), AskTimeout: time.Second, SignedDir: t.TempDir(), Now: time.Now,
+		Log: slog.New(slog.NewTextHandler(e.logs, nil))})
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
 	b, _ := json.Marshal(askBodyOK())
@@ -649,6 +673,14 @@ func TestPanicIs500NotCrash(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 500 {
 		t.Fatalf("want 500, got %d", resp.StatusCode)
+	}
+	if strings.Contains(e.logs.String(), "question text") {
+		t.Fatalf("panic value leaked into logs: %s", e.logs.String())
+	}
+	for _, want := range []string{"panic in handler", "panic_type=string", "stack_trace=", "recoverer"} {
+		if !strings.Contains(e.logs.String(), want) {
+			t.Errorf("panic diagnostics lack %q: %s", want, e.logs.String())
+		}
 	}
 }
 
@@ -779,6 +811,21 @@ func TestStreamErrorsAreEventsAndRefund(t *testing.T) {
 	e.asker.err = nil
 	if code, _ := sse(t, e, tok, askBodyOK()); code != 429 {
 		t.Fatalf("cap used by the 422, want 429, got %d", code)
+	}
+}
+
+func TestStreamTimeoutIsAnErrorEvent(t *testing.T) {
+	e := setup(t, 30)
+	tok := e.login(t)
+	e.do(t, "PUT", "/v1/advisor/consent", tok, map[string]bool{"granted": true})
+	e.asker.started = make(chan struct{})
+
+	code, out := sse(t, e, tok, askBodyOK())
+	if code != http.StatusOK {
+		t.Fatalf("stream status %d, want 200", code)
+	}
+	if !strings.Contains(out, "event: error") || !strings.Contains(out, `"status":500`) || strings.Contains(out, "event: answer") {
+		t.Fatalf("timed-out request must send a terminal 500 event:\n%s", out)
 	}
 }
 

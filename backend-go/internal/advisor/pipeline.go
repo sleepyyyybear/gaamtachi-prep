@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gaamtachi/advisor/internal/observability"
 	"github.com/gaamtachi/advisor/internal/sparse"
 )
 
@@ -166,9 +167,14 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 	if log == nil {
 		log = slog.Default()
 	}
+	if id := observability.RequestID(ctx); id != "" {
+		log = log.With("request_id", id)
+	}
 	started := time.Now()
-	stage := func(name string, since time.Time) {
-		log.Debug("stage", "stage", name, "ms", time.Since(since).Milliseconds())
+	stage := func(name string, since time.Time, status string, attrs ...any) {
+		args := []any{"stage", name, "status", status, "duration_ms", time.Since(since).Milliseconds()}
+		args = append(args, attrs...)
+		log.Info("advisor stage", args...)
 	}
 	minCand := p.MinCandidates
 	if minCand == 0 {
@@ -185,14 +191,18 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 	// 1. Rewrite. A failure falls back to the raw question; it never blocks an answer.
 	t := time.Now()
 	rw := Rewrite{Standalone: in.Question, Keywords: in.Question, Kind: "OTHER"}
+	rewriteStatus := "success"
 	if p.Rewrite != nil {
 		if r, err := p.Rewrite.Rewrite(ctx, in.Question, in.Language); err == nil {
 			rw = ValidateRewrite(r, in.Question, in.Language)
 		} else if err != nil {
-			log.Warn("rewrite failed, using the raw question", "err_kind", kindOf(err))
+			rewriteStatus = "error"
+			attrs := []any{"action", "rewrite", "fallback", "original_question"}
+			attrs = append(attrs, observability.ErrorAttrs(err)...)
+			log.Error("rewrite failed, using the raw question", attrs...)
 		}
 	}
-	stage("rewrite", t)
+	stage("rewrite", t, rewriteStatus)
 	if err := ctx.Err(); err != nil {
 		return AskOutput{}, err
 	}
@@ -216,17 +226,27 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 		})
 	}
 	queryResults, successfulQueries, failedQueries := p.searchQueries(ctx, queries, minCand)
+	for i, result := range queryResults {
+		if result.err != nil {
+			attrs := []any{"action", "retrieve_query", "query_index", i, "language", queries[i].language}
+			attrs = append(attrs, observability.ErrorAttrs(result.err)...)
+			log.Error("advisor query failed", attrs...)
+		}
+	}
 	if err := ctx.Err(); err != nil {
+		stage("retrieve", t, "error", observability.ErrorAttrs(err)...)
 		return AskOutput{}, err
 	}
 	if failedQueries > 0 {
-		log.Warn("query search partial failure", "successful_queries", successfulQueries, "failed_queries", failedQueries)
+		log.Error("query search partial failure", "action", "retrieve", "successful_queries", successfulQueries, "failed_queries", failedQueries)
 	}
 	if successfulQueries == 0 {
 		if err := ctx.Err(); err != nil {
+			stage("retrieve", t, "error", observability.ErrorAttrs(err)...)
 			return AskOutput{}, err
 		}
 		log.Error("all query searches failed", "failed_queries", failedQueries)
+		stage("retrieve", t, "error", "successful_queries", successfulQueries, "failed_queries", failedQueries)
 		return AskOutput{}, ErrUnavailable
 	}
 	lists := make([][]Passage, 0, successfulQueries)
@@ -239,11 +259,17 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 		weights = append(weights, queries[i].weight)
 	}
 	cands := fuseRankedPassages(lists, weights, reciprocalRankConstant)
-	stage("retrieve", t)
+	if err := ctx.Err(); err != nil {
+		stage("retrieve", t, "error", observability.ErrorAttrs(err)...)
+		return AskOutput{}, err
+	}
+	retrieveStatus := "success"
+	if failedQueries > 0 || len(cands) == 0 {
+		retrieveStatus = "error"
+	}
+	stage("retrieve", t, retrieveStatus, "successful_queries", successfulQueries,
+		"failed_queries", failedQueries, "candidates", len(cands))
 	if len(cands) == 0 {
-		if err := ctx.Err(); err != nil {
-			return AskOutput{}, err
-		}
 		log.Info("ask", "outcome", "no_evidence", "candidates", 0, "ms", time.Since(started).Milliseconds())
 		return AskOutput{}, ErrNoEvidence
 	}
@@ -252,6 +278,8 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 	t = time.Now()
 	top := cands
 	finalCount := finalPassageCount(p.TopN)
+	rerankStatus := "success"
+	rerankErrKind := ""
 	if p.Rerank != nil {
 		rerankCandidates := limitCandidatesPerDocument(cands, maxRerankCandidates, maxPassagesPerDocument)
 		texts := make([]string, len(rerankCandidates))
@@ -259,14 +287,27 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 			texts[i] = c.Text
 		}
 		if err := ctx.Err(); err != nil {
+			stage("rerank", t, "error", observability.ErrorAttrs(err)...)
 			return AskOutput{}, err
 		}
 		ranked, rerr := p.Rerank.Rerank(ctx, rw.Standalone, texts, len(rerankCandidates))
 		if err := ctx.Err(); err != nil {
+			stage("rerank", t, "error", observability.ErrorAttrs(err)...)
 			return AskOutput{}, err
 		}
 		if rerr != nil || len(ranked) == 0 {
-			log.Warn("rerank failed, keeping fused order", "err_kind", kindOf(rerr))
+			rerankStatus = "error"
+			rerankErrKind = "empty_result"
+			if rerr != nil {
+				rerankErrKind = kindOf(rerr)
+			}
+			attrs := []any{"action", "rerank", "fallback", "fused_order"}
+			if rerr != nil {
+				attrs = append(attrs, observability.ErrorAttrs(rerr)...)
+			} else {
+				attrs = append(attrs, "err_kind", "empty_result")
+			}
+			log.Error("rerank failed, keeping fused order", attrs...)
 		} else {
 			reranked := make([]Passage, 0, len(ranked))
 			seen := make(map[int]bool, len(ranked))
@@ -282,23 +323,34 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 				reranked = append(reranked, c)
 			}
 			if !validRanking || len(reranked) == 0 {
-				log.Warn("rerank failed, keeping fused order", "err_kind", "invalid_result")
+				rerankStatus = "error"
+				rerankErrKind = "invalid_result"
+				log.Error("rerank failed, keeping fused order",
+					"action", "rerank", "fallback", "fused_order", "err_kind", "invalid_result",
+					"candidate_count", len(rerankCandidates), "returned_count", len(ranked))
 			} else {
 				top = reranked
 			}
 			if validRanking && len(reranked) > 0 && p.RerankMinScore != nil && top[0].Score < *p.RerankMinScore {
 				log.Info("ask", "outcome", "below_floor", "candidates", len(cands))
+				stage("rerank", t, "error", "err_kind", "below_floor", "candidates", len(cands))
 				return AskOutput{}, ErrNoEvidence
 			}
 		}
 	}
 	top = selectFinalPassages(top, finalCount, maxPassagesPerDocument, reservedGuidelines)
-	stage("rerank", t)
 	if err := ctx.Err(); err != nil {
+		stage("rerank", t, "error", observability.ErrorAttrs(err)...)
 		return AskOutput{}, err
 	}
 	if len(top) == 0 {
+		stage("rerank", t, "error", "err_kind", "no_evidence")
 		return AskOutput{}, ErrNoEvidence
+	}
+	if rerankErrKind != "" {
+		stage("rerank", t, rerankStatus, "err_kind", rerankErrKind, "candidates", len(top))
+	} else {
+		stage("rerank", t, rerankStatus, "candidates", len(top))
 	}
 
 	// 4. Generate, guard, and try once more with a stricter reminder.
@@ -307,53 +359,83 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 		Kind: rw.Kind, Passages: top,
 	}
 	var out AskOutput
+	generationStarted := time.Now()
+	attempts := 0
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := ctx.Err(); err != nil {
+			attrs := append([]any{"attempts", attempts}, observability.ErrorAttrs(err)...)
+			stage("generate", generationStarted, "error", attrs...)
 			return AskOutput{}, err
 		}
 		gin.Strict = attempt == 1
-		t = time.Now()
 		if err := ctx.Err(); err != nil {
+			attrs := append([]any{"attempts", attempts}, observability.ErrorAttrs(err)...)
+			stage("generate", generationStarted, "error", attrs...)
 			return AskOutput{}, err
 		}
+		attempts = attempt + 1
 		g, gerr := p.Generate.Generate(ctx, gin)
-		stage("generate", t)
 		if err := ctx.Err(); err != nil {
+			attrs := append([]any{"attempts", attempts}, observability.ErrorAttrs(err)...)
+			stage("generate", generationStarted, "error", attrs...)
 			return AskOutput{}, err
 		}
 		if gerr != nil {
-			log.Warn("generate failed", "attempt", attempt+1, "err_kind", kindOf(gerr))
+			message := "answer generation generator call failed"
+			attrs := []any{"action", "generate", "stage", "generate", "step", "generator_call", "attempt", attempt + 1}
+			var diagnostics interface {
+				GenerationBoundary() string
+				GenerationLogAttrs() []any
+			}
+			if errors.As(gerr, &diagnostics) {
+				if diagnostics.GenerationBoundary() == "structured_output_decode" {
+					message = "answer generation structured output decode failed"
+				}
+				attrs = append(attrs, diagnostics.GenerationLogAttrs()...)
+			}
+			attrs = append(attrs, observability.ErrorAttrs(gerr)...)
+			log.Error(message, attrs...)
 			continue
 		}
 		clean, gerr := Guard(g.Answer, g.Used, len(top))
 		if gerr != nil {
-			log.Warn("guard rejected", "attempt", attempt+1)
+			attrs := []any{"action", "guard_generated_answer", "stage", "generate", "step", "answer_guard", "attempt", attempt + 1}
+			attrs = append(attrs, observability.ErrorAttrs(gerr)...)
+			log.Error("guard rejected", attrs...)
 			continue
 		}
 		used := usedPassages(top, g.Used)
 		score := Grounding(clean, passageTexts(used), sparse.Fold, sparse.Tokens)
 		log.Debug("grounding", "score", score)
 		if p.GroundingMin > 0 && score < p.GroundingMin {
-			log.Warn("grounding below minimum", "attempt", attempt+1, "score", score)
+			log.Error("grounding below minimum", "action", "grounding_check", "stage", "generate", "step", "grounding_check", "outcome", "below_minimum",
+				"attempt", attempt+1, "score", score, "minimum_score", p.GroundingMin)
 			continue
 		}
 		cites := citations(used)
 		if len(cites) == 0 {
-			log.Warn("no citable document", "attempt", attempt+1)
+			log.Error("no citable document", "action", "citation_check", "stage", "generate", "step", "citation_check", "outcome", "no_citable_document",
+				"attempt", attempt+1, "used_count", len(g.Used), "candidate_count", len(top))
 			continue
 		}
 		out = AskOutput{Answer: clean, Citations: cites}
 		if err := ctx.Err(); err != nil {
+			attrs := append([]any{"attempts", attempts}, observability.ErrorAttrs(err)...)
+			stage("generate", generationStarted, "error", attrs...)
 			return AskOutput{}, err
 		}
+		stage("generate", generationStarted, "success", "attempts", attempts)
 		log.Info("ask", "outcome", "ok", "language", in.Language, "kind", rw.Kind,
 			"candidates", len(cands), "used", len(used), "grounding", score,
 			"attempts", attempt+1, "ms", time.Since(started).Milliseconds())
 		return out, nil
 	}
 	if err := ctx.Err(); err != nil {
+		attrs := append([]any{"attempts", attempts}, observability.ErrorAttrs(err)...)
+		stage("generate", generationStarted, "error", attrs...)
 		return AskOutput{}, err
 	}
+	stage("generate", generationStarted, "error", "attempts", attempts, "reason", "unavailable")
 	log.Info("ask", "outcome", "unavailable", "ms", time.Since(started).Milliseconds())
 	return AskOutput{}, ErrUnavailable
 }

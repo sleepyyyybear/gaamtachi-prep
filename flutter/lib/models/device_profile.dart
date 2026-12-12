@@ -105,6 +105,10 @@ class DeviceProfile {
     }
     return true;
   }
+
+  /// Whether this profile can run the Pet chat, which is unavailable on web.
+  bool isSupportedForPetChat({required bool isWeb}) =>
+      !isWeb && isSupportedForLlm;
 }
 
 /// Evaluates device profiles and selects the optimal LLM backend.

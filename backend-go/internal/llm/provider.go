@@ -9,6 +9,7 @@ import (
 	"github.com/firebase/genkit/go/genkit"
 	"github.com/firebase/genkit/go/plugins/compat_oai"
 	"github.com/firebase/genkit/go/plugins/googlegenai"
+	"github.com/openai/openai-go/option"
 
 	"github.com/gaamtachi/advisor/internal/config"
 )
@@ -52,7 +53,11 @@ func (openAIStrategy) newPlugin(operation string, c *config.Config) api.Plugin {
 	if operation == "embed" {
 		return &compat_oai.OpenAICompatible{Provider: operation, APIKey: c.EmbedAPIKey, BaseURL: c.EmbedBaseURL}
 	}
-	return &compat_oai.OpenAICompatible{Provider: operation, APIKey: c.ChatAPIKey, BaseURL: c.ChatBaseURL}
+	plugin := &compat_oai.OpenAICompatible{Provider: operation, APIKey: c.ChatAPIKey, BaseURL: c.ChatBaseURL}
+	if c.LogRawModelOutput {
+		plugin.Opts = []option.RequestOption{option.WithHTTPClient(newResponseCaptureHTTPClient())}
+	}
+	return plugin
 }
 
 func (openAIStrategy) modelName(operation, model string) string {
@@ -93,7 +98,11 @@ func (googleAIStrategy) name() string { return "googleai" }
 func (googleAIStrategy) pluginKey(string) string { return "googleai" }
 
 func (googleAIStrategy) newPlugin(_ string, c *config.Config) api.Plugin {
-	return &googlegenai.GoogleAI{APIKey: c.GeminiAPIKey, BaseURL: c.GeminiBaseURL}
+	plugin := &googlegenai.GoogleAI{APIKey: c.GeminiAPIKey, BaseURL: c.GeminiBaseURL}
+	if c.LogRawModelOutput {
+		plugin.HTTPClient = newResponseCaptureHTTPClient()
+	}
+	return plugin
 }
 
 func (googleAIStrategy) modelName(_ string, model string) string {
