@@ -10,12 +10,14 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/gaamtachi/advisor/internal/backupstore"
 	"github.com/go-sql-driver/mysql"
 )
 
@@ -140,6 +142,12 @@ func (s *Store) EraseSubject(ctx context.Context, subject []byte) error {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck
+	if _, err := tx.ExecContext(ctx, `DELETE FROM advisor_backup_events WHERE subject_hash = ?`, subject); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM advisor_backup_state WHERE subject_hash = ?`, subject); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM advisor_accounts WHERE subject_hash = ?`, subject); err != nil {
 		return err
 	}
@@ -147,6 +155,110 @@ func (s *Store) EraseSubject(ctx context.Context, subject []byte) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (s *Store) PushBackupEvents(ctx context.Context, subject []byte, events []backupstore.Event) (backupstore.PushResult, error) {
+	normalized, err := backupstore.NormalizeEvents(events)
+	if err != nil {
+		return backupstore.PushResult{}, err
+	}
+	if len(normalized) == 0 {
+		return backupstore.PushResult{}, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return backupstore.PushResult{}, err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO advisor_backup_state (subject_hash, last_cursor) VALUES (?, 0)
+		ON DUPLICATE KEY UPDATE last_cursor = last_cursor`, subject); err != nil {
+		return backupstore.PushResult{}, err
+	}
+	var cursor uint64
+	if err := tx.QueryRowContext(ctx,
+		`SELECT last_cursor FROM advisor_backup_state WHERE subject_hash = ? FOR UPDATE`, subject).Scan(&cursor); err != nil {
+		return backupstore.PushResult{}, err
+	}
+	result := backupstore.PushResult{}
+	for _, event := range normalized {
+		var previous []byte
+		err := tx.QueryRowContext(ctx,
+			`SELECT event_payload FROM advisor_backup_events WHERE subject_hash = ? AND event_id = ?`,
+			subject, []byte(event.ID)).Scan(&previous)
+		if err == nil {
+			canonical, normalizeErr := backupstore.NormalizePayload(event.ID, previous)
+			if normalizeErr != nil {
+				return backupstore.PushResult{}, normalizeErr
+			}
+			if !bytes.Equal(canonical, event.Payload) {
+				return backupstore.PushResult{}, backupstore.ErrEventConflict
+			}
+			result.Duplicates++
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return backupstore.PushResult{}, err
+		}
+		if cursor == ^uint64(0) {
+			return backupstore.PushResult{}, backupstore.ErrCursorExhausted
+		}
+		cursor++
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO advisor_backup_events (subject_hash, event_id, cursor, event_payload)
+			VALUES (?, ?, ?, ?)`, subject, []byte(event.ID), cursor, []byte(event.Payload)); err != nil {
+			return backupstore.PushResult{}, err
+		}
+		result.Accepted++
+	}
+	if result.Accepted > 0 {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE advisor_backup_state SET last_cursor = ? WHERE subject_hash = ?`, cursor, subject); err != nil {
+			return backupstore.PushResult{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return backupstore.PushResult{}, err
+	}
+	return result, nil
+}
+
+func (s *Store) PullBackupEvents(ctx context.Context, subject []byte, after uint64, limit int) (backupstore.Page, error) {
+	if limit < 1 || limit > backupstore.MaxEventsPerBatch {
+		return backupstore.Page{}, backupstore.ErrInvalidPageLimit
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT event_id, event_payload, cursor FROM advisor_backup_events
+		WHERE subject_hash = ? AND cursor > ? ORDER BY cursor ASC LIMIT ?`,
+		subject, after, limit+1)
+	if err != nil {
+		return backupstore.Page{}, err
+	}
+	defer rows.Close()
+	page := backupstore.Page{NextCursor: after}
+	for rows.Next() {
+		var id, payload []byte
+		var cursor uint64
+		if err := rows.Scan(&id, &payload, &cursor); err != nil {
+			return backupstore.Page{}, err
+		}
+		if len(page.Events) == limit {
+			page.HasMore = true
+			break
+		}
+		canonical, err := backupstore.NormalizePayload(string(id), payload)
+		if err != nil {
+			return backupstore.Page{}, err
+		}
+		page.Events = append(page.Events, backupstore.StoredEvent{
+			ID: string(id), Payload: canonical, Cursor: cursor,
+		})
+		page.NextCursor = cursor
+	}
+	if err := rows.Err(); err != nil {
+		return backupstore.Page{}, err
+	}
+	return page, nil
 }
 
 func (s *Store) month() time.Time {

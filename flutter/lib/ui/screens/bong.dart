@@ -49,7 +49,7 @@ class PetRoomScreen extends StatelessWidget {
   }
 }
 
-/// Gaâmtachi shop
+/// Shop
 class ShopScreen extends StatelessWidget {
   const ShopScreen({super.key});
 
@@ -57,7 +57,7 @@ class ShopScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
     return WScaffold(
-      title: 'Gaâmtachi shop',
+      title: 'Shop',
       nav: 1,
       children: [
         _featureTabs(2),
@@ -72,7 +72,6 @@ class ShopScreen extends StatelessWidget {
         WShopCard(),
         WNote('Not enough coins? No rush. See how coins work.', tone: 'info'),
         WLink('How coins work', to: R.earnCoins),
-        WS('Only for fun. No limited-time offers. Can\'t pay with money.'),
       ],
     );
   }

@@ -2,8 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaamtachi/domain/events.dart';
 import 'package:gaamtachi/domain/history.dart';
-import 'package:gaamtachi/app/backup_flags.dart';
-import 'package:gaamtachi/data/backup/backup_provider.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/services/reminder_planner.dart';
 import 'package:gaamtachi/services/reminder_scheduler.dart';
@@ -11,38 +9,73 @@ import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
 import 'package:gaamtachi/ui/screens/settings.dart';
 
-import 'support/backup_support.dart';
-
-Widget host(AppStore s, Widget child) => StoreScope(
-  store: s,
-  child: LangScope(
-    lang: AppLang.en,
-    child: MaterialApp(
-      home: Scaffold(body: SingleChildScrollView(child: child)),
+Widget host(AppStore s, Widget child) {
+  L10n.lang = AppLang.en;
+  return StoreScope(
+    store: s,
+    child: LangScope(
+      lang: AppLang.en,
+      child: MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: child)),
+      ),
     ),
-  ),
-);
+  );
+}
 
-Widget fullScreenHost(AppStore s, Widget child) => StoreScope(
-  store: s,
-  child: LangScope(
-    lang: AppLang.en,
-    child: MaterialApp(home: child),
-  ),
-);
+Widget fullScreenHost(AppStore s, Widget child) {
+  L10n.lang = AppLang.en;
+  return StoreScope(
+    store: s,
+    child: LangScope(
+      lang: AppLang.en,
+      child: MaterialApp(home: child),
+    ),
+  );
+}
 
 void main() {
+  testWidgets('privacy switch defaults are correct', (t) async {
+    final store = AppStore(seedDemo: false);
+    await t.pumpWidget(fullScreenHost(store, const PrivacyScreen()));
+
+    final hideSwitch = find.ancestor(
+      of: find.text('Hide the app when I leave it'),
+      matching: find.byType(SwitchListTile),
+    );
+    expect(t.widget<SwitchListTile>(hideSwitch).value, isFalse);
+    expect(find.text('Pet sounds and voice'), findsNothing);
+
+    store.dispose();
+  });
+
+  testWidgets('settings hides account deletion and history, and renames pet', (
+    t,
+  ) async {
+    final store = AppStore(seedDemo: false);
+    await t.pumpWidget(fullScreenHost(store, const SettingsScreen()));
+
+    expect(find.text('Change pet'), findsOneWidget);
+    expect(find.text('Change animal or name'), findsNothing);
+    expect(find.text('My history and settings'), findsNothing);
+    expect(find.text('Delete my account and data'), findsNothing);
+    await t.scrollUntilVisible(
+      find.text('Log out'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Log out'), findsOneWidget);
+    store.dispose();
+  });
+
   group('consent history', () {
     test('lists changes newest first, with no text', () {
       final s = AppStore(seedDemo: false);
-      s.setConsent('backup', true);
       s.setConsent('advisor', true);
       s.setConsent('advisor', false);
       final h = s.consentHistory;
       expect(h.map((c) => '${c.scope}:${c.agreed}').toList(), [
         'advisor:false',
         'advisor:true',
-        'backup:true',
       ]);
       expect(s.consentNow('advisor'), false);
       expect(s.consentNow('humanReview'), isNull);
@@ -53,8 +86,14 @@ void main() {
 
     testWidgets('shows what was agreed and a log', (t) async {
       final s = AppStore(seedDemo: false);
+      s.setLanguage(AppLang.en);
+      s.setConsent(
+        'backup',
+        true,
+      ); // Simulate a legacy provider-backup consent event.
       s.setConsent('advisor', true);
       await t.pumpWidget(host(s, const WConsentHistory()));
+      expect(find.text('Backup'), findsNothing);
       expect(find.textContaining('Agreed'), findsWidgets);
       expect(find.text('Asked each time'), findsOneWidget);
       expect(find.textContaining('You agreed: AI Advisor'), findsOneWidget);
@@ -65,49 +104,36 @@ void main() {
     });
   });
 
-  testWidgets('Settings and Privacy expose backup controls only when enabled', (
+  testWidgets('Settings and Privacy have no cloud-provider backup controls', (
     t,
   ) async {
-    final phone = Phone(InMemoryBackupProvider());
-    final store = AppStore(
-      repo: phone.repo,
-      backup: phone.service,
-      backupChoices: const [BackupProviderKind.drive],
-      seedDemo: false,
-    );
-
-    expect(store.backupAvailable, kBackupEnabled);
+    final store = AppStore(seedDemo: false);
     await t.pumpWidget(fullScreenHost(store, const SettingsScreen()));
-    if (kBackupEnabled) {
-      await t.scrollUntilVisible(
-        find.text('Backup'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
+    for (final label in [
+      'How Gaâmtachi works',
+      'Consent history',
+      'What Gaâmtachi remembers',
+      'AI Advisor',
+      'What the Advisor remembers',
+      'Phone performance',
+    ]) {
+      expect(find.text(label), findsNothing);
     }
-    expect(find.text('Backup'), kBackupEnabled ? findsOneWidget : findsNothing);
-    expect(
-      find.text('My devices'),
-      kBackupEnabled ? findsOneWidget : findsNothing,
-    );
+    expect(find.text('Backup'), findsNothing);
+    expect(find.text('My devices'), findsNothing);
 
+    store.setSetting('widget', false);
     await t.pumpWidget(fullScreenHost(store, const PrivacyScreen()));
-    if (kBackupEnabled) {
-      await t.scrollUntilVisible(
-        find.text('Encrypted backup'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-    }
-    expect(
-      find.text('Encrypted backup'),
-      kBackupEnabled ? findsOneWidget : findsNothing,
-    );
+    expect(store.widgetEnabled, isTrue);
+    expect(find.text('Home-screen widget'), findsNothing);
+    expect(find.text('Add the widget'), findsNothing);
+    expect(find.text('Encrypted backup'), findsNothing);
+    expect(find.text('Sends my reminders'), findsOneWidget);
 
     store.dispose();
   });
 
-  group('how firm Gaâmtachi is', () {
+  group('pet settings', () {
     test('standard unless changed, and bad values are ignored', () {
       final s = AppStore(seedDemo: false);
       expect(s.petTone, 'standard');
@@ -155,6 +181,31 @@ void main() {
       await t.pump();
       expect(s.petTone, 'gentle');
     });
+
+    testWidgets('includes pet sounds and voice without the old explanation', (
+      t,
+    ) async {
+      final s = AppStore(seedDemo: false);
+      await t.pumpWidget(fullScreenHost(s, const PetToneScreen()));
+
+      final soundsSwitch = find.ancestor(
+        of: find.text('Pet sounds and voice'),
+        matching: find.byType(SwitchListTile),
+      );
+      expect(find.text('Pet settings'), findsWidgets);
+      expect(t.widget<SwitchListTile>(soundsSwitch).value, isTrue);
+      expect(find.text('On by default'), findsOneWidget);
+      expect(
+        find.text(
+          'This only changes the extra nudges. The reminder at dose time is always sent.',
+        ),
+        findsNothing,
+      );
+
+      await t.tap(soundsSwitch);
+      await t.pump();
+      expect(s.p.settings['petSounds'], isFalse);
+    });
   });
 
   group('journey', () {
@@ -169,13 +220,7 @@ void main() {
     });
   });
 
-  group('backup line and log out', () {
-    test('backup status', () {
-      final s = AppStore(seedDemo: false);
-      expect(s.backupIsOn, isFalse);
-      expect(s.backupStatus, 'Off');
-    });
-
+  group('account status and log out', () {
     test('log out erases this phone and goes to the first screen', () async {
       final s = AppStore(seedDemo: false);
       s.drafts['alias'] = 'An';
@@ -185,10 +230,12 @@ void main() {
       expect(s.log, isEmpty);
     });
 
-    testWidgets('the log out screen warns when there is no backup', (t) async {
+    testWidgets('the log out screen only shows the log out button', (t) async {
       final s = AppStore(seedDemo: false);
-      await t.pumpWidget(host(s, const WLogOut()));
-      expect(find.textContaining('cannot be restored'), findsOneWidget);
+      await t.pumpWidget(fullScreenHost(s, const LogOutScreen()));
+      expect(find.text('Log out'), findsOneWidget);
+      expect(find.textContaining('cannot be restored'), findsNothing);
+      expect(find.text('Cancel'), findsNothing);
     });
   });
 }

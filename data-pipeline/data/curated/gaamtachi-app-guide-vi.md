@@ -1,6 +1,6 @@
 ---
 title: Hướng dẫn sử dụng ứng dụng Gaâmtachi — Tiếng Việt
-version: 1.2
+version: 1.4
 language: vi
 doc_type: education
 category: app_guide
@@ -12,11 +12,11 @@ Tài liệu này giải thích các nút và cách tìm tính năng trong ứng 
 
 ## Bắt đầu sử dụng như thế nào?
 
-Ở màn hình Welcome (Chào mừng), hãy làm theo hướng dẫn đăng nhập. Khi bắt đầu sử dụng, hãy chọn chó con hoặc mèo con, đặt tên, rồi đọc hoặc bỏ qua phần giới thiệu ba màn hình.
+Ở màn hình Welcome (Chào mừng), hãy đăng nhập, sau đó chọn chó con hoặc mèo con và đặt tên. Sau đó ứng dụng chuyển thẳng đến Home; không còn phần giới thiệu ba màn hình. Cài đặt mới mặc định dùng Tiếng Việt. Để chuyển sang English, vào **Settings > Language**.
 
 ## Các mục chính của ứng dụng nằm ở đâu?
 
-Thanh điều hướng dưới cùng có Home (Trang chủ), Gaâmtachi, Check-in (Hỏi thăm) và Settings (Cài đặt). Trong mục Gaâmtachi, các thẻ mở Room (Phòng), Chat (Trò chuyện), Shop (Cửa hàng) và Rewards (Phần thưởng). Nút I need help (Tôi cần giúp đỡ) xuất hiện ở Home và một số màn hình khác; nút này mở thẻ trợ giúp cùng các lựa chọn phòng khám hoặc đường dây nóng.
+Thanh điều hướng dưới cùng có Home (Trang chủ), Gaâmtachi, Check-in (Hỏi thăm) và Settings (Cài đặt). Trong mục Gaâmtachi, các thẻ mở Room (Phòng), Chat (Trò chuyện), Shop (Cửa hàng) và Rewards (Phần thưởng). Nút I need help (Tôi cần giúp đỡ) xuất hiện ở Home và một số màn hình khác; nút này mở màn hình Help với hướng dẫn cố định và các lựa chọn phòng khám hoặc đường dây nóng.
 
 ## Thiết lập lịch PrEP như thế nào?
 
@@ -36,11 +36,11 @@ Từ Home, mở **My PrEP: edit, pause or stop** (PrEP của tôi: sửa, tạm 
 
 ## Ghi ngày xét nghiệm, nhận thêm thuốc và xem lịch sử thế nào?
 
-Chọn **I had an HIV test** (Tôi đã xét nghiệm HIV) để lưu ngày xét nghiệm và, nếu muốn, bật lời nhắc. Gaâmtachi không hỏi hoặc lưu kết quả xét nghiệm. Ở Home, chọn **I picked up more pills** (Tôi đã nhận thêm thuốc) để cộng số thuốc vào lượng còn lại. Để xem tóm tắt chỉ đọc về ngày xét nghiệm, lần nhận thuốc và cài đặt hiện tại, vào **Settings > My history and settings** (Cài đặt > Lịch sử và cài đặt của tôi).
+Chọn **I had an HIV test** (Tôi đã xét nghiệm HIV) để lưu ngày xét nghiệm và, nếu muốn, bật lời nhắc. Gaâmtachi không hỏi hoặc lưu kết quả xét nghiệm. Ở Home, chọn **I picked up more pills** (Tôi đã nhận thêm thuốc) để cộng số thuốc vào lượng còn lại. Để xem lịch hiện tại, vào **Settings > My schedule** (Cài đặt > Lịch của tôi). Menu Settings hiện không có màn hình tóm tắt lịch sử.
 
 ## Tìm trợ giúp hoặc phòng khám ở đâu?
 
-Chạm **I need help** (Tôi cần giúp đỡ) trên màn hình có nút này, rồi chọn chủ đề phù hợp. Thẻ hiển thị thông tin cố định và có thể đưa ra lựa chọn gọi cấp cứu, đường dây nóng, xem danh sách phòng khám hoặc ẩn màn hình sức khỏe. **Find my clinic** (Tìm phòng khám của tôi) mở danh sách đã lưu, có thông tin dịch vụ và nút gọi; danh sách không tìm theo vị trí. Thông tin có thể cũ, nên hãy gọi trước khi đến. Nếu đang gặp nguy hiểm khẩn cấp, dùng lựa chọn cấp cứu hiển thị trong ứng dụng hoặc gọi dịch vụ cấp cứu tại nơi bạn ở.
+Chạm **I need help** (Tôi cần giúp đỡ) trên màn hình có nút này, rồi chọn chủ đề phù hợp trong màn hình Help. Màn hình hiển thị thông tin cố định và có thể đưa ra lựa chọn gọi cấp cứu, đường dây nóng, xem danh sách phòng khám hoặc ẩn màn hình sức khỏe. **Find my clinic** (Tìm phòng khám của tôi) mở danh sách đã lưu, có thông tin dịch vụ và nút gọi; danh sách không tìm theo vị trí. Thông tin có thể cũ, nên hãy gọi trước khi đến. Nếu đang gặp nguy hiểm khẩn cấp, dùng lựa chọn cấp cứu hiển thị trong ứng dụng hoặc gọi dịch vụ cấp cứu tại nơi bạn ở.
 
 ## Tìm FAQ và hỏi Gaâmtachi như thế nào?
 
@@ -52,11 +52,11 @@ Chạm **Check-in** (Hỏi thăm) ở thanh điều hướng dưới cùng, ch�
 
 ## Có thể làm gì trong Phòng, Cửa hàng và Phần thưởng?
 
-Trong **Room** (Phòng), bạn có thể ghé thăm thú cưng, mở thẻ kiến thức hoặc chơi **Catch the stars** (Bắt sao). Để đổi thú cưng hoặc tên, vào **Settings > Change animal or name** (Cài đặt > Đổi con vật hoặc tên); thao tác này không thay đổi lịch, xu hay lịch sử. Các thẻ trong **Shop** (Cửa hàng) có vật phẩm trang trí cho thú cưng và căn phòng; chọn vật phẩm để xem giá bằng xu. Ứng dụng cho biết mua sắm chỉ dùng xu, không dùng tiền và không bán vật phẩm liên quan đến sức khỏe. **Rewards** (Phần thưởng) hiển thị xu, tiến trình và lượt bảo vệ chuỗi. Xu không thay đổi phác đồ hoặc thể hiện lợi ích y tế.
+Trong **Room** (Phòng), bạn có thể ghé thăm thú cưng, mở thẻ kiến thức hoặc chơi **Catch the stars** (Bắt sao). Để đổi thú cưng hoặc tên, vào **Settings > Change pet** (Cài đặt > Đổi thú cưng); thao tác này không thay đổi lịch hoặc xu. Đổi giọng điệu của thú cưng trong **Settings > Pet settings** (Cài đặt > Cài đặt thú cưng). Âm thanh và giọng nói của thú cưng được bật mặc định và có thể tắt trong **Privacy and reminders** (Riêng tư và nhắc nhở). **Shop** (Cửa hàng) có vật phẩm trang trí cho thú cưng và căn phòng; chọn vật phẩm để xem giá bằng xu. Mua sắm chỉ dùng xu, không dùng tiền và không có vật phẩm liên quan đến sức khỏe. **Rewards** (Phần thưởng) hiển thị xu, tiến trình và lượt bảo vệ chuỗi. Xu không thay đổi phác đồ hoặc thể hiện lợi ích y tế.
 
 ## Đổi ngôn ngữ, lời nhắc hoặc cài đặt riêng tư ở đâu?
 
-Vào **Settings > Language** (Cài đặt > Ngôn ngữ) để chọn English hoặc Tiếng Việt; mục **Appearance** (Giao diện) có chế độ theo hệ thống, sáng hoặc tối. Trong **Privacy and reminders** (Riêng tư và nhắc nhở), bạn có thể sửa câu chữ lời nhắc trung tính, ẩn ứng dụng khi chuyển sang ứng dụng khác, và quản lý tiện ích màn hình chính trên thiết bị hỗ trợ, âm thanh và khóa PIN. Để ẩn nhanh, Home có mục **Hide the health screens** (Ẩn các màn hình sức khỏe); bạn cũng có thể đặt mã PIN chỉ mở phòng thú cưng trong phần cài đặt PIN. Biểu cảm thú cưng trên tiện ích có thể cho người khác biết bạn uống trễ hoặc bỏ lỡ liều; hãy cân nhắc ai có thể nhìn thấy điện thoại trước khi bật. Phần giới thiệu cho biết liều thuốc, xét nghiệm và ghi chú được lưu mã hóa trên điện thoại; ứng dụng không yêu cầu kết quả xét nghiệm. **Log out** (Đăng xuất) xóa dữ liệu trên điện thoại; **Delete my account and data** (Xóa tài khoản và dữ liệu) là thao tác riêng, hãy đọc kỹ nội dung xác nhận. Mở **Settings > My history and settings** (Cài đặt > Lịch sử và cài đặt của tôi) để xem tóm tắt chỉ đọc về ngày xét nghiệm, lần nhận thuốc và cài đặt hiện tại.
+Vào **Settings > Language** (Cài đặt > Ngôn ngữ) để chọn English hoặc Tiếng Việt; cài đặt mới mặc định dùng Tiếng Việt. Mục **Appearance** (Giao diện) có chế độ theo hệ thống, sáng hoặc tối. Trong **Privacy and reminders** (Riêng tư và nhắc nhở), bạn có thể sửa câu chữ lời nhắc trung tính, quản lý khóa PIN và chọn có ẩn ứng dụng khi rời đi hay không; tính năng ẩn ứng dụng mặc định tắt. Âm thanh và giọng nói của thú cưng mặc định bật và có thể tắt tại đây. Nếu thêm tiện ích Gaâmtachi bằng bộ chọn tiện ích trên điện thoại, biểu cảm thú cưng có thể phản ánh thời điểm uống thuốc; Settings không có nút bật/tắt hay hướng dẫn cài tiện ích, nên hãy cân nhắc ai có thể nhìn thấy điện thoại. Ứng dụng lưu dữ liệu sự kiện trên điện thoại dưới dạng mã hóa và không yêu cầu kết quả xét nghiệm. **Log out** (Đăng xuất) thử đồng bộ lịch sử tài khoản rồi xóa dữ liệu trên điện thoại. Nếu đồng bộ thất bại, bạn có thể thử lại hoặc chọn tiếp tục đăng xuất. Ứng dụng không mã hóa đầu cuối bản sao trên máy chủ. Menu Settings hiện không có mục **Delete my account and data** (Xóa tài khoản và dữ liệu).
 
 ## Gaâmtachi có chọn phác đồ hoặc giải thích triệu chứng không?
 

@@ -9,11 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/genkit"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -105,6 +108,21 @@ func (e *generationFailure) Unwrap() error {
 
 func (e *generationFailure) GenerationBoundary() string {
 	return e.boundary
+}
+
+func (e *generationFailure) RetryableGeneration() bool {
+	if e.boundary != "model_call" {
+		return false
+	}
+	if e.providerHTTPStatus == http.StatusTooManyRequests || e.providerHTTPStatus >= 500 && e.providerHTTPStatus < 600 {
+		return true
+	}
+	switch status.Code(e.cause) {
+	case codes.Unavailable, codes.ResourceExhausted:
+		return true
+	default:
+		return false
+	}
 }
 
 func (e *generationFailure) GenerationLogAttrs() []any {

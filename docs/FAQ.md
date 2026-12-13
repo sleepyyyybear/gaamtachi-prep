@@ -6,11 +6,11 @@ Gaâmtachi is a free, non-profit mobile app that supports PrEP adherence through
 
 ## Is local AI Chat available in every build?
 
-There is no build-time alpha switch. Pet Chat setup is offered on devices that meet the local inference hardware requirements; the app verifies or downloads its models only after the user selects Pet Chat. See the [local AI setup guide](local_ai_alpha.md) for details.
+There is no build-time alpha switch. Pet Chat is offered only when the device meets the local inference hardware requirements and the app is not running on web. On eligible devices, setup begins only after the user chooses Gaâmtachi in the chat model picker and confirms the warning. See the [local AI setup guide](local_ai_alpha.md) for details.
 
 ## What happens if this device cannot run local Chat?
 
-FAQs remain available in their existing in-app tab. They do not start local-chat model setup or automatically switch to a cloud conversation.
+The chat model picker is hidden and Pet setup cannot start. The Chat tab remains in AI Advisor mode, subject to the Advisor's separate consent and network requirements; the separate FAQs tab remains available and does not initialize local models.
 
 ## Where can I find answers to health questions?
 
@@ -24,7 +24,7 @@ For implementation details, see [`FaqEntry`](../flutter/lib/content/faq_entry.da
 
 ## Is the AI Advisor the same as local Chat?
 
-No. The AI Advisor is a separate, optional feature with its own opt-in. Choosing the FAQ tab or using a device that cannot run local Chat does not automatically start an Advisor conversation.
+No. The AI Advisor and on-device Gaâmtachi Chat are separate modes. AI Advisor is the default chat mode and remains available when Pet Chat is unsupported; its separate consent and network requirements still apply. The model picker is only shown when Pet Chat can run.
 
 ## How are remote Advisor questions screened?
 

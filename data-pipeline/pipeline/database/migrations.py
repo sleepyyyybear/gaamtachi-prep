@@ -28,6 +28,7 @@ class ColumnSpec:
     fsp: int | None = None
     default: str | None = None
     collation: str | None = None
+    unsigned: bool = False
 
 
 @dataclass(frozen=True)
@@ -48,8 +49,9 @@ def _column(
     fsp=None,
     default=None,
     collation=None,
+    unsigned=False,
 ):
-    return ColumnSpec(type_name, nullable, length, fsp, default, collation)
+    return ColumnSpec(type_name, nullable, length, fsp, default, collation, unsigned)
 
 
 SCHEMA = {
@@ -137,6 +139,34 @@ SCHEMA = {
             ),
         ),
     ),
+    "advisor_backup_state": TableSpec(
+        columns={
+            "subject_hash": _column("VARBINARY", length=64),
+            "last_cursor": _column("BIGINT", default="0", unsigned=True),
+        },
+        primary_key=("subject_hash",),
+    ),
+    "advisor_backup_events": TableSpec(
+        columns={
+            "subject_hash": _column("VARBINARY", length=64),
+            "event_id": _column("VARBINARY", length=256),
+            "cursor": _column("BIGINT", unsigned=True),
+            "event_payload": _column("JSON"),
+            "created_at": _column("DATETIME", fsp=6, default="CURRENT_TIMESTAMP(6)"),
+        },
+        primary_key=("subject_hash", "event_id"),
+        unique_constraints=(
+            ("advisor_backup_events_subject_cursor_uq", ("subject_hash", "cursor")),
+        ),
+        indexes=(
+            ("advisor_backup_events_page_idx", ("subject_hash", "cursor")),
+        ),
+    ),
+}
+
+GOOSE_V3_SCHEMA = {
+    name: table for name, table in SCHEMA.items()
+    if name not in {"advisor_backup_state", "advisor_backup_events"}
 }
 
 
@@ -164,6 +194,8 @@ def _type_matches(actual, expected):
         return False
     if expected.fsp is not None and getattr(actual, "fsp", None) != expected.fsp:
         return False
+    if bool(getattr(actual, "unsigned", False)) != expected.unsigned:
+        return False
     return True
 
 
@@ -172,11 +204,11 @@ def validate_goose_schema(connection: Connection, inspector=None) -> None:
     inspector = inspector or inspect(connection)
     problems = []
     existing_tables = set(inspector.get_table_names())
-    missing_tables = set(SCHEMA) - existing_tables
+    missing_tables = set(GOOSE_V3_SCHEMA) - existing_tables
     if missing_tables:
         problems.append(f"missing tables: {', '.join(sorted(missing_tables))}")
 
-    for table_name, table_spec in SCHEMA.items():
+    for table_name, table_spec in GOOSE_V3_SCHEMA.items():
         if table_name not in existing_tables:
             continue
         actual_columns = {column["name"]: column for column in inspector.get_columns(table_name)}

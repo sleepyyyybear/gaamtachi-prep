@@ -4,8 +4,8 @@ import 'dart:math';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Where the PIN's salt, hash and wrong-try counter are kept. Never the event log,
-/// never the backup: a PIN belongs to this phone only.
+/// Where the PIN's salt, hash and wrong-try counter are kept. Never in event history;
+/// a PIN belongs to this phone only.
 abstract class PinStorage {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
@@ -25,16 +25,20 @@ class MemoryPinStorage implements PinStorage {
 /// The platform keystore, this device only.
 class SecurePinStorage implements PinStorage {
   SecurePinStorage({FlutterSecureStorage? storage})
-      : _s = storage ??
-            const FlutterSecureStorage(
-              aOptions: AndroidOptions.defaultOptions,
-              iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
-            );
+    : _s =
+          storage ??
+          const FlutterSecureStorage(
+            aOptions: AndroidOptions.defaultOptions,
+            iOptions: IOSOptions(
+              accessibility: KeychainAccessibility.first_unlock_this_device,
+            ),
+          );
   final FlutterSecureStorage _s;
   @override
   Future<String?> read(String key) => _s.read(key: key);
   @override
-  Future<void> write(String key, String value) => _s.write(key: key, value: value);
+  Future<void> write(String key, String value) =>
+      _s.write(key: key, value: value);
   @override
   Future<void> delete(String key) => _s.delete(key: key);
 }
@@ -42,7 +46,11 @@ class SecurePinStorage implements PinStorage {
 enum PinOutcome { ok, wrong, waiting }
 
 class PinCheck {
-  const PinCheck(this.outcome, {this.waitLeft = Duration.zero, this.triesLeft = 0});
+  const PinCheck(
+    this.outcome, {
+    this.waitLeft = Duration.zero,
+    this.triesLeft = 0,
+  });
   final PinOutcome outcome;
 
   /// When [outcome] is waiting: how long until the next try is allowed.
@@ -59,10 +67,15 @@ class PinCheck {
 /// What it is and is not: the PIN is stored as a salted hash in the keystore and wrong
 /// tries make the app wait longer each time. It is a door lock for someone holding the
 /// unlocked phone. It is not strong against someone who can read the phone's storage
-/// (a short PIN has few combinations), and the data itself is protected by the password.
+/// (a short PIN has few combinations), and the data itself is protected by SQLCipher.
 class PinGuard {
-  PinGuard(this.storage, {this.iterations = 60000, this.freeTries = 5, this.prefix = 'pin', Random? random})
-      : _rnd = random ?? Random.secure();
+  PinGuard(
+    this.storage, {
+    this.iterations = 60000,
+    this.freeTries = 5,
+    this.prefix = 'pin',
+    Random? random,
+  }) : _rnd = random ?? Random.secure();
 
   final PinStorage storage;
   final int iterations;
@@ -88,8 +101,10 @@ class PinGuard {
   static String? problem(String? pin) {
     final p = pin ?? '';
     if (!RegExp(r'^\d+$').hasMatch(p)) return 'Use digits only.';
-    if (p.length < minLength || p.length > maxLength) return 'Use 4 to 6 digits.';
-    if (RegExp(r'^(\d)\1+$').hasMatch(p)) return 'That PIN is too easy to guess.';
+    if (p.length < minLength || p.length > maxLength)
+      return 'Use 4 to 6 digits.';
+    if (RegExp(r'^(\d)\1+$').hasMatch(p))
+      return 'That PIN is too easy to guess.';
     const run = '0123456789012345678909876543210987654321';
     if (run.contains(p)) return 'That PIN is too easy to guess.';
     return null;
@@ -98,8 +113,11 @@ class PinGuard {
   Future<bool> get hasPin async => (await storage.read(_hash)) != null;
 
   Future<List<int>> _derive(String pin, List<int> salt) async {
-    final k = await Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: iterations, bits: 256)
-        .deriveKeyFromPassword(password: pin, nonce: salt);
+    final k = await Pbkdf2(
+      macAlgorithm: Hmac.sha256(),
+      iterations: iterations,
+      bits: 256,
+    ).deriveKeyFromPassword(password: pin, nonce: salt);
     return k.extractBytes();
   }
 
@@ -121,7 +139,8 @@ class PinGuard {
 
   Future<PinCheck> check(String pin, DateTime now) async {
     final wait = await waitLeft(now);
-    if (wait > Duration.zero) return PinCheck(PinOutcome.waiting, waitLeft: wait);
+    if (wait > Duration.zero)
+      return PinCheck(PinOutcome.waiting, waitLeft: wait);
     final h = await storage.read(_hash);
     final s = await storage.read(_salt);
     if (h == null || s == null) return const PinCheck(PinOutcome.wrong);

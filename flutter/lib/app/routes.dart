@@ -4,10 +4,6 @@ class R {
   static const String login = '/login';
   static const String main = '/main';
   static const String companion = '/companion';
-  static const String restore = '/restore';
-  static const String intro1 = '/intro1';
-  static const String intro2 = '/intro2';
-  static const String intro3 = '/intro3';
   static const String homeNew = '/homeNew';
   static const String setupRegimen = '/setupRegimen';
   static const String setupPill = '/setupPill';
@@ -46,7 +42,6 @@ class R {
   static const String ask = '/ask';
   static const String askListening = '/askListening';
   static const String askOffline = '/askOffline';
-  static const String advisorConsent = '/advisorConsent';
   static const String advisorChat = '/advisorChat';
   static const String advisorOffline = '/advisorOffline';
   static const String petRoom = '/petRoom';
@@ -65,9 +60,6 @@ class R {
   static const String petMemory = '/petMemory';
   static const String advisorMemory = '/advisorMemory';
   static const String performance = '/performance';
-  static const String devices = '/devices';
-  static const String backup = '/backup';
-  static const String backupKey = '/backupKey';
   static const String petTone = '/petTone';
   static const String logOut = '/logOut';
   static const String language = '/language';

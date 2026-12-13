@@ -7,9 +7,9 @@ import 'package:gaamtachi/store/app_store.dart';
 void main() {
   group('AppStore widget methods', () {
     group('widgetEnabled getter', () {
-      test('returns false by default', () {
+      test('is enabled by default', () {
         final store = AppStore(seedDemo: false);
-        expect(store.widgetEnabled, isFalse);
+        expect(store.widgetEnabled, isTrue);
       });
 
       test('returns true when widget setting is true', () {
@@ -18,22 +18,22 @@ void main() {
         expect(store.widgetEnabled, isTrue);
       });
 
-      test('returns false when widget setting is null', () {
+      test('stays enabled when widget setting is null', () {
         final store = AppStore(seedDemo: false);
         // Don't set the widget setting at all
-        expect(store.widgetEnabled, isFalse);
+        expect(store.widgetEnabled, isTrue);
       });
 
-      test('returns false when widget setting is false', () {
+      test('stays enabled when widget setting is false', () {
         final store = AppStore(seedDemo: false);
         store.setSetting('widget', false);
-        expect(store.widgetEnabled, isFalse);
+        expect(store.widgetEnabled, isTrue);
       });
 
-      test('returns false when widget setting is not a boolean', () {
+      test('stays enabled when widget setting is not a boolean', () {
         final store = AppStore(seedDemo: false);
         store.setSetting('widget', 'not_a_boolean');
-        expect(store.widgetEnabled, isFalse);
+        expect(store.widgetEnabled, isTrue);
       });
     });
 
@@ -160,14 +160,14 @@ void main() {
         );
         store.register();
         store.startDaily();
-        
+
         // Initially dose due → happy
         expect(store.widgetMood, 'happy');
-        
+
         // Advance to waiting → waiting
         store.advance(const Duration(hours: 5));
         expect(store.widgetMood, 'waiting');
-        
+
         // Log dose → happy again
         store.logDose();
         expect(store.widgetMood, 'happy');
@@ -177,41 +177,41 @@ void main() {
     group('setWidgetEnabled method', () {
       test('enables widget and calls refresh', () async {
         final store = AppStore(seedDemo: false);
-        expect(store.widgetEnabled, isFalse);
-        
+        expect(store.widgetEnabled, isTrue);
+
         await store.setWidgetEnabled(true);
         expect(store.widgetEnabled, isTrue);
       });
 
-      test('disables widget', () async {
+      test('cannot disable the always-on widget', () async {
         final store = AppStore(seedDemo: false);
         await store.setWidgetEnabled(true);
         expect(store.widgetEnabled, isTrue);
-        
+
         await store.setWidgetEnabled(false);
-        expect(store.widgetEnabled, isFalse);
+        expect(store.widgetEnabled, isTrue);
       });
 
       test('toggles widget multiple times', () async {
         final store = AppStore(seedDemo: false);
-        
+
         await store.setWidgetEnabled(true);
         expect(store.widgetEnabled, isTrue);
-        
+
         await store.setWidgetEnabled(false);
-        expect(store.widgetEnabled, isFalse);
-        
+        expect(store.widgetEnabled, isTrue);
+
         await store.setWidgetEnabled(true);
         expect(store.widgetEnabled, isTrue);
       });
     });
 
     group('refreshWidget method', () {
-      test('does nothing when widget is disabled', () async {
+      test('refreshes while the widget is always on', () async {
         final store = AppStore(seedDemo: false);
-        expect(store.widgetEnabled, isFalse);
-        
-        // Should not throw even when widget is disabled
+        expect(store.widgetEnabled, isTrue);
+
+        // Should not throw
         await store.refreshWidget();
       });
 
@@ -219,7 +219,7 @@ void main() {
         final store = AppStore(seedDemo: false);
         await store.setWidgetEnabled(true);
         expect(store.widgetEnabled, isTrue);
-        
+
         // Should not throw
         await store.refreshWidget();
       });
@@ -227,11 +227,11 @@ void main() {
       test('refreshes after species change', () async {
         final store = AppStore(seedDemo: false);
         await store.setWidgetEnabled(true);
-        
+
         // Change species
         store.setPetSpecies(PetSpecies.cat);
         expect(store.petSpecies, PetSpecies.cat);
-        
+
         // Refresh should work with new species
         await store.refreshWidget();
       });
@@ -239,11 +239,11 @@ void main() {
       test('refreshes after language change', () async {
         final store = AppStore(seedDemo: false);
         await store.setWidgetEnabled(true);
-        
+
         // Change language
         store.setLanguage(AppLang.vi);
         expect(store.lang, AppLang.vi);
-        
+
         // Refresh should work with new language
         await store.refreshWidget();
       });
@@ -253,7 +253,7 @@ void main() {
       test('refreshes after setCompanion', () async {
         final store = AppStore(seedDemo: false);
         await store.setWidgetEnabled(true);
-        
+
         // Set companion should trigger refresh
         store.setCompanion(PetSpecies.cat, 'Buddy');
         expect(store.petSpecies, PetSpecies.cat);
@@ -262,7 +262,7 @@ void main() {
       test('refreshes after setPetSpecies', () async {
         final store = AppStore(seedDemo: false);
         await store.setWidgetEnabled(true);
-        
+
         // Change species should trigger refresh
         store.setPetSpecies(PetSpecies.dog);
         expect(store.petSpecies, PetSpecies.dog);
@@ -271,7 +271,7 @@ void main() {
       test('refreshes after setLanguage', () async {
         final store = AppStore(seedDemo: false);
         await store.setWidgetEnabled(true);
-        
+
         // Change language should trigger refresh
         store.setLanguage(AppLang.vi);
         expect(store.lang, AppLang.vi);
@@ -285,7 +285,7 @@ void main() {
         store.register();
         store.startDaily();
         await store.setWidgetEnabled(true);
-        
+
         // Log dose should trigger refresh
         store.logDose();
         expect(store.widgetMood, 'happy');
@@ -299,7 +299,7 @@ void main() {
         store.register();
         store.startDaily();
         await store.setWidgetEnabled(true);
-        
+
         // Skip dose should trigger refresh
         store.skipDose();
         expect(store.widgetMood, 'happy');
@@ -320,6 +320,7 @@ void main() {
 
       test('uses correct locale string for English', () {
         final store = AppStore(seedDemo: false);
+        store.setLanguage(AppLang.en);
         expect(store.lang, AppLang.en);
       });
 
@@ -346,7 +347,7 @@ void main() {
     group('widget edge cases', () {
       test('widget works with demo data', () {
         final store = AppStore(seedDemo: true);
-        expect(store.widgetEnabled, isFalse); // Off by default even in demo
+        expect(store.widgetEnabled, isTrue);
         expect(store.widgetMood, 'happy'); // Demo has doses due
       });
 
@@ -390,21 +391,27 @@ void main() {
         ];
 
         // Verify the counts match the enum
-        expect(happyStates.length + waitingStates.length, HomeState.values.length);
-        expect({...happyStates, ...waitingStates}.length, HomeState.values.length);
+        expect(
+          happyStates.length + waitingStates.length,
+          HomeState.values.length,
+        );
+        expect(
+          {...happyStates, ...waitingStates}.length,
+          HomeState.values.length,
+        );
       });
 
       test('widget state persists across store operations', () async {
         final store = AppStore(seedDemo: false);
-        
+
         // Enable widget
         await store.setWidgetEnabled(true);
         expect(store.widgetEnabled, isTrue);
-        
+
         // Perform various operations
         store.setPetSpecies(PetSpecies.cat);
         store.setLanguage(AppLang.vi);
-        
+
         // Widget should still be enabled
         expect(store.widgetEnabled, isTrue);
       });

@@ -6,14 +6,15 @@ import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/services/home_widget_service.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
+import 'package:gaamtachi/ui/screens/settings.dart';
 
 Widget host(AppStore s, Widget child) => StoreScope(
-      store: s,
-      child: LangScope(
-        lang: AppLang.en,
-        child: MaterialApp(home: Scaffold(body: SingleChildScrollView(child: child))),
-      ),
-    );
+  store: s,
+  child: LangScope(
+    lang: AppLang.en,
+    child: MaterialApp(home: child),
+  ),
+);
 
 void main() {
   group('widget service pure logic', () {
@@ -37,41 +38,69 @@ void main() {
     });
 
     test('petImageName returns correct asset name', () {
-      expect(HomeWidgetService.petImageName('dog', 'happy'), 'widget_pet_dog_happy');
-      expect(HomeWidgetService.petImageName('cat', 'happy'), 'widget_pet_cat_happy');
-      expect(HomeWidgetService.petImageName('dog', 'waiting'), 'widget_pet_dog_waiting');
-      expect(HomeWidgetService.petImageName('cat', 'waiting'), 'widget_pet_cat_waiting');
+      expect(
+        HomeWidgetService.petImageName('dog', 'happy'),
+        'widget_pet_dog_happy',
+      );
+      expect(
+        HomeWidgetService.petImageName('cat', 'happy'),
+        'widget_pet_cat_happy',
+      );
+      expect(
+        HomeWidgetService.petImageName('dog', 'waiting'),
+        'widget_pet_dog_waiting',
+      );
+      expect(
+        HomeWidgetService.petImageName('cat', 'waiting'),
+        'widget_pet_cat_waiting',
+      );
       // Unknown species defaults to dog
-      expect(HomeWidgetService.petImageName('rabbit', 'happy'), 'widget_pet_dog_happy');
+      expect(
+        HomeWidgetService.petImageName('rabbit', 'happy'),
+        'widget_pet_dog_happy',
+      );
     });
 
     test('pickPhrase returns a phrase from the correct locale', () {
       for (var i = 0; i < 20; i++) {
         final en = HomeWidgetService.pickPhrase('en');
-        expect(en, isIn(['Your pet says hi', 'Feed your pet', 'Check in with your pet']));
+        expect(
+          en,
+          isIn(['Your pet says hi', 'Feed your pet', 'Check in with your pet']),
+        );
         final vi = HomeWidgetService.pickPhrase('vi');
-        expect(vi, isIn(['Thú cưng chào bạn', 'Cho thú cưng ăn nhé', 'Nhớ thăm thú cưng']));
+        expect(
+          vi,
+          isIn([
+            'Thú cưng chào bạn',
+            'Cho thú cưng ăn nhé',
+            'Nhớ thăm thú cưng',
+          ]),
+        );
       }
     });
 
     test('pickPhrase defaults to English for unknown locale', () {
       final phrase = HomeWidgetService.pickPhrase('xx');
-      expect(phrase, isIn(['Your pet says hi', 'Feed your pet', 'Check in with your pet']));
+      expect(
+        phrase,
+        isIn(['Your pet says hi', 'Feed your pet', 'Check in with your pet']),
+      );
     });
   });
 
   group('store widget methods', () {
-    test('widget is off by default', () {
+    test('widget is always on by default', () {
       final s = AppStore(seedDemo: false);
-      expect(s.widgetEnabled, isFalse);
+      expect(s.widgetEnabled, isTrue);
     });
 
-    test('setWidgetEnabled toggles the setting', () async {
+    test('setWidgetEnabled cannot turn the widget off', () async {
       final s = AppStore(seedDemo: false);
       await s.setWidgetEnabled(true);
       expect(s.widgetEnabled, isTrue);
       await s.setWidgetEnabled(false);
-      expect(s.widgetEnabled, isFalse);
+      expect(s.widgetEnabled, isTrue);
     });
 
     test('widgetMood returns happy when dose is due (demo state)', () {
@@ -89,10 +118,7 @@ void main() {
     });
 
     test('widgetMood returns waiting when late', () {
-      final s = AppStore(
-        seedDemo: false,
-        start: DateTime(2026, 10, 23, 20, 0),
-      );
+      final s = AppStore(seedDemo: false, start: DateTime(2026, 10, 23, 20, 0));
       s.register();
       s.startDaily();
       // Advance clock to 5 hours after dose time → waiting state
@@ -102,10 +128,7 @@ void main() {
     });
 
     test('widgetMood returns waiting when day missed', () {
-      final s = AppStore(
-        seedDemo: false,
-        start: DateTime(2026, 10, 23, 20, 0),
-      );
+      final s = AppStore(seedDemo: false, start: DateTime(2026, 10, 23, 20, 0));
       s.register();
       s.startDaily();
       // Advance past moderate window → dayMissed
@@ -115,10 +138,7 @@ void main() {
     });
 
     test('widgetMood returns waiting when paused', () {
-      final s = AppStore(
-        seedDemo: false,
-        start: DateTime(2026, 10, 23, 20, 0),
-      );
+      final s = AppStore(seedDemo: false, start: DateTime(2026, 10, 23, 20, 0));
       s.register();
       s.startDaily();
       s.pauseSchedule();
@@ -127,10 +147,7 @@ void main() {
     });
 
     test('widgetMood returns happy after logging a dose', () {
-      final s = AppStore(
-        seedDemo: false,
-        start: DateTime(2026, 10, 23, 20, 0),
-      );
+      final s = AppStore(seedDemo: false, start: DateTime(2026, 10, 23, 20, 0));
       s.register();
       s.startDaily();
       // Advance to late state
@@ -143,10 +160,7 @@ void main() {
     });
 
     test('widgetMood returns happy after skipping a dose', () {
-      final s = AppStore(
-        seedDemo: false,
-        start: DateTime(2026, 10, 23, 20, 0),
-      );
+      final s = AppStore(seedDemo: false, start: DateTime(2026, 10, 23, 20, 0));
       s.register();
       s.startDaily();
       s.skipDose();
@@ -158,39 +172,24 @@ void main() {
     test('species and locale are used in refreshWidget', () {
       final s = AppStore(seedDemo: false);
       expect(s.petSpecies, PetSpecies.dog); // default
-      expect(s.lang, AppLang.en); // default
-      // Switch to cat and Vietnamese
+      expect(s.lang, AppLang.vi); // default
+      // Switch to cat and English
       s.setPetSpecies(PetSpecies.cat);
-      s.setLanguage(AppLang.vi);
+      s.setLanguage(AppLang.en);
       expect(s.petSpecies, PetSpecies.cat);
-      expect(s.lang, AppLang.vi);
+      expect(s.lang, AppLang.en);
     });
   });
 
   group('widget settings UI', () {
-    testWidgets('widget switch is off by default', (t) async {
+    testWidgets('privacy hides widget instructions and has no widget switch', (
+      t,
+    ) async {
       final s = AppStore(seedDemo: false);
-      await t.pumpWidget(host(s, WSwitch('Home-screen widget', setting: 'widget')));
-      final switchTile = find.byType(SwitchListTile);
-      expect(switchTile, findsWidgets);
-    });
-
-    testWidgets('tapping widget switch enables it', (t) async {
-      final s = AppStore(seedDemo: false);
-      await t.pumpWidget(host(s, WSwitch('Home-screen widget', setting: 'widget')));
-      await t.tap(find.byType(SwitchListTile));
-      await t.pump();
+      await t.pumpWidget(host(s, const PrivacyScreen()));
       expect(s.widgetEnabled, isTrue);
-    });
-
-    testWidgets('tapping again disables it', (t) async {
-      final s = AppStore(seedDemo: false);
-      s.setSetting('widget', true);
-      expect(s.widgetEnabled, isTrue);
-      await t.pumpWidget(host(s, WSwitch('Home-screen widget', setting: 'widget')));
-      await t.tap(find.byType(SwitchListTile));
-      await t.pump();
-      expect(s.widgetEnabled, isFalse);
+      expect(find.text('Home-screen widget'), findsNothing);
+      expect(find.text('Add the widget'), findsNothing);
     });
   });
 }

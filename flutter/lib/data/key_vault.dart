@@ -3,8 +3,7 @@ import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Holds the database key. The key lives in the platform keystore and is
-/// excluded from device backups. The account backup is the restore path.
+/// Holds the database key in the platform keystore, excluded from device backups.
 abstract class KeyVault {
   /// 32 random bytes. Created on first call, then stable.
   Future<List<int>> getOrCreateKey();

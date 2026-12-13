@@ -3,20 +3,22 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n.dart';
 import '../kit.dart';
 
-/// Help card
+/// Help
 class HelpScreen extends StatelessWidget {
   const HelpScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return WScaffold(
-      title: 'Help card',
+      title: 'Help',
       children: [
         WPet(label: 'Gaâmtachi caring', size: 100, mood: WPetMood.calm),
-        WBubble('I\'m here with you. Let\'s find the right help.'),
+        WBubble(
+          'I\'m here with you. Let\'s find the right help.',
+          singleLine: true,
+        ),
         WHelpCard(),
-        WSwitch('Check on me tomorrow', on: false, sub: 'One gentle message tomorrow morning. It does not say why.', setting: 'checkIn'),
-        WS('This is a fixed message, not written by AI. Gaâmtachi can\'t tell what is wrong, so please check with a clinic or emergency services.'),
+        WSwitch('Check on me tomorrow', on: false, setting: 'checkIn'),
       ],
     );
   }
@@ -34,8 +36,20 @@ class ClinicListScreen extends StatelessWidget {
       children: [
         WH('Find my clinic'),
         WClinicList(),
-        WBtn(tr('Call the hotline · {hotlineNumber}', {'hotlineNumber': s.hotlineNumber}), to: null, primary: true, act: (c) { StoreScope.of(c).callHotline(); return kStay; }),
-        WS('Fixed list from our backend, saved on your phone. No search, no location.'),
+        WBtn(
+          tr('Call the hotline · {hotlineNumber}', {
+            'hotlineNumber': s.hotlineNumber,
+          }),
+          to: null,
+          primary: true,
+          act: (c) {
+            StoreScope.of(c).callHotline();
+            return kStay;
+          },
+        ),
+        WS(
+          'Fixed list from our backend, saved on your phone. No search, no location.',
+        ),
       ],
     );
   }
@@ -49,10 +63,7 @@ class PinSettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return WScaffold(
       title: 'PIN lock',
-      children: [
-        WH('PIN lock'),
-        WPinSettings(),
-      ],
+      children: [WH('PIN lock'), WPinSettings()],
     );
   }
 }

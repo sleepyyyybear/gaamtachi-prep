@@ -20,7 +20,6 @@ ACTS={
  'logDose':"(c) => StoreScope.of(c).logDose()",
  'skip':"(c) { StoreScope.of(c).skipDose(); return null; }",
  'hideHealth':"(c) { StoreScope.of(c).enterPetOnly(); return kStay; }",
- 'introDone':"(c) { Navigator.of(c).pushNamedAndRemoveUntil(R.home, (_) => false); return kStay; }",
  'register':"(c) { StoreScope.of(c).register(); return null; }",
  'openAddPills':"(c) => StoreScope.of(c).beginAddPills()",
  'addPills':"(c) { final s = StoreScope.of(c); final err = s.addPillsError(); if (err != null) { wSnack(c, err); return kStay; } s.addPills(); wSnack(c, tr('Added. You now have {n} pills.', {'n': s.pillsLeft})); return null; }",
@@ -70,7 +69,9 @@ def PET(label='Gaâmtachi',size=140):
     if any(k in t for k in ('smiling','happy','celebrat','glad','waving','ready','growing','gift','curious')): mood='WPetMood.happy'
     if any(k in t for k in ('waiting','bag','resting')): mood='WPetMood.waiting'
     return f"WPet(label: {L(label)}, size: {size}, mood: {mood})"
-def BUB(t): return f"WBubble({L(t)})"
+def BUB(t,singleLine=False):
+    single=', singleLine: true' if singleLine else ''
+    return f"WBubble({L(t)}{single})"
 def CARD(*c,tone=None):
     t=f", tone: {L(tone)}" if tone else ''
     return "WCard(children: ["+", ".join(c)+f"]{t})"
@@ -129,9 +130,6 @@ def LEARNCARD(): return "WLearningCard()"
 def STARGAME(): return "WStarGame()"
 def ADVFEEDBACK(): return "WAdvisorFeedback()"
 def RECENTCOINS(): return "WRecentCoins()"
-def BACKUPUI(): return "WBackup()"
-def BACKUPKEY(): return "WBackupKey()"
-def RESTOREUI(): return "WRestore()"
 def LOGINUI(): return "WLogin()"
 def ADVAGREE(): return "WAdvisorAgree()"
 def ADVDELETE(): return "WAdvisorDelete()"
@@ -157,10 +155,6 @@ CHAT_TABS=lambda i: TABS(['Gaâmtachi','AI Advisor'],i,['ask','advisorChat'])
 G='onboarding_setup'
 scr(G,'Main','Welcome',[PET('Gaâmtachi says hi'),H('Welcome'),P('Meet Gaâmtachi, your pet companion.'),LOGINUI()],back=False)
 scr(G,'Companion','Choose your companion',[H('Choose your companion'),P('Gaâmtachi will be with you every day. Pick a puppy or a kitten, and give it a name.'),COMPANIONUI(True)],back=False,note='First run: species and name')
-scr(G,'Restore','Restore my progress',[PET('Gaâmtachi is glad you are back'),H('Welcome back'),RESTOREUI(),LINK('Back','<back>')],back=True,note='New screen (not in the mockup)')
-scr(G,'Intro1','How it works: 1 of 3',[PET('Gaâmtachi waving'),H('What stays on your phone'),P('Your doses, tests and notes are saved on this phone, encrypted. Only dates and counts are kept. Test results are never asked for.'),BTN('Next','intro2',True),LINK('Skip',None,act='introDone')],back=False)
-scr(G,'Intro2','How it works: 2 of 3',[PET('Gaâmtachi listening'),H('Nothing is sent without asking'),P('A backup is optional, and it is locked with a key only you hold. The AI Advisor stays off until you agree, and you can change your mind any time in Settings.'),BTN('Next','intro3',True),LINK('Skip',None,act='introDone')])
-scr(G,'Intro3','How it works: 3 of 3',[PET('Gaâmtachi at home'),H('Private when you need it'),P('Reminders use neutral words. When you leave the app, its screen is hidden. The Help button is always there if something feels urgent.'),BTN('Start with Gaâmtachi',None,True,act='introDone'),LINK('Back','<back>')])
 scr(G,'HomeNew','Home: first day',[BUB('Hi, I\'m Gaâmtachi.'),PET('Gaâmtachi waving'),CARD(H('No schedule yet'),P('Set up when you\'re ready. Gaâmtachi is here either way.'),BTN('Set up my PrEP','setupRegimen',True),BTN('Not now, just say hi','petRoom'))],nav=0,help=True)
 scr(G,'SetupRegimen','Set up: what you take',[H('What do you take?'),NOTE('A clinic can help you choose. The app can\'t choose for you.'),
  RADIO('A pill every day',True,'Daily PrEP',group='regimen',value='daily'),RADIO('Pills around sex (2-1-1)',False,'Event-driven',group='regimen',value='event'),RADIO('An injection at a clinic',False,'Every few months',group='regimen',value='injection'),
@@ -243,8 +237,8 @@ scr(G,'MissionComplete','2-1-1: mission complete',[PET('Gaâmtachi celebrating')
 
 # ---------- help_safety
 G='help_safety'
-scr(G,'Help','Help card',[PET('Gaâmtachi caring',100),BUB('I\'m here with you. Let\'s find the right help.'),HELPCARD(),
- SW('Check on me tomorrow',False,sub='One gentle message tomorrow morning. It does not say why.',key='checkIn'),S('This is a fixed message, not written by AI. Gaâmtachi can\'t tell what is wrong, so please check with a clinic or emergency services.')])
+scr(G,'Help','Help',[PET('Gaâmtachi caring',100),BUB('I\'m here with you. Let\'s find the right help.',singleLine=True),HELPCARD(),
+ SW('Check on me tomorrow',False,key='checkIn')])
 scr(G,'ClinicList','Clinic list',[H('Find my clinic'),CLINICS(),BTN('Call the hotline · {{hotlineNumber}}',None,True,act='callHotline'),S('Fixed list from our backend, saved on your phone. No search, no location.')])
 scr(G,'PinSettings','PIN lock',[H('PIN lock'),PINSET()])
 
@@ -282,25 +276,22 @@ scr(G,'MiniGame','Catch the stars',[H('Catch the stars'),S('Just for fun. No tim
 
 # ---------- settings
 G='settings'
-scr(G,'Settings','Settings',[H('Settings'),S('My PrEP'),ROW('My schedule',to='myPrEP'),ROW('My history and settings',to='myData'),ROW('How Gaâmtachi works',to='intro1'),S('Privacy'),ROW('Privacy and reminders',to='privacy'),ROW('Consent history',to='consentHistory'),
+scr(G,'Settings','Settings',[H('Settings'),S('My PrEP'),ROW('My schedule',to='myPrEP'),ROW('My history and settings',to='myData'),S('Privacy'),ROW('Privacy and reminders',to='privacy'),ROW('Consent history',to='consentHistory'),
  S('Your pet'),ROW('Change animal or name',to='companionSettings'),ROW('How firm should Gaâmtachi be?',to='petTone'),ROW('What Gaâmtachi remembers',to='petMemory'),
  S('AI'),ROW('AI Advisor','Off by default',to='advisorConsent'),ROW('What the Advisor remembers',to='advisorMemory'),ROW('Phone performance',to='performance'),
- S('Account and backup'),ROW('Backup','{{backupStatus}}',to='backup'),ROW('My devices',to='devices'),ROW('Language',to='language'),ROW('Log out',to='logOut'),ROW('Delete my account and data',to='deleteAccount')],nav=3,back=False)
+ S('Account'),ROW('Language',to='language'),ROW('Log out',to='logOut'),ROW('Delete my account and data',to='deleteAccount')],nav=3,back=False)
 scr(G,'CompanionSettings','Your companion',[H('Your companion'),COMPANIONUI(False)],note='Change the animal or the name')
 scr(G,'MyData','My history and settings',[H('My history and settings'),MYDATA()])
-scr(G,'Privacy','Privacy and reminders',[FIELD('Reminder wording','Time to feed your pet',draft='reminderText'),BTN('Save wording',None,False,act='saveReminderText'),SW('Hide the app when I leave it',True,key='hideOnLeave'),SW('Home-screen widget',False,'Shows a generic pet, never your mood',key='widget'),SW('Pet sounds and voice',False,'Off by default',key='petSounds'),
- ROW('PIN lock',to='pinSettings'),SW('Encrypted backup',True,key='backupOn'),ROW('Backup',to='backup')])
+scr(G,'Privacy','Privacy and reminders',[FIELD('Reminder wording','Time to feed your pet',draft='reminderText'),BTN('Save wording',None,False,act='saveReminderText'),SW('Sends my reminders',True,key='remindersHere'),SW('Hide the app when I leave it',False,key='hideOnLeave'),SW('Home-screen widget',False,'Shows a generic pet, never your mood',key='widget'),SW('Pet sounds and voice',True,'On by default',key='petSounds'),
+ ROW('PIN lock',to='pinSettings')])
 scr(G,'ConsentHistory','Consent history',[H('What you agreed to'),CONSENTS()])
 scr(G,'PetMemory','What Gaâmtachi remembers',[H('What Gaâmtachi remembers'),CARD(P('Gaâmtachi does not keep notes about what you say. What you type to Gaâmtachi is not saved.'),P('Gaâmtachi only knows your days together, your streak and your coins.')),NOTE('Sensitive things are never brought up unless you do.')])
 scr(G,'AdvisorMemory','What the Advisor remembers',[H('What the Advisor remembers'),CARD(P('The Advisor keeps nothing between questions. Each question is sent on its own, with a short summary: your regimen and streak.'),ROW('Questions left this month','{{advisorQuestionsLeft}}'),ROW('Answers you found helpful','{{advisorHelped}} of {{advisorRated}}')),NOTE('Never kept: dose log, journal, name, phone number.'),BTN('Turn off the Advisor',act='advOff'),ADVDELETE()])
 scr(G,'Performance','Phone performance',[H('Phone performance'),RADIO('Automatic',True,'Full on this phone'),RADIO('Saver',False,'Written phrases, no generation'),RADIO('Minimal',False,'Reminders and logging only'),SW('Download models on Wi-Fi only',True,key='wifiOnly'),NOTE('Safety help works in every mode.','good')])
-scr(G,'Devices','My devices',[H('My devices'),CARD(P('This phone'),SW('Sends my reminders',True,key='remindersHere')),S('A new phone can bring your data back with your backup key, from your own cloud storage.')])
-scr(G,'Backup','Backup',[H('Backup'),BACKUPUI()])
-scr(G,'BackupKey','Your backup key',[H('Your backup key'),BACKUPKEY()])
 scr(G,'PetTone','How firm should Gaâmtachi be?',[H('How firm should Gaâmtachi be?'),PETTONE()])
 scr(G,'LogOut','Log out',[H('Log out?'),LOGOUT()])
 scr(G,'Language','Language',[LANGPICK(),S('Safety help and reminders work in both languages. Some wording is still being reviewed.'),BTN('Done','<back>',True)])
-scr(G,'DeleteAccount','Delete my account',[H('Delete my account'),P('This removes your backup from your cloud storage, your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.'),CHECK('Also erase the data on this phone'),CHECK('I understand this is permanent'),BTN('Delete my account','main',True,act='delete'),LINK('Cancel','settings')])
+scr(G,'DeleteAccount','Delete my account',[H('Delete my account'),P('This removes your account event history, your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.'),CHECK('Also erase the data on this phone'),CHECK('I understand this is permanent'),BTN('Delete my account','main',True,act='delete'),LINK('Cancel','settings')])
 
 # ------------- emit
 import shutil

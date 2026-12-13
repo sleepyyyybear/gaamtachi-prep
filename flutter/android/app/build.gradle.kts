@@ -9,6 +9,13 @@ android {
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
+    signingConfigs {
+        getByName("debug") {
+            storePassword = providers.gradleProperty("debugStorePassword").getOrElse("android")
+            keyPassword = providers.gradleProperty("debugKeyPassword").getOrElse("android")
+        }
+    }
+
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
@@ -50,6 +57,5 @@ flutter {
 }
 
 dependencies {
-    implementation("com.google.android.gms:play-services-auth-blockstore:16.4.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

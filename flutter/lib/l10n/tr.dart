@@ -12,7 +12,7 @@ enum AppLang { en, vi }
 class L10n {
   L10n._();
 
-  static AppLang lang = AppLang.en;
+  static AppLang lang = AppLang.vi;
 
   /// The pet's name in the source text. Whatever the person chose replaces it on screen,
   /// in both languages, so no string has to be written twice.
@@ -26,8 +26,16 @@ class L10n {
 }
 
 String tr(String key, [Map<String, Object?>? args]) {
+  return translateFor(L10n.lang, key, args);
+}
+
+String translateFor(
+  AppLang lang,
+  String key, [
+  Map<String, Object?>? args,
+]) {
   var out = key;
-  if (L10n.lang == AppLang.vi) out = L10n.table[key] ?? key;
+  if (lang == AppLang.vi) out = L10n.table[key] ?? key;
   if (L10n.petName != L10n.defaultPetName) out = out.replaceAll(L10n.defaultPetName, L10n.petName);
   if (args != null) {
     args.forEach((k, v) => out = out.replaceAll('{$k}', '$v'));

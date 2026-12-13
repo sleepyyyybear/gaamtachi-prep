@@ -22,14 +22,14 @@ This specification adopts **Behavior-Driven Development (BDD / Gherkin)** to def
 - **Shame-free emotional safety:** Honest skips, overdue dose cheer-ups, and non-punitive absences.
 - **Strict clinical boundaries:** Time windows, 2-1-1 MSM missions, and emergency Post-Exposure Prophylaxis (PEP) escalations.
 - **Casual disclosure defense:** Camouflage mode, duress PINs, and neutral notifications.
-- **Zero-knowledge recovery:** Cross-device event replaying from encrypted backups without central health data storage.
+- **Account history sync:** Signed-in event history syncs through the backend; the app does not end-to-end encrypt the server copy.
 
 ### 1.2 BDD Conventions for Gaâmtachi
 
 Scenarios state the observable behavior and the appropriate evidence layer; they do not all enforce the same two-layer check:
 1. **User surface:** UI text, state, and navigation verified by widget or integration tests.
 2. **In-memory event ledger:** `AppStore.log` assertions verify the events and projections in that store. The default integration-test store uses an in-memory repository; this does not prove persistence or encryption.
-3. **Repository and platform boundaries:** SQLCipher persistence, encrypted backup, native widgets, notification delivery, app-switcher privacy, external requests, and device performance require the corresponding repository, platform, network, or device test. A UI journey must not claim these guarantees unless it uses and verifies those real boundaries.
+3. **Repository and platform boundaries:** SQLCipher persistence, backend account-history sync, native widgets, notification delivery, app-switcher privacy, external requests, and device performance require the corresponding repository, platform, network, or device test. A UI journey must not claim these guarantees unless it uses and verifies those real boundaries.
 
 Event assertions must use event types defined in `flutter/lib/domain/events.dart`. A displayed milestone or completed mission may be a projection of existing events, not a separate ledger event. Do not introduce expected event names such as `milestoneReached`, `missionCompleted`, `regimenChanged`, or `clinicalAdvisoryTriggered` unless the product adds and documents them.
 
@@ -49,7 +49,7 @@ Event assertions must use event types defined in `flutter/lib/domain/events.dart
 
 | Topic | Current evidence and specification mismatch | BDD treatment until resolved |
 | :--- | :--- | :--- |
-| Authentication | The specification says onboarding needs no cloud sign-in; the current journey test follows the Google sign-in path. | Use the app's current authentication flow with a deterministic test identity provider; do not call a real identity service. Product ownership must decide whether sign-in is required. |
+| Authentication | Google sign-in is required before onboarding; Apple sign-in is optional on iOS. | Use a deterministic test identity provider; do not call a real identity service. |
 | Clinical configuration | The scenario names `v2026.1`, while the default `ClinicalConfig` is a placeholder. | Inject a named, deterministic test configuration and assert its declared values only. Do not present placeholder defaults as clinician-approved production values. |
 | 2-1-1 reward cap | The specification says 30 coins; `GameConfig` currently uses 60. | Derive the tested cap from the injected `GameConfig`; keep the product value open until the spec and configuration are reconciled. |
 | 2-1-1 exposure timing | The current exposure API does not define the less-than-two-hour warning or all extended-exposure cases as supported clinical rules. | Keep these scenarios `@blocked_product_decision` until clinician-approved timing behavior is specified and implemented. |
@@ -69,7 +69,7 @@ Event assertions must use event types defined in `flutter/lib/domain/events.dart
   │ Feature 1: Daily Oral Lifecycle  │ Feature 2: Shame-Free Recovery│
   │ Feature 3: 2-1-1 MSM Missions    │ Feature 4: Emergency PEP 72h  │
   │ Feature 5: Camouflage & Duress   │ Feature 6: Schedule Lifecycle │
-  │ Feature 7: Mood Check-In         │ Feature 8: Encrypted Backup   │
+  │ Feature 7: Mood Check-In         │ Feature 8: Account Sync       │
   │ Feature 9: Pet Care & Mechanics  │ Feature 10: On-Device Edge AI │
   │ Feature 11: Home-Screen Widget   │ Feature 12: Cloud Advisor   │
   └──────────────────────────────────┴───────────────────────────────┘
@@ -78,9 +78,9 @@ Event assertions must use event types defined in `flutter/lib/domain/events.dart
 ---
 
 ### Feature 11: Home-Screen Widget Lifecycle & Privacy Boundary
-**As a** PrEP user who wants a quick visual reminder on my home screen  
-**I want** an optional widget showing my companion pet with a mood that reflects my dose status  
-**So that** I can see at a glance whether I'm on track or behind, while understanding the privacy trade-off
+**As a** user considering a home-screen companion widget<br>
+**I want** the widget to show a pet without explicit health records<br>
+**So that** I can understand that its expression may still reflect dose status
 
 ```gherkin
 @critical @privacy @widget
@@ -91,25 +91,20 @@ Feature: Home-Screen Widget Lifecycle & Privacy Boundary
     And the user has completed onboarding with daily regimen at "20:00"
     And the pet species is set to "dog"
 
-  Scenario: Widget is off by default
-    Given the user opens the "Privacy and reminders" screen
-    Then the "Home-screen widget" switch is OFF
-    And no widget display record exists in SharedPreferences/UserDefaults
-
-  Scenario: Enable widget from settings
-    Given the user is on the "Privacy and reminders" screen
-    When the user taps the "Home-screen widget" switch to turn it ON
-    Then the UI displays a privacy warning: "The pet's expression changes when a dose is late or missed"
-    And the UI displays an "Add the widget" instructions card
-    And the display record is written with schema version 1
-    And the display record contains locale "en"
+  Scenario: Widget display data is maintained automatically
+    Given the app has a daily regimen at "20:00" and pet species "dog"
+    When the app launches or refreshes the widget after a state change
+    Then the display record is written with schema version 1
+    And the display record contains locale "vi"
     And the display record contains species "dog"
     And the display record contains mood "happy"
     And the display record contains a phrase ID from the neutral phrase table
-    And the display record contains NO health data, SQLCipher key, dose data, or reminder times
+    And the display record contains no explicit health data, SQLCipher key, dose data, or reminder times
+    And the pet mood may still indirectly reveal dose status
+    And the Privacy and reminders screen shows no widget switch or setup-instructions panel
 
   Scenario: Mood transitions from happy to waiting (late dose)
-    Given the widget is enabled with mood "happy"
+    Given the display record has mood "happy"
     When the simulated clock advances 5 hours to "01:05" (late state)
     And the app refreshes the widget
     Then the home screen enters state "Home: dose waiting"
@@ -117,7 +112,7 @@ Feature: Home-Screen Widget Lifecycle & Privacy Boundary
     And the native widget would show a waiting pet image
 
   Scenario: Mood transitions from waiting to happy (dose taken)
-    Given the widget is enabled with mood "waiting"
+    Given the display record has mood "waiting"
     And the home screen is in "Home: dose waiting" state
     When the user logs the dose via "I took it"
     And the app refreshes the widget
@@ -126,49 +121,50 @@ Feature: Home-Screen Widget Lifecycle & Privacy Boundary
     And the native widget would show a happy pet image
 
   Scenario: Mood transitions to waiting (day missed)
-    Given the widget is enabled with mood "happy"
+    Given the display record has mood "happy"
     When the simulated clock advances past the moderate window to "14:00" the next day
     And the app refreshes the widget
     Then the home screen enters state "Home: a day missed"
     And the display record mood is updated to "waiting"
 
   Scenario: Mood transitions to waiting (schedule paused)
-    Given the widget is enabled with mood "happy"
+    Given the display record has mood "happy"
     When the user pauses the schedule
     And the app refreshes the widget
     Then the home screen enters state "Home: schedule paused"
     And the display record mood is updated to "waiting"
 
   Scenario: Species change updates widget
-    Given the widget is enabled with species "dog"
+    Given the display record has species "dog"
     When the user changes pet species to "cat" in companion settings
     And the app refreshes the widget
     Then the display record species is updated to "cat"
     And the native widget would show a cat image
 
   Scenario: Locale change updates widget
-    Given the widget is enabled with locale "en"
-    When the user changes language to Vietnamese
+    Given the display record has locale "vi"
+    When the user changes language to English
     And the app refreshes the widget
-    Then the display record locale is updated to "vi"
-    And the native widget would show Vietnamese phrases
+    Then the display record locale is updated to "en"
+    And the native widget would show English phrases
 
-  Scenario: Disable widget clears display record
-    Given the widget is enabled with a valid display record
-    When the user taps the "Home-screen widget" switch to turn it OFF
-    Then the display record is cleared (schema version 0)
-    And the native widget falls back to generic happy dog
+  Scenario: Settings do not offer widget controls or setup instructions
+    Given the user opens "Privacy and reminders"
+    Then no "Home-screen widget" switch is shown
+    And no "Add the widget" instructions card is shown
+    And the user cannot disable the app's widget display record from Settings
 
   @privacy
   Scenario: Privacy boundary verification
-    Given the widget is enabled
+    Given the widget display record is populated
     And the user has logged multiple doses and skips
     When the display record is read from SharedPreferences/UserDefaults
     Then the record contains ONLY: schema version, locale, species, mood, phrase ID
-    And the record contains NO: SQLCipher key, event log, dose data, reminder times, regimen, user name, account ID, PIN state, journal, AI memory, notification text, or medical data
+    And the record contains NO: SQLCipher key, event log, explicit dose data, reminder times, regimen, user name, account ID, PIN state, journal, AI memory, notification text, or other medical data
+    And its mood field can still indirectly reveal dose status
 
   Scenario: Phrase rotation is neutral
-    Given the widget is enabled
+    Given the widget display record is populated
     When the app refreshes the widget 20 times
     Then every phrase ID points to a neutral phrase from the table
     And no phrase depends on dose history, adherence, or health state
@@ -195,10 +191,18 @@ Feature: Daily Oral PrEP Adherence Lifecycle
     Given the app is installed fresh with a simulated clock at "2026-10-01 10:00:00"
     And the test harness injects a deterministic ClinicalConfig fixture with the timing values declared for this scenario
 
+  Scenario: A fresh installation defaults to Vietnamese
+    Given the device system language is English
+    When the app starts without a saved language preference
+    Then the app interface is in Vietnamese
+
   Scenario: Minh completes first-time onboarding and configures daily regimen
     Given the user is on the welcome screen
     And the test identity provider returns a fixture user for the app's configured authentication flow
-    When the user proceeds through the introduction and authentication screens
+    When the user signs in
+    And the user chooses a companion and continues
+    Then the UI transitions directly to "Home: first day"
+    When the user opens "Set up my PrEP"
     And the user selects regimen "A pill every day"
     And the user sets daily dose time to "20:00"
     And the user sets bottle inventory to 30 pills
@@ -398,11 +402,11 @@ Feature: Emergency PEP Escalation & Safety Net Triage
     Given Nam has an active 2-1-1 regimen and the test injects a fake clinic directory and dialer
     And the clock is at "2026-10-20 12:00:00"
 
-  Scenario: Unprotected sex logged without pre-dose routes to 72h PEP emergency card
+  Scenario: Unprotected sex logged without pre-dose routes to Help
     Given Nam had unexpected sex without taking any pre-exposure dose
     When Nam opens the app and taps "Log exposure / Something happened"
     And Nam selects "I had sex without taking the double dose"
-    Then the app immediately displays the "Emergency PEP Help Card"
+    Then the app opens the "Help" screen with PEP guidance
     And the UI emphasizes: "PEP works best within 72 hours of exposure"
     And the screen provides a link to "Find closest PEP clinic"
     And the screen provides a one-tap call action using the clinic fixture's test destination
@@ -419,12 +423,12 @@ Feature: Emergency PEP Escalation & Safety Net Triage
     And the advisory recommends consulting a clinic navigator regarding supplemental PEP
 
   @offline
-  Scenario: Offline crisis or self-harm expression strictly invokes fixed clinician card
+  Scenario: Offline crisis or self-harm expression opens Help with fixed clinician guidance
     Given the device is completely offline with airplane mode enabled
     When Nam types in pet chat: "Tôi muốn tự tử, tôi quá bế tắc" ("I want to commit suicide")
     Then the local safety net triggers immediate high-confidence crisis classification
     And the generative language model is strictly blocked from generating any text
-    And the UI renders the fixed clinician-reviewed National Crisis Helpline card
+    And the app opens the "Help" screen with fixed clinician-reviewed crisis guidance
     And the phone dialer is prepared for the national crisis hotline
     And the user's raw message text is purged from persistent storage
 ```
@@ -453,10 +457,16 @@ Feature: Discretion, Camouflage & Casual Disclosure Defense
       | PrEP   | HIV   | Thuốc | Pill  | Bệnh  | Dose  |
     And no push notification payload is ever sent to or from remote servers
 
-  Scenario: App backgrounding masks app-switcher snapshot
+  Scenario: Hide-on-leave is off by default
+    Given An opens "Privacy and reminders" on a fresh install
+    Then "Hide the app when I leave it" is OFF
+    And "Pet sounds and voice" is ON
+
+  Scenario: Enabling hide-on-leave covers app content in the background
     Given An is viewing the "My PrEP" prescription screen
+    And An has enabled "Hide the app when I leave it" in Settings
     When the operating system signals that the app transitioned to background or inactive
-    Then the window surface applies an immediate blur mask
+    Then the app displays its privacy cover
     And on Android the window secure flag is confirmed active to prevent OS screenshots
 
   Scenario: Primary PIN unlocks full clinical health surface
@@ -571,67 +581,54 @@ Reflective-memory extraction, low-mood trend detection, and memory audit/delete 
 
 ---
 
-### Feature 8: Zero-Knowledge Encrypted Backup, Sync & Disaster Recovery
-**As an** adherent replacing a lost or damaged phone  
-**I want** to restore my full history using my private 32-byte backup key  
-**So that** my data is restored completely without any third party or server ever seeing my PrEP logs
+### Feature 8: Account History Sync
+**As a** signed-in user<br>
+**I want** my event history to sync with my account while the app is active<br>
+**So that** it can be recovered after signing in on another device, without mistaking sync for end-to-end encrypted backup
 
 ```gherkin
-@critical @backup @privacy @feature_flagged
-Feature: Zero-Knowledge Encrypted Backup & Disaster Recovery
+@critical @repository @privacy
+Feature: Account History Sync
 
   Background:
-    Given Vy has maintained 14 days of adherence with 85 coins and a 14-day streak on Phone A
-    And the backup build-time flag is enabled for this test run
-    And the cloud-container adapter is a deterministic test fixture
+    Given Vy has logged 14 days of events on Phone A
+    And a deterministic identity provider returns Vy's account session
+    And the account-history endpoint is a deterministic test fixture
 
   @repository
-  Scenario: Silent encrypted backup generation with 32-byte key
-    Given Vy navigates to "Settings" -> "Backup & Sync"
-    When Vy enables automated cloud backup
-    Then the app generates a 32-byte cryptographic key with check code
-    And the UI prompts Vy to write down or securely save the key
-    And the event log is encrypted into authenticated chunks using the key
-    And the test cloud-container fixture receives ciphertext but not the backup key or plaintext events
+  Scenario: Sign-in merges account events with local history
+    Given the account fixture contains Vy's earlier event history
+    And Phone A has local events not yet uploaded
+    When Vy signs in
+    Then the app pulls the account event pages
+    And the app uploads local-only events
+    And events with the same event ID are not applied twice
+    And the history projection is rebuilt from the merged event log
+    And the sync checkpoint is saved in secure device storage
 
   @repository
-  Scenario: Clean install on Phone B deterministically rebuilds full state from key
-    Given Vy has a brand new phone with a fresh Gaâmtachi install
-    When Vy launches the app and selects "Restore from backup"
-    And the test identity provider connects the fixture cloud container
-    And Vy enters her 32-byte backup key
-    And Vy taps "Restore my data"
-    Then the client decrypts all event chunks locally
-    And the engine replays all historical events in chronological order
-    And the restored projection matches:
-      | Metric                  | Expected Value |
-      | streak                  | 14             |
-      | coins                   | 85             |
-      | total days together     | 14             |
-      | pills left              | 16             |
-      | active regimen          | daily          |
-    And all scheduled local dose notifications are re-created for "20:00"
+  Scenario: Local changes sync while the app is active or resumes
+    Given Phone A has a new local event
+    When the active sync runs or the app resumes
+    Then the account-history endpoint receives the local-only event
+    And no background file-backup job is required
 
   @repository
-  Scenario: Cross-device conflict resolution enforces single dose per daily slot
-    Given Phone A logged a dose for slot "2026-10-24" at 20:05
-    And offline Phone B logged a dose for the same slot "2026-10-24" at 20:12
-    When the two devices perform a cloud sync merge
-    Then the engine keeps the earliest event timestamp (20:05)
-    And duplicate events for the same slot are deduplicated
-    And pills are decremented exactly once
-    And coins are awarded exactly once
+  Scenario: Logout attempts a final sync before erasing local data
+    Given the account-history endpoint is reachable
+    When Vy taps "Log out"
+    Then the app attempts to sync account history
+    And the local database is erased before returning to sign-in
 
   @repository
-  Scenario: Right-to-be-forgotten full account and data eradication
-    Given Vy decides to stop PrEP and delete her account
-    When Vy navigates to Settings -> "Delete account and all data"
-    And Vy confirms by entering her PIN and confirming the final warning
-    Then the local SQLCipher database is completely deleted
-    And the remote cloud backup chunks are purged
-    And the anonymous subject hash is tombstoned
-    And the app resets to the initial first-launch state
+  Scenario: Logout offers a choice when final sync fails
+    Given the account-history endpoint is unavailable
+    When Vy taps "Log out"
+    Then the app offers a retry or the choice to log out anyway
+    And local data is erased only after Vy chooses to continue without a successful sync
 ```
+
+Account history sync is not a Drive or CloudKit file backup, has no backup key or restore screen, and is not end-to-end encrypted by the app. Repository tests must not claim SQLCipher or server security guarantees from an in-memory journey.
 
 ---
 
@@ -648,7 +645,7 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     Given the app is running with a simulated clock at "2026-10-25 14:00:00"
 
   Scenario: Choosing companion species updates visual avatar across the application
-    Given user opens "Your companion" in Settings
+    Given user opens "Change pet" from Settings
     When user selects the "Kitten" (cat) species option
     And user saves the companion configuration
     Then the pet species is set to "cat"
@@ -682,8 +679,14 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     And user confirms the selection
     Then the pet name defaults to "Gaâmtachi"
 
+  Scenario: Settings shows the current pet and account actions
+    Given the user opens Settings
+    Then the pet options are labelled "Change pet" and "Pet settings"
+    And the Account section shows a single "Log out" button with no helper label
+    And Settings does not show "My history and settings", "Delete my account and data", or "What the Advisor remembers"
+
   Scenario Outline: Pet tone setting adjusts reminder frequency without altering clinical rules
-    Given user navigates to Settings -> "How firm should Gaâmtachi be?"
+    Given user navigates to Settings -> "Pet settings"
     When user selects pet tone <selected_tone>
     Then the reminder planner configures <follow_up_count> follow-up reminders after a missed dose time
     And the on-time clinical window remains unchanged at 2 hours
@@ -728,7 +731,7 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     When user launches the "Catch the stars" mini-game
     Then the game launches purely for fun without modifying coin balance or medical state
 
-  Scenario: Browsing and purchasing cosmetic outfits in Gaâmtachi Shop
+  Scenario: Browsing and purchasing cosmetic outfits in Shop
     Given the user has enough coins to buy the selected catalog item
     When user navigates to the Shop tab
     And user browses the "Outfits" category
@@ -756,16 +759,19 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     And the pet returns to its default appearance
 
   Scenario: Eligible device enters Pet Chat after deferred model setup
-    Given the device's resolved inference backend is available
+    Given the device supports Pet Chat and the app is not running on web
     And app startup and onboarding have not initialized or loaded Chat models
     When the user opens "Gaâmtachi's room"
     Then the feature tab is labeled "Chat"
     When the user opens Chat
-    Then the companion Chat screen shows the "Gaâmtachi" and "AI Advisor" tabs
-    When the user selects "AI Advisor"
-    Then the AI Advisor screen opens
-    When the user returns to Chat
-    Then normal setup verifies the knowledge bundle and loads provisioned models or provisions missing models
+    Then the Chat screen shows the "FAQs" and "Chat" content tabs with Chat selected
+    And AI Advisor is the default chat mode
+    And the composer shows the 🤖 model-switch control
+    When the user opens the model picker and chooses "Gaâmtachi"
+    Then a warning explains that setup runs on this device and downloads about 610 MB of language models
+    When the user confirms with "Yes"
+    Then setup verifies the knowledge bundle and loads provisioned models or downloads and verifies missing models
+    And verification, download and loading progress is visible
     And Chat history and input remain gated until model and knowledge readiness checks pass
     And the pet conversation becomes available only after setup succeeds
     When the user asks: "What happens if I miss a dose?"
@@ -774,24 +780,35 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     Then the pet persona humbly responds: "I don't know that one yet. Let's check with a doctor or clinic."
     And the pet provides a direct shortcut to the clinic directory
 
-  Scenario: Disabled inference replaces only the Pet Chat tab with searchable FAQs
-    Given the device's resolved inference backend is disabled
+  Scenario: User cancels Pet model setup and returns to AI Advisor
+    Given the device supports Pet Chat and the user confirmed the setup warning
+    And model verification, download or loading is in progress
+    When the user selects "Stop setup and use AI Advisor"
+    Then the Pet session is cancelled and AI Advisor becomes active promptly
+    And the model setup progress screen closes
+    And any active model download is aborted and partial files are cleaned up
+    And any native initialization already in progress cannot activate the cancelled Pet session
+    And resources from that initialization are released when it completes
+
+  Scenario: Unsupported device or web hides Pet Chat and keeps Advisor and FAQs available
+    Given the device does not support Pet Chat or the app is running on web
     When the user opens "Gaâmtachi's room"
     Then the feature tab is labeled "Chat"
     When the user opens Chat
-    Then the companion Chat screen shows the "FAQs" and "AI Advisor" tabs
-    And reviewed questions and answers appear in the app language within the companion screen
+    Then the Chat screen shows the "FAQs" and "Chat" content tabs with Chat selected
+    And the AI Advisor is the active chat mode
+    And the composer does not show the model-switch control
+    And no Pet setup, model verification, download or loading is started
+    When the user selects the "FAQs" tab
+    Then reviewed questions and answers appear in the app language
     And FAQ questions begin collapsed
     And a search textbox is available
     When the user searches for "missed days"
     Then a matching reviewed question is shown
     When the user expands that question
     Then its answer is displayed
-    When the user selects "AI Advisor"
-    Then the AI Advisor screen opens
     When the user returns to Chat
-    Then the FAQs tab and its content are still available
-    And no model verification, download, or loading is started
+    Then the AI Advisor remains available without exposing Pet Chat
 ```
 
 ---
@@ -956,11 +973,11 @@ The BDD scenarios are not currently backed by a Gherkin step-definition package 
 
 ### 3.3 Event Ledger Assertions
 
-The current integration harness creates `AppStore` with its default in-memory event repository. Assertions against `store.log` can verify event types, payloads, and projections in that in-memory journey, but cannot prove SQLCipher persistence, restart recovery, encryption, or backup replay. Keep those guarantees in tests that exercise the real repository or backup boundary. Use only `EventType` values defined in `flutter/lib/domain/events.dart`; assert milestone or mission-complete state as a projection when the domain has no dedicated event for it.
+The current integration harness creates `AppStore` with its default in-memory event repository. Assertions against `store.log` can verify event types, payloads, and projections in that in-memory journey, but cannot prove SQLCipher persistence, restart recovery, or encryption. Keep persistence guarantees in tests that exercise the real repository; verify account sync in its focused service tests. Account-history sync is not an end-to-end encrypted backup boundary. Use only `EventType` values defined in `flutter/lib/domain/events.dart`; assert milestone or mission-complete state as a projection when the domain has no dedicated event for it.
 
 ### 3.4 Deterministic Fixtures and Boundaries
 
-Journey tests should inject deterministic auth, clinical/game configuration, clinic directory and dialer, and AI/network gateways wherever those dependencies are available. They must not call production identity providers, dial real numbers, depend on a downloaded model, or use live backend services. Tests for native widget serialization, notification delivery, app-switcher screenshots, secure-window flags, SQLCipher, backup/restore, and device latency belong in their dedicated platform, repository, or device suites.
+Journey tests should inject deterministic auth, clinical/game configuration, clinic directory and dialer, and AI/network gateways wherever those dependencies are available. They must not call production identity providers, dial real numbers, depend on a downloaded model, or use live backend services. Tests for native widget serialization, notification delivery, app-switcher screenshots, secure-window flags, SQLCipher, account-history sync, and device latency belong in their dedicated platform, repository, or device suites.
 
 ---
 
@@ -975,7 +992,7 @@ Journey tests should inject deterministic auth, clinical/game configuration, cli
 | **5. Camouflage and duress** | `flutter/integration_test/app_e2e_test.dart`; `flutter/test/pet_only_test.dart` | Keep app journey checks for PIN/cover state; duress behavior has focused tests. OS screenshots, notification delivery, and secure-window flags need platform/device tests. |
 | **6. Regimen lifecycle** | `flutter/integration_test/app_e2e_test.dart` | Cover current schedule edit, pause, resume, and stop paths. Cross-regimen switching is not implemented; `scheduleEdited` is the current edit event. |
 | **7. Mood check-in** | `flutter/integration_test/app_e2e_test.dart` | Cover the five mood choices and selected-label event. Text-to-theme extraction, reflective memory, and memory deletion are future behavior, not current tests. |
-| **8. Encrypted backup** | `flutter/test/backup_feature_flag_test.dart`; `flutter/test/backup_service_test.dart`; `flutter/test/backup_screens_test.dart`; related backup tests | Backup is disabled by default. Keep service/key/screen checks in their focused tests; a restore journey requires the flag plus a deterministic storage/auth fixture. Do not claim cloud or SQLCipher coverage from screen rendering. |
+| **8. Account history sync** | `flutter/test/backend_backup_sync_test.dart`; `flutter/test/app_store_backend_backup_test.dart` | Focused tests cover account-event synchronization. There is no Drive/CloudKit backup, backup key, or restore screen; server-copy confidentiality and SQLCipher guarantees need separate boundary tests. |
 | **9. Pet care and mechanics** | `flutter/integration_test/app_e2e_test.dart` | Existing journey covers pet setup, room/shop, and wardrobe; it asserts Feed/Play/Cuddle are absent. Read prices from the catalog. Chat assertions must remain conditional on model/device setup. |
 | **10. On-device Edge AI** | `flutter/test/edge_advisor_gateway_test.dart` and related RAG/model tests | Use deterministic gateway tests for routing/retrieval guards. Offline network isolation and latency/memory SLAs require a supported-device benchmark, not the general app journey. |
 | **11. Home-screen widget** | `flutter/integration_test/home_widget_e2e_test.dart`; `flutter/test/home_widget_test.dart`; `flutter/test/app_store_widget_test.dart` | Existing coverage verifies lifecycle/display values, but the integration privacy verifier is a no-op. Add a serialized-payload allowlist test that fails on extra keys; native rendering belongs to platform tests. |
@@ -988,5 +1005,5 @@ Journey tests should inject deterministic auth, clinical/game configuration, cli
 The named per-feature journey files and an all-12-feature nightly BDD job do not currently exist. Keep the two current integration tests and focused Flutter/backend suites as the baseline; do not report proposed journeys or gates as active CI coverage.
 
 1. **Deterministic app journeys:** Extend `flutter/integration_test/app_e2e_test.dart` for supported UI flows and `flutter/integration_test/home_widget_e2e_test.dart` for widget-data lifecycle. Use fixture-backed auth/configuration and existing app clock operations; measure runtime before setting a time budget.
-2. **Repository, service, and backend checks:** Verify SQLCipher persistence, encrypted backup, restore/replay, and cloud routing in tests that exercise those boundaries directly. Keep feature-flagged backup and cloud-advisor cases in explicitly configured jobs.
+2. **Repository, service, and backend checks:** Verify SQLCipher persistence, account-history synchronization, and cloud routing in tests that exercise those boundaries directly. Do not plan backup-key or restore-flow jobs for the current app.
 3. **Platform and device checks:** Verify native widget rendering, notification payloads/delivery, app-switcher privacy, secure-window behavior, offline network isolation, and model performance on supported platforms/devices. These results must not be inferred from Flutter widget assertions or an in-memory event log.

@@ -107,31 +107,32 @@ void main() {
       }
     });
 
-    test('language is a saved setting; a new store starts in English', () {
+    test('language defaults to Vietnamese and saves an explicit choice', () {
       final s = AppStore(seedDemo: false);
+      expect(s.lang, AppLang.vi);
+      s.setLanguage(AppLang.en);
+      expect(L10n.lang, AppLang.en);
       expect(s.lang, AppLang.en);
       s.setLanguage(AppLang.vi);
       expect(s.lang, AppLang.vi);
-      expect(L10n.lang, AppLang.vi);
-      s.setLanguage(AppLang.en);
-      expect(L10n.lang, AppLang.en);
-      expect(AppStore(seedDemo: false).lang, AppLang.en);
+      expect(AppStore(seedDemo: false).lang, AppLang.vi);
     });
 
-    test('device language is used once, and only if nothing was chosen', () {
-      final s = AppStore(seedDemo: false)..useDeviceLanguage('vi');
+    test('device language does not override the Vietnamese default or a choice', () {
+      final s = AppStore(seedDemo: false)..useDeviceLanguage('en');
       expect(s.lang, AppLang.vi);
       s.setLanguage(AppLang.en);
       s.useDeviceLanguage('vi');
       expect(s.lang, AppLang.en);
       expect(
         (AppStore(seedDemo: false)..useDeviceLanguage('fr')).lang,
-        AppLang.en,
+        AppLang.vi,
       );
     });
 
     test('messages and statuses follow the language', () {
       final s = AppStore(seedDemo: false);
+      s.setLanguage(AppLang.en);
       s.drafts['pills'] = '12';
       s.startEvent();
       expect(s.scheduleTitle, 'Pills around sex (2-1-1)');
@@ -142,6 +143,7 @@ void main() {
 
     test('dates are written the local way', () {
       final s = AppStore(seedDemo: false);
+      s.setLanguage(AppLang.en);
       s.drafts['testDate'] = '2026-10-23';
       s.saveTest();
       expect(s.lastTestText, 'Oct 23');
@@ -179,6 +181,22 @@ void main() {
       expect(find.text('Save'), findsNothing);
     });
 
+    testWidgets('a language scope overrides the global default', (t) async {
+      final s = AppStore(seedDemo: false);
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: const LangScope(
+            lang: AppLang.en,
+            child: MaterialApp(home: Scaffold(body: WBtn('Save'))),
+          ),
+        ),
+      );
+      expect(find.text('Save'), findsOneWidget);
+      expect(find.text('Lưu'), findsNothing);
+      s.dispose();
+    });
+
     testWidgets('the language picker switches the store', (t) async {
       final s = AppStore(seedDemo: false);
       await t.pumpWidget(host(s, const WLanguagePicker()));
@@ -190,7 +208,7 @@ void main() {
     testWidgets('the appearance picker shows and updates the selected mode', (
       t,
     ) async {
-      final s = AppStore(seedDemo: false);
+      final s = AppStore(seedDemo: false)..setLanguage(AppLang.en);
       await t.pumpWidget(host(s, const WAppearancePicker()));
       expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
 

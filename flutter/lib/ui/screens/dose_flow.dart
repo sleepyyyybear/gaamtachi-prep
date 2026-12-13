@@ -164,7 +164,6 @@ class _CheckinScreenState extends State<CheckinScreen> {
         ),
         WBubble(selected.reply),
         WField('Want to tell me more? (optional)', hint: 'Type here', obscure: false, lines: 3),
-        WS('Only your mood is saved. Words you type are thrown away once I\'ve understood them.'),
         WBtn('Done, +2 coins', to: R.home, primary: true, act: (c) {
           StoreScope.of(c).moodCheckIn(selected.key);
           return null;

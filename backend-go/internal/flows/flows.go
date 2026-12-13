@@ -41,6 +41,9 @@ func Define(g *genkit.Genkit, p *advisor.Pipeline) *Ask {
 }
 
 func (a *Ask) Ask(ctx context.Context, in advisor.AskInput) (advisor.AskOutput, error) {
+	if in.Conversation == nil {
+		in.Conversation = []advisor.ConversationTurn{}
+	}
 	r, err := a.flow.Run(ctx, in)
 	switch {
 	case err != nil:

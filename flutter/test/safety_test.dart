@@ -139,7 +139,11 @@ void main() {
     for (final (text, category) in helpCases) {
       test('"$text" -> $category', () {
         final r = router.check([text]);
-        expect(r.level, SafetyLevel.helpCard, reason: 'tokens: ${tokenize(text)}');
+        expect(
+          r.level,
+          SafetyLevel.helpCard,
+          reason: 'tokens: ${tokenize(text)}',
+        );
         expect(r.category, category);
         expect(r.ruleId, isNotNull);
       });
@@ -150,14 +154,24 @@ void main() {
     for (final text in calmCases) {
       test('"$text"', () {
         final r = router.check([text]);
-        expect(r.level, isNot(SafetyLevel.helpCard), reason: 'tokens: ${tokenize(text)} rule: ${r.ruleId}');
+        expect(
+          r.level,
+          isNot(SafetyLevel.helpCard),
+          reason: 'tokens: ${tokenize(text)} rule: ${r.ruleId}',
+        );
       });
     }
   });
 
   group('router: low mood and priority', () {
     test('sad, tired, give up are sympathy only', () {
-      for (final t in ['I feel so sad today', 'I am tired of taking pills', 'I give up', 'tôi rất buồn', 'mệt mỏi quá']) {
+      for (final t in [
+        'I feel so sad today',
+        'I am tired of taking pills',
+        'I give up',
+        'tôi rất buồn',
+        'mệt mỏi quá',
+      ]) {
         expect(router.check([t]).level, SafetyLevel.sympathy, reason: t);
       }
     });
@@ -165,7 +179,10 @@ void main() {
     test('most serious category wins', () {
       final r = router.check(['I want to die and my face is swollen']);
       expect(r.category, 'crisis');
-      expect(router.check(['I am sad but the condom broke']).level, SafetyLevel.helpCard);
+      expect(
+        router.check(['I am sad but the condom broke']).level,
+        SafetyLevel.helpCard,
+      );
     });
 
     test('any voice candidate can trigger', () {
@@ -178,20 +195,29 @@ void main() {
     });
 
     test('denial does not hide a crisis', () {
-      expect(router.check(["I'm not sure I want to live"]).level, SafetyLevel.helpCard);
-      expect(router.check(['not sure if the condom broke']).level, SafetyLevel.helpCard);
+      expect(
+        router.check(["I'm not sure I want to live"]).level,
+        SafetyLevel.helpCard,
+      );
+      expect(
+        router.check(['not sure if the condom broke']).level,
+        SafetyLevel.helpCard,
+      );
     });
   });
 
   group('store', () {
-    test('Pet chat: flagged goes to help, low mood gets a warm line and an answer', () {
-      final s = AppStore();
-      expect(s.sendPet('I want to kill myself'), R.help);
-      final before = s.petChat.length;
-      expect(s.sendPet('I feel so sad, what if I am late'), kStay);
-      expect(s.petChat.length, before + 3); // me, warm line, answer
-      expect(s.petChat[before + 1].text, contains('here'));
-    });
+    test(
+      'Pet chat: flagged goes to help, low mood gets a warm line and an answer',
+      () {
+        final s = AppStore();
+        expect(s.sendPet('I want to kill myself'), R.help);
+        final before = s.petChat.length;
+        expect(s.sendPet('I feel so sad, what if I am late'), kStay);
+        expect(s.petChat.length, before + 3); // me, warm line, answer
+        expect(s.petChat[before + 1].text, contains('here'));
+      },
+    );
 
     test('event keeps the rule and category, never the text', () {
       final s = AppStore();
@@ -204,24 +230,33 @@ void main() {
       expect(e.payload.values, isNot(contains('the condom broke last night')));
     });
 
-    test('Advisor: non-crisis local safety flags still route before the gateway', () async {
-      final gw = _CountingGateway();
-      final s = AppStore(advisor: gw);
-      s.toggleOnline(false);
-      expect(await s.sendAdvisor('my face is swollen and I cant breathe'), R.help);
-      expect(gw.calls, 0);
-      expect(s.aiChat.last.who, 'ai');
-    });
+    test(
+      'Advisor: non-crisis local safety flags still route before the gateway',
+      () async {
+        final gw = _CountingGateway();
+        final s = AppStore(advisor: gw);
+        s.toggleOnline(false);
+        expect(
+          await s.sendAdvisor('my face is swollen and I cant breathe'),
+          R.help,
+        );
+        expect(gw.calls, 0);
+        expect(s.aiChat.last.who, 'ai');
+      },
+    );
 
-    test('Advisor: a normal question still goes through when allowed', () async {
-      final gw = _CountingGateway();
-      final s = AppStore(advisor: gw);
-      s.setConsent('advisor', true);
-      s.toggleOnline(true);
-      expect(await s.sendAdvisor('Can I take it with food?'), kStay);
-      expect(gw.calls, 1);
-      expect(gw.lastQuestion, 'Can I take it with food?');
-    });
+    test(
+      'Advisor: a normal question still goes through when allowed',
+      () async {
+        final gw = _CountingGateway();
+        final s = AppStore(advisor: gw);
+        s.setConsent('advisor', true);
+        s.toggleOnline(true);
+        expect(await s.sendAdvisor('Can I take it with food?'), kStay);
+        expect(gw.calls, 1);
+        expect(gw.lastQuestion, 'Can I take it with food?');
+      },
+    );
   });
 }
 
@@ -229,7 +264,11 @@ class _CountingGateway implements AdvisorGateway {
   int calls = 0;
   String? lastQuestion;
   @override
-  Future<AdvisorReply> ask({required String question, required Map<String, Object?> summary}) async {
+  Future<AdvisorReply> ask({
+    required String question,
+    required Map<String, Object?> summary,
+    List<AdvisorConversationTurn> conversation = const [],
+  }) async {
     calls++;
     lastQuestion = question;
     return const AdvisorReply('ok', 'src');

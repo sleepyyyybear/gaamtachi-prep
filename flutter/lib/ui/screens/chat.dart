@@ -35,7 +35,7 @@ class AskScreen extends StatelessWidget {
         ),
         WTabs(['FAQs', 'Chat'], index: 0, routes: [null, R.advisorChat]),
         const FaqContent(),
-        WLink('Ask the AI Advisor', to: R.advisorConsent),
+        WLink('Ask the AI Advisor', to: R.advisorChat),
         WLink('Find my clinic', to: R.clinicList),
       ],
     );
@@ -131,57 +131,6 @@ class AskOfflineScreen extends StatelessWidget {
             return null;
           },
         ),
-      ],
-    );
-  }
-}
-
-/// Before you ask the AI Advisor
-class AdvisorConsentScreen extends StatelessWidget {
-  const AdvisorConsentScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return WScaffold(
-      title: 'Before you ask the AI Advisor',
-      nav: 1,
-      children: [
-        WPet(label: 'Gaâmtachi with a helper', size: 90, mood: WPetMood.calm),
-        WH('Before you ask the AI Advisor'),
-        WCard(
-          children: [
-            WS('What it sees'),
-            WP(
-              'Your question after the app removes phone numbers, emails, links and names it already knows, plus a short summary of your regimen and streak. It is sent to our Advisor gateway when you ask online, including potentially sensitive or crisis content. Redaction can miss an unfamiliar name or place, so please do not type your name or where you live.',
-            ),
-            WP(
-              'If cloud Decision 1 routing is enabled for this build, Google also classifies the redacted question. This classification may incur Google usage or cost even when no answer is generated and no monthly Advisor question is used.',
-            ),
-          ],
-        ),
-        WCard(
-          children: [
-            WS('What it never sees'),
-            WP(
-              'Your dose log, your journal, or your sign-in account name and phone number.',
-            ),
-          ],
-        ),
-        WCard(
-          children: [
-            WS('Signing in'),
-            WP(
-              'The Advisor needs you to sign in with Google or Apple, only to keep a fair monthly limit. It knows you by a code made from your sign-in. It never sees your name or email. Google or Apple will know you use this app.',
-            ),
-          ],
-        ),
-        WNote(
-          'It is an AI, not a doctor. Answers are labelled and cite guidelines.',
-          tone: 'info',
-        ),
-        WCheck('I understand and I agree', on: false),
-        WAdvisorAgree(),
-        WBtn('No thanks', to: R.ask),
       ],
     );
   }
@@ -367,6 +316,14 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
       title: _petMode ? 'Chat: Gaâmtachi' : 'Chat: AI Advisor',
       nav: 1,
       help: true,
+      pinned: _petMode
+          ? const <Widget>[]
+          : [
+              WNote(
+                'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
+                tone: 'info',
+              ),
+            ],
       bottom: [
         WInputBar(
           _petMode ? 'Ask Gaâmtachi…' : 'Ask the Advisor…',
@@ -397,10 +354,6 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
               onCancel: () => unawaited(_selectMode(0)),
             ),
         ] else ...[
-          WNote(
-            'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
-            tone: 'info',
-          ),
           WChatLive('ai'),
           WAdvisorFeedback(),
           WS(
@@ -408,7 +361,6 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
               'advisorQuestionsLeft': s.advisorQuestionsLeft,
             }),
           ),
-          WLink('What the Advisor remembers', to: R.advisorMemory),
           WProto(
             'Prototype: switch internet off',
             to: R.advisorOffline,
@@ -435,6 +387,12 @@ class AdvisorOfflineScreen extends StatelessWidget {
       title: 'Chat: AI Advisor (offline)',
       nav: 1,
       help: true,
+      pinned: [
+        WNote(
+          'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
+          tone: 'info',
+        ),
+      ],
       bottom: [
         WInputBar(
           hasEdgeLlm ? 'Ask the on-device Advisor…' : 'Needs internet',
@@ -454,10 +412,6 @@ class AdvisorOfflineScreen extends StatelessWidget {
         WNote(
           hasEdgeLlm ? 'On-device AI Active · Offline' : 'Needs internet',
           tone: hasEdgeLlm ? 'info' : 'warn',
-        ),
-        WNote(
-          'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
-          tone: 'info',
         ),
         WChatLive('ai'),
         if (!hasEdgeLlm) ...[

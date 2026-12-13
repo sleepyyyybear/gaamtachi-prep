@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/gaamtachi/advisor/internal/backupstore"
 	"github.com/gaamtachi/advisor/internal/config"
 	"github.com/gaamtachi/advisor/internal/firestore"
 	"github.com/gaamtachi/advisor/internal/store"
@@ -17,6 +18,8 @@ type Accounts interface {
 	SetConsent(ctx context.Context, subject []byte, granted bool) error
 	HasConsent(ctx context.Context, subject []byte) (bool, error)
 	EraseSubject(ctx context.Context, subject []byte) error
+	PushBackupEvents(ctx context.Context, subject []byte, events []backupstore.Event) (backupstore.PushResult, error)
+	PullBackupEvents(ctx context.Context, subject []byte, after uint64, limit int) (backupstore.Page, error)
 	TakeUsage(ctx context.Context, subject []byte) (bool, error)
 	Usage(ctx context.Context, subject []byte) (used int, total int, err error)
 	RefundUsage(ctx context.Context, subject []byte) error

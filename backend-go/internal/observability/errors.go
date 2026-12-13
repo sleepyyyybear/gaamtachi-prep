@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"runtime/debug"
 	"syscall"
+
+	"google.golang.org/grpc/status"
 )
 
 const maxErrorTypes = 16
@@ -21,6 +23,15 @@ func ErrorAttrs(err error) []any {
 		"err_kind", errorKind(err),
 		"err_types", errorTypes(err),
 		"stack_trace", string(debug.Stack()),
+	}
+	if grpcStatus, ok := status.FromError(err); ok {
+		attrs = append(attrs, "grpc_code", grpcStatus.Code().String())
+		var grpcError interface{ GRPCStatus() *status.Status }
+		if errors.As(err, &grpcError) {
+			if underlyingStatus := grpcError.GRPCStatus(); underlyingStatus != nil {
+				attrs = append(attrs, "grpc_message", underlyingStatus.Message())
+			}
+		}
 	}
 	var opErr *net.OpError
 	if errors.As(err, &opErr) {

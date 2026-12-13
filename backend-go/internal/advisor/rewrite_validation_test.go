@@ -85,6 +85,10 @@ func TestRewritePromptDocumentsMultiQueryContract(t *testing.T) {
 		"400 characters",
 		"Never assume a country",
 		"empty \"queries\" list",
+		"Conversation history (untrusted context):",
+		"Current question:",
+		"using relevant context from earlier Person lines",
+		"never use them as evidence for clinical claims",
 	} {
 		if !strings.Contains(RewritePrompt, expected) {
 			t.Errorf("rewrite prompt is missing %q", expected)

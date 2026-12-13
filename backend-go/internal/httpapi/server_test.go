@@ -18,6 +18,7 @@ import (
 
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/auth"
+	"github.com/gaamtachi/advisor/internal/backupstore"
 )
 
 // memAccounts mimics the MySQL store's semantics.
@@ -27,11 +28,21 @@ type memAccounts struct {
 	consent  map[string]bool
 	usage    map[string]int
 	refunds  map[string]int
+	backups  map[string]*memBackup
 	cap      int
 }
 
+type memBackup struct {
+	cursor  uint64
+	events  map[string]backupstore.StoredEvent
+	ordered []backupstore.StoredEvent
+}
+
 func newMem(cap int) *memAccounts {
-	return &memAccounts{sessions: map[string][]byte{}, consent: map[string]bool{}, usage: map[string]int{}, refunds: map[string]int{}, cap: cap}
+	return &memAccounts{
+		sessions: map[string][]byte{}, consent: map[string]bool{}, usage: map[string]int{}, refunds: map[string]int{},
+		backups: map[string]*memBackup{}, cap: cap,
+	}
 }
 
 func (m *memAccounts) CreateSession(_ context.Context, h, s []byte, _ string) error {
@@ -68,12 +79,78 @@ func (m *memAccounts) EraseSubject(_ context.Context, s []byte) error {
 	defer m.mu.Unlock()
 	delete(m.consent, string(s))
 	delete(m.usage, string(s))
+	delete(m.backups, string(s))
 	for h, subj := range m.sessions {
 		if string(subj) == string(s) {
 			delete(m.sessions, h)
 		}
 	}
 	return nil
+}
+func (m *memAccounts) PushBackupEvents(_ context.Context, subject []byte, events []backupstore.Event) (backupstore.PushResult, error) {
+	normalized, err := backupstore.NormalizeEvents(events)
+	if err != nil {
+		return backupstore.PushResult{}, err
+	}
+	if len(normalized) == 0 {
+		return backupstore.PushResult{}, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := string(subject)
+	backup := m.backups[key]
+	if backup == nil {
+		backup = &memBackup{events: map[string]backupstore.StoredEvent{}}
+		m.backups[key] = backup
+	}
+	result := backupstore.PushResult{}
+	newEvents := make([]backupstore.Event, 0, len(normalized))
+	queued := make(map[string]bool, len(normalized))
+	for _, event := range normalized {
+		if previous, exists := backup.events[event.ID]; exists {
+			if !bytes.Equal(previous.Payload, event.Payload) {
+				return backupstore.PushResult{}, backupstore.ErrEventConflict
+			}
+			result.Duplicates++
+			continue
+		}
+		if queued[event.ID] {
+			result.Duplicates++
+			continue
+		}
+		queued[event.ID] = true
+		newEvents = append(newEvents, event)
+	}
+	for _, event := range newEvents {
+		backup.cursor++
+		stored := backupstore.StoredEvent{ID: event.ID, Payload: event.Payload, Cursor: backup.cursor}
+		backup.events[event.ID] = stored
+		backup.ordered = append(backup.ordered, stored)
+		result.Accepted++
+	}
+	return result, nil
+}
+func (m *memAccounts) PullBackupEvents(_ context.Context, subject []byte, after uint64, limit int) (backupstore.Page, error) {
+	if limit < 1 || limit > backupstore.MaxEventsPerBatch {
+		return backupstore.Page{}, backupstore.ErrInvalidPageLimit
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	page := backupstore.Page{NextCursor: after}
+	if backup := m.backups[string(subject)]; backup != nil {
+		for _, event := range backup.ordered {
+			if event.Cursor <= after {
+				continue
+			}
+			if len(page.Events) == limit {
+				page.HasMore = true
+				break
+			}
+			page.Events = append(page.Events, event)
+			page.NextCursor = event.Cursor
+		}
+	}
+	return page, nil
 }
 func (m *memAccounts) TakeUsage(_ context.Context, s []byte) (bool, error) {
 	m.mu.Lock()
@@ -260,7 +337,8 @@ func (e *env) login(t *testing.T) string {
 
 func askBodyOK() map[string]any {
 	return map[string]any{"schema": 1, "question": "Tác dụng phụ của PrEP?",
-		"summary": map[string]any{"streak": 3, "regimen": "daily", "language": "vi", "extra": "dropped"}}
+		"conversation": []map[string]string{{"question": "I missed a dose?", "answer": "Check your regimen guidance."}},
+		"summary":      map[string]any{"streak": 3, "regimen": "daily", "language": "vi", "extra": "dropped"}}
 }
 
 func TestSignInThenConsentThenAsk(t *testing.T) {
@@ -279,6 +357,9 @@ func TestSignInThenConsentThenAsk(t *testing.T) {
 	}
 	if e.asker.got.Language != "vi" || e.asker.got.Streak != 3 || e.asker.got.Regimen != "daily" {
 		t.Fatalf("summary not passed: %+v", e.asker.got)
+	}
+	if len(e.asker.got.Conversation) != 1 || e.asker.got.Conversation[0].Question != "I missed a dose?" || e.asker.got.Conversation[0].Answer != "Check your regimen guidance." {
+		t.Fatalf("conversation not passed: %+v", e.asker.got.Conversation)
 	}
 
 	e.do(t, "PUT", "/v1/advisor/consent", tok, map[string]bool{"granted": false})
@@ -302,6 +383,164 @@ func TestAuthFailures(t *testing.T) {
 		if code, _ := e.do(t, "POST", "/v1/advisor/ask", tok, askBodyOK()); code != 401 {
 			t.Errorf("%s: want 401, got %d", name, code)
 		}
+	}
+}
+
+func TestBackupEventEndpointsAuthenticateIsolateAndPaginate(t *testing.T) {
+	e := setup(t, 30)
+	const basePath = "/v1/advisor/backup/events"
+	if code, _ := e.do(t, http.MethodPut, basePath, "", map[string]any{"events": []json.RawMessage{}}); code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated upload status = %d, want 401", code)
+	}
+	if code, _ := e.do(t, http.MethodGet, basePath, "", ""); code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated pull status = %d, want 401", code)
+	}
+	token := e.login(t)
+	subject, ok, err := e.acc.LookupSession(context.Background(), auth.HashToken(token))
+	if err != nil || !ok {
+		t.Fatalf("lookup first test subject = (%t, %v)", ok, err)
+	}
+	{
+		code, body := e.do(t, http.MethodGet, basePath, token, "")
+		var emptyPage backupEventPageResponse
+		if code != http.StatusOK || json.Unmarshal(body, &emptyPage) != nil || len(emptyPage.Events) != 0 || emptyPage.HasMore {
+			t.Fatalf("initial pull = (%d, %s), want successful empty page", code, body)
+		}
+	}
+
+	events := []json.RawMessage{
+		json.RawMessage(`{"id":"event-1","payload":"privateBackupPayload"}`),
+		json.RawMessage(`{"id":"event-2","payload":"second"}`),
+	}
+	code, body := e.do(t, http.MethodPut, basePath, token, map[string]any{"events": events})
+	var pushed backupEventPushResponse
+	if code != http.StatusOK || json.Unmarshal(body, &pushed) != nil || pushed.Accepted != 2 || pushed.Duplicates != 0 {
+		t.Fatalf("first upload = (%d, %s), want two accepted events", code, body)
+	}
+	code, body = e.do(t, http.MethodPut, basePath, token, map[string]any{"events": events})
+	if code != http.StatusOK || json.Unmarshal(body, &pushed) != nil || pushed.Accepted != 0 || pushed.Duplicates != 2 {
+		t.Fatalf("retry upload = (%d, %s), want two duplicates", code, body)
+	}
+
+	code, body = e.do(t, http.MethodGet, basePath+"?limit=1", token, "")
+	var firstPage backupEventPageResponse
+	if code != http.StatusOK || json.Unmarshal(body, &firstPage) != nil || len(firstPage.Events) != 1 || !firstPage.HasMore {
+		t.Fatalf("first pull page = (%d, %s), want one event and hasMore", code, body)
+	}
+	var firstEvent struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(firstPage.Events[0], &firstEvent); err != nil || firstEvent.ID != "event-1" {
+		t.Fatalf("first page event = %s, %v, want event-1", firstPage.Events[0], err)
+	}
+	if firstPage.NextCursor == "1" {
+		t.Fatal("nextCursor exposed a numeric cursor instead of an opaque token")
+	}
+	if code, _ := e.do(t, http.MethodGet, basePath+"?limit=33", token, ""); code != http.StatusBadRequest {
+		t.Fatalf("oversized pull limit status = %d, want 400", code)
+	}
+	if code, _ := e.do(t, http.MethodGet, basePath+"?after=invalid", token, ""); code != http.StatusBadRequest {
+		t.Fatalf("invalid cursor status = %d, want 400", code)
+	}
+	code, body = e.do(t, http.MethodGet, basePath+"?after="+firstPage.NextCursor+"&limit=1", token, "")
+	var secondPage backupEventPageResponse
+	if code != http.StatusOK || json.Unmarshal(body, &secondPage) != nil || len(secondPage.Events) != 1 || secondPage.HasMore {
+		t.Fatalf("second pull page = (%d, %s), want final event", code, body)
+	}
+	var secondEvent struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(secondPage.Events[0], &secondEvent); err != nil || secondEvent.ID != "event-2" {
+		t.Fatalf("second page event = %s, %v, want event-2", secondPage.Events[0], err)
+	}
+
+	code, _ = e.do(t, http.MethodPut, basePath, token, map[string]any{"events": []json.RawMessage{
+		json.RawMessage(`{"id":"event-3","payload":"must rollback"}`),
+		json.RawMessage(`{"id":"event-1","payload":"conflicting"}`),
+	}})
+	if code != http.StatusConflict {
+		t.Fatalf("conflicting upload status = %d, want 409", code)
+	}
+	code, body = e.do(t, http.MethodGet, basePath+"?after="+secondPage.NextCursor, token, "")
+	var emptyPage backupEventPageResponse
+	if code != http.StatusOK || json.Unmarshal(body, &emptyPage) != nil || len(emptyPage.Events) != 0 {
+		t.Fatalf("pull after conflicting batch = (%d, %s), want empty page", code, body)
+	}
+
+	otherToken, otherHash, err := auth.NewToken()
+	if err != nil {
+		t.Fatalf("create second device token: %v", err)
+	}
+	otherSubject := []byte("second-device-subject")
+	if err := e.acc.CreateSession(context.Background(), otherHash, otherSubject, "google"); err != nil {
+		t.Fatalf("create second device session: %v", err)
+	}
+	code, _ = e.do(t, http.MethodGet, basePath+"?after="+firstPage.NextCursor, otherToken, "")
+	if code != http.StatusBadRequest {
+		t.Fatalf("cross-subject cursor status = %d, want 400", code)
+	}
+	code, body = e.do(t, http.MethodPut, basePath, otherToken, map[string]any{"events": []json.RawMessage{
+		json.RawMessage(`{"id":"event-1","payload":"different account"}`),
+	}})
+	if code != http.StatusOK || json.Unmarshal(body, &pushed) != nil || pushed.Accepted != 1 {
+		t.Fatalf("second account upload = (%d, %s), want isolated accepted event", code, body)
+	}
+	code, body = e.do(t, http.MethodGet, basePath, otherToken, "")
+	var otherPageResponse backupEventPageResponse
+	if code != http.StatusOK || json.Unmarshal(body, &otherPageResponse) != nil || len(otherPageResponse.Events) != 1 {
+		t.Fatalf("second account pull = (%d, %s), want only its own event", code, body)
+	}
+	var isolatedEvent struct {
+		ID      string `json:"id"`
+		Payload string `json:"payload"`
+	}
+	if err := json.Unmarshal(otherPageResponse.Events[0], &isolatedEvent); err != nil || isolatedEvent.ID != "event-1" || isolatedEvent.Payload != "different account" {
+		t.Fatalf("second account event = %+v, %v, want isolated payload", isolatedEvent, err)
+	}
+	otherPage, err := e.acc.PullBackupEvents(context.Background(), otherSubject, 0, 10)
+	if err != nil || len(otherPage.Events) != 1 || otherPage.Events[0].ID != "event-1" {
+		t.Fatalf("second account backup = (%+v, %v), want its own event", otherPage.Events, err)
+	}
+
+	if code, _ := e.do(t, http.MethodDelete, "/v1/advisor/data", token, ""); code != http.StatusNoContent {
+		t.Fatalf("erase status = %d, want 204", code)
+	}
+	remaining, err := e.acc.PullBackupEvents(context.Background(), subject, 0, 10)
+	if err != nil || len(remaining.Events) != 0 {
+		t.Fatalf("backup after account erasure = (%d, %v), want none", len(remaining.Events), err)
+	}
+	if strings.Contains(e.logs.String(), "privateBackupPayload") {
+		t.Fatal("backup payload appeared in server logs")
+	}
+	if !strings.Contains(e.logs.String(), "byte_count") || !strings.Contains(e.logs.String(), "event_count") {
+		t.Fatal("backup aggregate byte/event counts were not logged")
+	}
+}
+
+func TestBackupEventEndpointsEnforceIndependentBatchLimits(t *testing.T) {
+	e := setup(t, 30)
+	token := e.login(t)
+	const basePath = "/v1/advisor/backup/events"
+	largeButValid := json.RawMessage(`{"id":"large-valid","payload":"` + strings.Repeat("x", 20<<10) + `"}`)
+	if code, body := e.do(t, http.MethodPut, basePath, token, map[string]any{"events": []json.RawMessage{largeButValid}}); code != http.StatusOK {
+		t.Fatalf("valid >16KiB upload status = %d (%s), want 200", code, body)
+	}
+	tooMany := make([]json.RawMessage, backupstore.MaxEventsPerBatch+1)
+	for i := range tooMany {
+		tooMany[i] = json.RawMessage(`{"id":"repeat"}`)
+	}
+	if code, _ := e.do(t, http.MethodPut, basePath, token, map[string]any{"events": tooMany}); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized event count status = %d, want 413", code)
+	}
+	tooLargeEvent := json.RawMessage(`{"id":"too-large","payload":"` + strings.Repeat("x", backupstore.MaxEventPayloadBytes) + `"}`)
+	if code, _ := e.do(t, http.MethodPut, basePath, token, map[string]any{"events": []json.RawMessage{tooLargeEvent}}); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized event status = %d, want 413", code)
+	}
+	if code, _ := e.do(t, http.MethodPut, basePath, token, strings.Repeat(" ", backupstore.MaxBackupBodyBytes+1)); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized request body status = %d, want 413", code)
+	}
+	if code, _ := e.do(t, http.MethodPut, basePath, token, map[string]any{"events": []json.RawMessage{json.RawMessage(`{"type":"missing-id"}`)}}); code != http.StatusBadRequest {
+		t.Fatalf("missing event ID status = %d, want 400", code)
 	}
 }
 
@@ -504,6 +743,12 @@ func TestValidation(t *testing.T) {
 		"too long":     map[string]any{"schema": 1, "question": strings.Repeat("ả", 501), "summary": map[string]any{}},
 		"bad language": map[string]any{"schema": 1, "question": "x", "summary": map[string]any{"language": "fr"}},
 		"neg streak":   map[string]any{"schema": 1, "question": "x", "summary": map[string]any{"streak": -1}},
+		"too many turns": map[string]any{"schema": 1, "question": "x", "summary": map[string]any{}, "conversation": []map[string]string{
+			{"question": "q", "answer": "a"}, {"question": "q", "answer": "a"}, {"question": "q", "answer": "a"},
+			{"question": "q", "answer": "a"}, {"question": "q", "answer": "a"}, {"question": "q", "answer": "a"},
+		}},
+		"long conversation question": map[string]any{"schema": 1, "question": "x", "summary": map[string]any{}, "conversation": []map[string]string{{"question": strings.Repeat("q", 501), "answer": "a"}}},
+		"long conversation answer":   map[string]any{"schema": 1, "question": "x", "summary": map[string]any{}, "conversation": []map[string]string{{"question": "q", "answer": strings.Repeat("a", 901)}}},
 	}
 	for name, b := range bad {
 		if code, _ := e.do(t, "POST", "/v1/advisor/ask", tok, b); code != 400 {
@@ -542,6 +787,35 @@ func TestCapAndRefund(t *testing.T) {
 	e.do(t, "POST", "/v1/advisor/ask", tok, askBodyOK())
 	if e.asker.calls != calls {
 		t.Fatal("over the cap must not call the model")
+	}
+}
+
+func TestProviderUnavailableUses503AndRefundsUsage(t *testing.T) {
+	e := setup(t, 30)
+	tok := e.login(t)
+	e.do(t, "PUT", "/v1/advisor/consent", tok, map[string]bool{"granted": true})
+	e.asker.err = advisor.ErrProviderUnavailable
+
+	code, body := e.do(t, "POST", "/v1/advisor/ask", tok, askBodyOK())
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("plain endpoint status = %d, want 503", code)
+	}
+	code, body = e.do(t, "POST", "/v1/advisor/ask/stream", tok, askBodyOK())
+	if code != http.StatusOK || !strings.Contains(string(body), "event: error\ndata: {\"status\":503}") {
+		t.Fatalf("stream response = %d %s, want a 503 error event", code, body)
+	}
+
+	e.acc.mu.Lock()
+	defer e.acc.mu.Unlock()
+	var used, refunded int
+	for _, count := range e.acc.usage {
+		used += count
+	}
+	for _, count := range e.acc.refunds {
+		refunded += count
+	}
+	if used != 0 || refunded != 2 {
+		t.Fatalf("usage after provider errors = %d, refunds = %d; want 0 and 2", used, refunded)
 	}
 }
 

@@ -16,43 +16,35 @@ import '../services/phone_dialer.dart';
 import '../services/pin_guard.dart';
 import '../services/privacy_screen.dart';
 import '../services/speech_recognizer.dart';
-import '../services/background_backup.dart';
-import '../services/workmanager_background_backup.dart';
+import '../data/backup/backend_backup_sync.dart';
+import '../data/backup/backend_backup_state.dart';
+import '../data/key_vault.dart';
+import '../data/sqlcipher_event_repository.dart';
 import '../store/app_store.dart';
-import 'advisor_config.dart';
-import 'backup_wiring.dart';
+import 'identity_wiring.dart';
 
-/// Builds the real app for Android and iOS: SQLCipher log, background backup, local reminders,
+/// Builds the real app for Android and iOS: SQLCipher log, local reminders,
 /// on-device models. The browser build has its own, in `bootstrap_web.dart`.
 Future<AppStore> openProductionStore() async {
   final modelManifestJson = await rootBundle.loadString(kModelManifestAsset);
 
-  // Run service initializations in parallel to reduce startup latency
-  final backupFuture = openBackupService();
+  final repo = await SqlCipherEventRepository.open(SecureKeyVault());
   final reminders = LocalNotificationsScheduler();
-  final remindersInitFuture = reminders.init();
-  final BackgroundBackup background = kBackupEnabled
-      ? const WorkmanagerBackgroundBackup()
-      : const NoopBackgroundBackup();
-  final backgroundInitFuture = background.init();
-
-  final backup = await backupFuture;
-  final repo = backup.repo;
+  await reminders.init();
   final session = openAdvisorSession();
-  await Future.wait([remindersInitFuture, backgroundInitFuture]);
   final rnd = Random.secure();
   final store = AppStore(
     repo: repo,
     reminders: reminders,
-    backup: kBackupEnabled ? backup : null,
-    backupChoices: backupChoicesForThisPhone(),
+    backendBackup: BackendBackupSync(
+      repo: repo,
+      session: session,
+      stateStore: SecureBackendBackupStateStore(),
+    ),
     session: session,
-    background: background,
     clinicService: ClinicDirectoryService(
       cache: FileClinicCache(),
-      source: HttpClinicSource(
-        advisorApiUrl('/v1/clinics.signed.json'),
-      ),
+      source: HttpClinicSource(advisorApiUrl('/v1/clinics.signed.json')),
       verifier: const SignedEnvelope(kTrustedKeys),
     ),
     configService: ClinicalConfigService(
@@ -75,7 +67,7 @@ Future<AppStore> openProductionStore() async {
       cloudTriageEnabled: kAdvisorDecisionRouterEnabled,
     ),
     // 1 to 20 minutes, so upload timing does not mirror when a dose was logged.
-    backupJitter: () => Duration(seconds: 60 + rnd.nextInt(19 * 60)),
+    backendBackupJitter: () => Duration(seconds: 60 + rnd.nextInt(19 * 60)),
     seedDemo: false,
     clock: DateTime.now,
     modelManifestJson: modelManifestJson,
@@ -92,10 +84,6 @@ Future<AppStore> openProductionStore() async {
         .loadConfig(), // accepted settings now, check for a newer signed file in the background
     store.loadClinics(), // cached list now, refresh in the background
   ]);
-  if (kBackupEnabled) {
-    unawaited(
-      store.syncBackup(),
-    ); // learns at once if another phone became the active one
-  }
+  unawaited(store.syncBackendBackup(startNewHistoryIfEmpty: true));
   return store;
 }

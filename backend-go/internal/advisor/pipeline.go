@@ -4,14 +4,16 @@
 //
 // The shape follows the ai-chatbot's run_rag_pipeline (query_rewriter → retrievers → fuse →
 // reranker → generator → citation grounding) with what a single anonymous question needs and
-// nothing more: no conversation memory, no graph, no web lookup, nothing stored.
+// nothing more: no stored conversation memory, no graph, no web lookup, nothing persisted.
 package advisor
 
 import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math/rand"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -31,6 +33,8 @@ var (
 	ErrNoEvidence = errors.New("no evidence")
 	// ErrUnavailable: a failure on our side. The person's monthly count is given back.
 	ErrUnavailable = errors.New("advisor unavailable")
+	// ErrProviderUnavailable: the configured AI provider remained unavailable after retries.
+	ErrProviderUnavailable = fmt.Errorf("%w: AI provider unavailable", ErrUnavailable)
 )
 
 const (
@@ -41,6 +45,12 @@ const (
 	maxFinalPassages       = 6
 	maxPassagesPerDocument = 3
 	reservedGuidelines     = 2
+	maxProviderRetries     = 2
+)
+
+const (
+	providerRetryBaseDelay = 500 * time.Millisecond
+	providerRetryMaxDelay  = 2 * time.Second
 )
 
 // Passage is a piece of guideline text with where it came from.
@@ -82,13 +92,14 @@ type Ranked struct {
 }
 
 type GenInput struct {
-	Question string
-	Language string
-	Streak   int
-	Regimen  string
-	Kind     string
-	Passages []Passage
-	Strict   bool // second attempt: remind the model of the output contract
+	Question     string
+	Conversation []ConversationTurn
+	Language     string
+	Streak       int
+	Regimen      string
+	Kind         string
+	Passages     []Passage
+	Strict       bool // second attempt: remind the model of the output contract
 }
 
 type Step struct {
@@ -125,10 +136,16 @@ type Generator interface {
 }
 
 type AskInput struct {
-	Question string
-	Streak   int
-	Regimen  string // "" when unknown
-	Language string // "en" or "vi"
+	Question     string
+	Conversation []ConversationTurn
+	Streak       int
+	Regimen      string // "" when unknown
+	Language     string // "en" or "vi"
+}
+
+type ConversationTurn struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
 }
 
 type Citation struct {
@@ -156,6 +173,47 @@ type Pipeline struct {
 	RerankMinScore *float64
 	GroundingMin   float64 // 0: measured and logged, never enforced
 	MinCandidates  int     // fewer than this in one language → search all languages
+	retryWait      func(context.Context, time.Duration) error
+}
+
+type retryableGenerationError interface {
+	RetryableGeneration() bool
+}
+
+func isRetryableGenerationError(err error) bool {
+	var retryable retryableGenerationError
+	return errors.As(err, &retryable) && retryable.RetryableGeneration()
+}
+
+func providerRetryCeiling(retry int) time.Duration {
+	delay := providerRetryBaseDelay
+	for i := 0; i < retry && delay < providerRetryMaxDelay; i++ {
+		delay *= 2
+		if delay > providerRetryMaxDelay {
+			delay = providerRetryMaxDelay
+		}
+	}
+	return delay
+}
+
+func providerRetryDelay(retry int) time.Duration {
+	ceiling := int64(providerRetryCeiling(retry))
+	floor := ceiling / 2
+	return time.Duration(floor + rand.Int63n(ceiling-floor+1))
+}
+
+func (p *Pipeline) waitForProviderRetry(ctx context.Context, delay time.Duration) error {
+	if p.retryWait != nil {
+		return p.retryWait(ctx, delay)
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // Ask answers one question. It never logs or keeps the question, passages or answer.
@@ -188,13 +246,14 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 		log.Info("ask", "outcome", "urgent", "language", in.Language)
 		return UrgentResponse(in.Language), nil
 	}
-	// 1. Rewrite. A failure falls back to the raw question; it never blocks an answer.
+	// 1. Rewrite. A failure falls back to the contextual question; it never blocks an answer.
 	t := time.Now()
-	rw := Rewrite{Standalone: in.Question, Keywords: in.Question, Kind: "OTHER"}
+	contextualQuestion := contextualQuestion(in.Conversation, in.Question)
+	rw := Rewrite{Standalone: contextualQuestion, Keywords: contextualQuestion, Kind: "OTHER"}
 	rewriteStatus := "success"
 	if p.Rewrite != nil {
-		if r, err := p.Rewrite.Rewrite(ctx, in.Question, in.Language); err == nil {
-			rw = ValidateRewrite(r, in.Question, in.Language)
+		if r, err := p.Rewrite.Rewrite(ctx, contextualQuestion, in.Language); err == nil {
+			rw = ValidateRewrite(r, contextualQuestion, in.Language)
 		} else if err != nil {
 			rewriteStatus = "error"
 			attrs := []any{"action", "rewrite", "fallback", "original_question"}
@@ -217,7 +276,7 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 	// 2. Embed and search.
 	t = time.Now()
 	queries := []retrievalQuery{{
-		text: in.Question, sparseText: rw.Keywords + " " + in.Question,
+		text: contextualQuestion, sparseText: rw.Keywords + " " + contextualQuestion,
 		language: in.Language, weight: 2, limit: multiQuerySearchLimit, timeout: querySearchTimeout,
 	}}
 	for _, query := range rw.Queries {
@@ -355,12 +414,15 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 
 	// 4. Generate, guard, and try once more with a stricter reminder.
 	gin := GenInput{
-		Question: in.Question, Language: in.Language, Streak: in.Streak, Regimen: in.Regimen,
+		Question: in.Question, Conversation: in.Conversation, Language: in.Language, Streak: in.Streak, Regimen: in.Regimen,
 		Kind: rw.Kind, Passages: top,
 	}
 	var out AskOutput
 	generationStarted := time.Now()
 	attempts := 0
+	providerCalls := 0
+	providerRetries := 0
+	providerRetry := 0
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := ctx.Err(); err != nil {
 			attrs := append([]any{"attempts", attempts}, observability.ErrorAttrs(err)...)
@@ -368,21 +430,28 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 			return AskOutput{}, err
 		}
 		gin.Strict = attempt == 1
-		if err := ctx.Err(); err != nil {
-			attrs := append([]any{"attempts", attempts}, observability.ErrorAttrs(err)...)
-			stage("generate", generationStarted, "error", attrs...)
-			return AskOutput{}, err
-		}
 		attempts = attempt + 1
-		g, gerr := p.Generate.Generate(ctx, gin)
-		if err := ctx.Err(); err != nil {
-			attrs := append([]any{"attempts", attempts}, observability.ErrorAttrs(err)...)
-			stage("generate", generationStarted, "error", attrs...)
-			return AskOutput{}, err
-		}
-		if gerr != nil {
+		var g Advice
+		var gerr error
+		for {
+			if err := ctx.Err(); err != nil {
+				attrs := append([]any{"attempts", attempts, "provider_calls", providerCalls}, observability.ErrorAttrs(err)...)
+				stage("generate", generationStarted, "error", attrs...)
+				return AskOutput{}, err
+			}
+			providerCalls++
+			g, gerr = p.Generate.Generate(ctx, gin)
+			if err := ctx.Err(); err != nil {
+				attrs := append([]any{"attempts", attempts, "provider_calls", providerCalls}, observability.ErrorAttrs(err)...)
+				stage("generate", generationStarted, "error", attrs...)
+				return AskOutput{}, err
+			}
+			if gerr == nil {
+				break
+			}
 			message := "answer generation generator call failed"
-			attrs := []any{"action", "generate", "stage", "generate", "step", "generator_call", "attempt", attempt + 1}
+			attrs := []any{"action", "generate", "stage", "generate", "step", "generator_call", "attempt", attempt + 1,
+				"provider_call", providerCalls}
 			var diagnostics interface {
 				GenerationBoundary() string
 				GenerationLogAttrs() []any
@@ -395,6 +464,28 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 			}
 			attrs = append(attrs, observability.ErrorAttrs(gerr)...)
 			log.Error(message, attrs...)
+			if !isRetryableGenerationError(gerr) {
+				break
+			}
+			if providerRetry >= maxProviderRetries {
+				stage("generate", generationStarted, "error", "attempts", attempts,
+					"provider_calls", providerCalls, "provider_retries", providerRetry, "reason", "provider_unavailable")
+				log.Info("ask", "outcome", "provider_unavailable", "ms", time.Since(started).Milliseconds())
+				return AskOutput{}, ErrProviderUnavailable
+			}
+			delay := providerRetryDelay(providerRetry)
+			log.Info("retrying generation after transient provider failure", "action", "generate",
+				"stage", "generate", "retry", providerRetry+1, "provider_call", providerCalls+1,
+				"delay_ms", delay.Milliseconds())
+			if err := p.waitForProviderRetry(ctx, delay); err != nil {
+				attrs := append([]any{"attempts", attempts, "provider_calls", providerCalls}, observability.ErrorAttrs(err)...)
+				stage("generate", generationStarted, "error", attrs...)
+				return AskOutput{}, err
+			}
+			providerRetry++
+			providerRetries++
+		}
+		if gerr != nil {
 			continue
 		}
 		clean, gerr := Guard(g.Answer, g.Used, len(top))
@@ -424,10 +515,12 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 			stage("generate", generationStarted, "error", attrs...)
 			return AskOutput{}, err
 		}
-		stage("generate", generationStarted, "success", "attempts", attempts)
+		stage("generate", generationStarted, "success", "attempts", attempts,
+			"provider_calls", providerCalls, "provider_retries", providerRetries)
 		log.Info("ask", "outcome", "ok", "language", in.Language, "kind", rw.Kind,
 			"candidates", len(cands), "used", len(used), "grounding", score,
-			"attempts", attempt+1, "ms", time.Since(started).Milliseconds())
+			"attempts", attempt+1, "provider_calls", providerCalls, "provider_retries", providerRetries,
+			"ms", time.Since(started).Milliseconds())
 		return out, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -435,7 +528,8 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 		stage("generate", generationStarted, "error", attrs...)
 		return AskOutput{}, err
 	}
-	stage("generate", generationStarted, "error", "attempts", attempts, "reason", "unavailable")
+	stage("generate", generationStarted, "error", "attempts", attempts, "provider_calls", providerCalls,
+		"provider_retries", providerRetries, "reason", "unavailable")
 	log.Info("ask", "outcome", "unavailable", "ms", time.Since(started).Milliseconds())
 	return AskOutput{}, ErrUnavailable
 }

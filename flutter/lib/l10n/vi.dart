@@ -31,8 +31,8 @@ const Map<String, String> kVi = <String, String>{
       'Đã có bản sao lưu dùng mật khẩu này. Nếu là của bạn, hãy khôi phục. Nếu không, hãy chọn mật khẩu khác.',
   'A backup from another phone is already in this account. Use "I already have a backup" on the first screen to bring it here.':
       'Tài khoản này đã có bản sao lưu từ điện thoại khác. Hãy dùng "Tôi đã có bản sao lưu" ở màn hình đầu để đưa nó về đây.',
-  'A backup is optional, and it is locked with a key only you hold. The AI Advisor stays off until you agree, and you can change your mind any time in Settings.':
-      'Sao lưu là tùy chọn, và được khóa bằng một chìa khóa chỉ bạn giữ. Trợ lý AI luôn tắt cho đến khi bạn đồng ý, và bạn có thể đổi ý bất cứ lúc nào trong Cài đặt.',
+  'A backup is optional, and it is locked with a key only you hold. The AI Advisor is available when you need it; your question is sent to our Advisor service after redaction.':
+      'Sao lưu là tùy chọn và được khóa bằng chìa khóa chỉ bạn giữ. Bạn có thể dùng Trợ lý AI khi cần; câu hỏi sẽ được gửi đến dịch vụ Trợ lý sau khi ẩn thông tin.',
   'A backup was found in your account. Paste your backup key to bring it here.':
       'Đã tìm thấy một bản sao lưu trong tài khoản của bạn. Hãy dán chìa khóa sao lưu để đưa nó về đây.',
   'A bit late': 'Hơi trễ một chút',
@@ -78,9 +78,9 @@ const Map<String, String> kVi = <String, String>{
   'AI Advisor · not a doctor': 'Trợ lý AI · không phải bác sĩ',
   'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.':
       'Câu trả lời của AI chỉ mang tính gợi ý và có thể sai. Hãy xác minh với nhân viên y tế; đừng dựa vào đó để quyết định về sức khỏe.',
-  'AI: {text}': 'AI: {text}',
-  'AI: {text} · Source: {source}': 'AI: {text} · Nguồn: {source}',
   'Account': 'Tài khoản',
+  'Account history sync is waiting for a connection.':
+      'Đồng bộ lịch sử tài khoản đang chờ kết nối.',
   'Account and backup': 'Tài khoản và sao lưu',
   'Activity log': 'Nhật ký hoạt động',
   'Add them': 'Thêm vào',
@@ -89,6 +89,8 @@ const Map<String, String> kVi = <String, String>{
   'Advisor data deleted.': 'Đã xóa dữ liệu Trợ lý.',
   'After a break a clinic may want to check something first. The app can\'t decide that. [Wording for clinician review]':
       'Sau một thời gian nghỉ, phòng khám có thể muốn kiểm tra vài điều trước. Ứng dụng không thể quyết định việc đó. [Nội dung chờ bác sĩ duyệt]',
+  'After sign-in, your app event history syncs with your account and can be restored on another signed-in device. This copy is not end-to-end encrypted by the app.':
+      'Sau khi đăng nhập, lịch sử sự kiện của ứng dụng sẽ đồng bộ với tài khoản của bạn và có thể được khôi phục trên thiết bị khác đã đăng nhập. Bản sao này không được ứng dụng mã hóa đầu cuối.',
   'Agree and continue': 'Đồng ý và tiếp tục',
   'Agree and sign in with Apple': 'Đồng ý và đăng nhập bằng Apple',
   'Agree and sign in with Google': 'Đồng ý và đăng nhập bằng Google',
@@ -238,6 +240,8 @@ const Map<String, String> kVi = <String, String>{
       'Không kết nối được kho đám mây của bạn. Chưa có gì thay đổi. Hãy thử lại khi có mạng.',
   'Could not reach your cloud storage. Try again when you are online.':
       'Không kết nối được kho đám mây của bạn. Hãy thử lại khi có mạng.',
+  'Could not sync your latest changes. Nothing was erased. Try again when you are online.':
+      'Không thể đồng bộ các thay đổi mới nhất. Dữ liệu chưa bị xóa. Hãy thử lại khi có kết nối mạng.',
   'Could not upload your latest changes, so nothing was erased. Try again when you are online, or log out anyway and lose what is not backed up yet.':
       'Không tải được các thay đổi mới nhất lên, nên chưa xóa gì cả. Hãy thử lại khi có mạng, hoặc vẫn đăng xuất và mất những gì chưa được sao lưu.',
   'Cozy rug': 'Thảm ấm áp',
@@ -691,8 +695,8 @@ const Map<String, String> kVi = <String, String>{
   'Please pick a different name.': 'Hãy chọn một tên khác nhé.',
   'Please pick a name that is not a health word. Your pet\'s name can show on your lock screen.':
       'Hãy chọn một tên không phải từ về sức khỏe. Tên thú cưng có thể hiện trên màn hình khóa của bạn.',
-  'Please sign in again to use the Advisor. You can do it under AI Advisor in Settings.':
-      'Hãy đăng nhập lại để dùng Trợ lý. Bạn có thể làm điều đó ở mục Trợ lý AI trong Cài đặt.',
+  'Please sign in again to use the Advisor.':
+      'Hãy đăng nhập lại để dùng Trợ lý.',
   'Please tick the box to continue.': 'Hãy đánh dấu vào ô để tiếp tục.',
   'Please use letters and numbers only.': 'Vui lòng chỉ dùng chữ và số.',
   'Plush bear': 'Gấu bông',
@@ -919,6 +923,8 @@ const Map<String, String> kVi = <String, String>{
       'Trợ lý hiện không hoạt động. Hãy thử lại sau, hoặc hỏi phòng khám của bạn.',
   'The Advisor is not working right now. Please try again later.':
       'Trợ lý hiện không hoạt động. Hãy thử lại sau.',
+  'The AI provider is not available right now. Please try again later.':
+      'Nhà cung cấp dịch vụ AI hiện không khả dụng. Vui lòng thử lại sau.',
   'The Advisor keeps nothing between questions. Each question is sent on its own, with a short summary: your regimen and streak.':
       'Cố vấn không giữ gì giữa các câu hỏi. Mỗi câu hỏi được gửi riêng, kèm một bản tóm tắt ngắn: phác đồ và chuỗi ngày của bạn.',
   'The Advisor needs you to sign in with Google or Apple, only to keep a fair monthly limit. It knows you by a code made from your sign-in. It never sees your name or email. Google or Apple will know you use this app.':
@@ -993,6 +999,8 @@ const Map<String, String> kVi = <String, String>{
   'This phone': 'Điện thoại này',
   'This removes your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.':
       'Thao tác này xóa sự đồng ý và số lượt dùng Trợ lý, cùng các dữ liệu trên điện thoại này. Thao tác không đăng xuất Google hoặc Apple.',
+  'This removes your account event history, your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.':
+      'Thao tác này xóa lịch sử sự kiện tài khoản, sự đồng ý và số lượt dùng Trợ lý, cùng dữ liệu trên điện thoại. Thao tác không đăng xuất Google hoặc Apple.',
   'This removes your backup from your cloud storage, your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.':
       'Việc này xóa bản sao lưu khỏi kho đám mây của bạn, sự đồng ý và số lần dùng Trợ lý, cùng dữ liệu trên điện thoại này. Việc đăng xuất khỏi Google hoặc Apple không nằm trong đó.',
   'This removes your backups, Advisor memory and consent records.':
@@ -1122,8 +1130,8 @@ const Map<String, String> kVi = <String, String>{
   'You\'re offline. Gaâmtachi still works.':
       'Bạn đang không có mạng. Gaâmtachi vẫn hoạt động.',
   'Your 2-1-1 mission': 'Nhiệm vụ 2-1-1 của bạn',
-  'Your backup is locked with your password. The AI Advisor stays off until you agree, and you can change your mind any time in Settings.':
-      'Bản sao lưu được khóa bằng mật khẩu của bạn. Cố vấn AI luôn tắt cho đến khi bạn đồng ý, và bạn có thể đổi ý bất cứ lúc nào trong Cài đặt.',
+  'Your backup is locked with your password. The AI Advisor is available when you need it; your question is sent to our Advisor service after redaction.':
+      'Bản sao lưu được khóa bằng mật khẩu của bạn. Bạn có thể dùng Trợ lý AI khi cần; câu hỏi sẽ được gửi đến dịch vụ Trợ lý sau khi ẩn thông tin.',
   'Your backup is off. If you log out, your data on this phone is gone for good.':
       'Bản sao lưu đang tắt. Nếu đăng xuất, dữ liệu trên điện thoại này sẽ mất vĩnh viễn.',
   'Your backup is on. Before logging out, Gaâmtachi uploads anything new, so you can bring everything back with your backup key.':
@@ -1145,6 +1153,8 @@ const Map<String, String> kVi = <String, String>{
   'Your doses': 'Các liều của bạn',
   'Your doses, tests and notes are saved on this phone, encrypted. Only dates and counts are kept. Test results are never asked for.':
       'Các liều thuốc, xét nghiệm và ghi chú của bạn được lưu trên điện thoại này, có mã hóa. Chỉ lưu ngày và số lần. Ứng dụng không bao giờ hỏi kết quả xét nghiệm.',
+  'Your event history is stored on this phone and syncs to your account after sign-in. This copy is not end-to-end encrypted by the app. The AI Advisor is available when you need it; your question is sent to our Advisor service after redaction.':
+      'Lịch sử sự kiện của bạn được lưu trên điện thoại này và đồng bộ với tài khoản sau khi đăng nhập. Bản sao này không được ứng dụng mã hóa đầu cuối. Trợ lý AI sẵn sàng khi bạn cần; câu hỏi của bạn sẽ được gửi đến dịch vụ Trợ lý sau khi ẩn thông tin.',
   'Your doses, tests and notes are saved on this phone, locked with your password. Only dates and counts are kept. Test results are never asked for.':
       'Các liều thuốc, lần xét nghiệm và ghi chú của bạn được lưu trên điện thoại này, khóa bằng mật khẩu của bạn. Chỉ lưu ngày và số lượng. Kết quả xét nghiệm không bao giờ được hỏi đến.',
   'Your history and days together stay. You can set up a new schedule any time.':
@@ -1169,12 +1179,14 @@ const Map<String, String> kVi = <String, String>{
       'Tiến trình của bạn được tự động lưu với mã hóa mà chỉ mật khẩu của bạn mới mở được. Nếu bạn quên mật khẩu, không ai có thể khôi phục lại.',
   'Your progress is saved on this phone. You can also keep an encrypted copy in your own cloud storage, so a new phone can bring it back.':
       'Tiến trình của bạn được lưu trên điện thoại này. Bạn cũng có thể giữ một bản sao mã hóa trong kho đám mây của chính bạn, để điện thoại mới khôi phục lại được.',
-  'Your progress is stored on this phone. Cloud backup is unavailable in this build. The AI Advisor stays off until you agree, and you can change your mind any time in Settings.':
-      'Tiến trình của bạn được lưu trên điện thoại này. Bản dựng này không hỗ trợ sao lưu đám mây. Trợ lý AI vẫn tắt cho đến khi bạn đồng ý, và bạn có thể đổi ý bất cứ lúc nào trong Cài đặt.',
+  'Your progress is stored on this phone. Cloud backup is unavailable in this build. The AI Advisor is available when you need it; your question is sent to our Advisor service after redaction.':
+      'Tiến trình của bạn được lưu trên điện thoại này. Bản dựng này không hỗ trợ sao lưu đám mây. Bạn có thể dùng Trợ lý AI khi cần; câu hỏi sẽ được gửi đến dịch vụ Trợ lý sau khi ẩn thông tin.',
   'If cloud Decision 1 routing is enabled for this build, Google also classifies the redacted question. This classification may incur Google usage or cost even when no answer is generated and no monthly Advisor question is used.':
       'Nếu tính năng định tuyến Decision 1 trên đám mây được bật trong bản dựng này, Google cũng phân loại câu hỏi đã được ẩn thông tin. Việc phân loại này có thể phát sinh chi phí hoặc mức sử dụng Google, ngay cả khi không tạo câu trả lời và không dùng lượt hỏi Trợ lý hằng tháng.',
   'Your question after the app removes phone numbers, emails, links and names it already knows, plus a short summary of your regimen and streak. It is sent to our Advisor gateway when you ask online, including potentially sensitive or crisis content. Redaction can miss an unfamiliar name or place, so please do not type your name or where you live.':
       'Câu hỏi của bạn sau khi ứng dụng xóa số điện thoại, email, đường dẫn và những tên đã biết, cùng bản tóm tắt ngắn về loại thuốc và chuỗi ngày. Khi bạn hỏi trực tuyến, câu hỏi này sẽ được gửi đến cổng AI Advisor, kể cả nội dung có thể nhạy cảm hoặc liên quan đến khủng hoảng. Việc ẩn thông tin có thể bỏ sót tên hoặc địa điểm lạ, vì vậy xin đừng nhập tên hay nơi bạn sống.',
+  'Your redacted question and a short regimen summary are sent to our Advisor service when online, including potentially sensitive content. Avoid including your name or location.':
+      'Câu hỏi đã ẩn thông tin và bản tóm tắt ngắn về loại thuốc sẽ được gửi đến dịch vụ Trợ lý khi bạn trực tuyến, có thể gồm nội dung nhạy cảm. Tránh nhập tên hoặc nơi bạn sống.',
   'Your schedule': 'Lịch của bạn',
   'Your streak and your days together are still here.':
       'Chuỗi ngày và số ngày bên nhau của bạn vẫn còn đây.',

@@ -2,6 +2,7 @@
 // Behaviour goes through the store (StoreScope) as events.
 import 'dart:async';
 
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -27,7 +28,7 @@ export 'web_frame.dart';
 export 'shop.dart';
 export 'companion.dart';
 export 'star_game.dart';
-export 'backup_widgets.dart';
+export 'account_widgets.dart';
 
 /// An interaction handler. Return a route to navigate there, [kStay] to stay,
 /// or null to use the widget's `to`.
@@ -79,6 +80,7 @@ class WScaffold extends StatelessWidget {
     this.back = true,
     this.nav,
     this.help = false,
+    this.pinned = const <Widget>[],
     this.bottom = const <Widget>[],
   });
 
@@ -87,6 +89,7 @@ class WScaffold extends StatelessWidget {
   final bool back;
   final int? nav; // 0 Home, 1 Gaâmtachi, 2 Check-in, 3 Settings
   final bool help;
+  final List<Widget> pinned;
   final List<Widget> bottom; // pinned above the nav bar
 
   @override
@@ -116,6 +119,16 @@ class WScaffold extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
+            for (final p in pinned)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  WSpace.page,
+                  8,
+                  WSpace.page,
+                  0,
+                ),
+                child: p,
+              ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(
@@ -236,8 +249,9 @@ class WS extends StatelessWidget {
 }
 
 class WBubble extends StatelessWidget {
-  const WBubble(this.text, {super.key});
+  const WBubble(this.text, {super.key, this.singleLine = false});
   final String text;
+  final bool singleLine;
   @override
   Widget build(BuildContext context) => Center(
     child: Container(
@@ -247,15 +261,30 @@ class WBubble extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: _line(context), width: 2),
       ),
-      child: Text(
-        context.tr(text),
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: WText.body,
-          fontWeight: FontWeight.w700,
-          color: _ink(context),
-        ),
-      ),
+      child: singleLine
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Text(
+                context.tr(text),
+                maxLines: 1,
+                softWrap: false,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: WText.body,
+                  fontWeight: FontWeight.w700,
+                  color: _ink(context),
+                ),
+              ),
+            )
+          : Text(
+              context.tr(text),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: WText.body,
+                fontWeight: FontWeight.w700,
+                color: _ink(context),
+              ),
+            ),
     ),
   );
 }
@@ -1016,6 +1045,18 @@ class WChat extends StatelessWidget {
             ),
             child: m.advisorLoading
                 ? const _WAdvisorLoadingText()
+                : m.who == 'ai'
+                ? MarkdownBody(
+                    data: context.tr(m.text),
+                    imageBuilder: (uri, title, alt) => Text(alt ?? ''),
+                    styleSheet: MarkdownStyleSheet(
+                      p: TextStyle(
+                        fontSize: WText.body,
+                        height: 1.45,
+                        color: _ink(context),
+                      ),
+                    ),
+                  )
                 : Text(
                     m.who == 'me' ? m.text : context.tr(m.text),
                     style: TextStyle(color: _ink(context)),
@@ -2094,9 +2135,7 @@ class _LockBodyState extends State<_LockBody> {
                       children: [
                         WP(
                           context.tr(
-                            s.backupAvailable
-                                ? 'You can erase the data on this phone and start again. Your online backup is not touched: you can restore it later with your backup key.'
-                                : 'You can erase the data on this phone and start again. Your progress on this phone will be removed and cloud backup is unavailable in this build.',
+                            'You can erase the data on this phone and start again. If account history sync is configured, your account history will remain available after you sign in again.',
                           ),
                         ),
                         WBtn(
@@ -2379,14 +2418,6 @@ class _WPinSettingsState extends State<WPinSettings> {
             ],
           ),
         ],
-        const WGap(12),
-        WS(
-          context.tr(
-            s.backupAvailable
-                ? 'Wrong tries make the app wait a little longer each time. The PIN is kept only on this phone, never in your backup. If you forget it, erase this phone and restore with your backup key.'
-                : 'Wrong tries make the app wait a little longer each time. The PIN is kept only on this phone. If you forget it, erase this phone and start again.',
-          ),
-        ),
       ],
     );
   }
@@ -2468,8 +2499,6 @@ class _WPetOnlyRoomState extends State<WPetOnlyRoom> {
 
 String _consentName(String scope) {
   switch (scope) {
-    case 'backup':
-      return tr('Backup');
     case 'advisor':
       return tr('AI Advisor');
     case 'humanReview':
@@ -2487,7 +2516,9 @@ class WConsentHistory extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
-    final lines = s.consentHistory;
+    final lines = s.consentHistory
+        .where((line) => line.scope != 'backup')
+        .toList();
     String state(String scope, {String never = 'Not agreed'}) {
       final now = s.consentNow(scope);
       if (now == null) return context.tr(never);
@@ -2500,8 +2531,6 @@ class WConsentHistory extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        WRow(_consentName('backup'), sub: state('backup')),
-        const WGap(8),
         WRow(_consentName('advisor'), sub: state('advisor')),
         const WGap(8),
         WRow(
@@ -2573,8 +2602,7 @@ class WJourney extends StatelessWidget {
   }
 }
 
-/// How firm Gaâmtachi is: gentle, standard or strict. Only the number of extra nudges after a
-/// late dose changes.
+/// Pet tone and sound settings.
 class WPetTone extends StatelessWidget {
   const WPetTone({super.key});
 
@@ -2627,17 +2655,18 @@ class WPetTone extends StatelessWidget {
           'Strict',
           'A follow-up a little later, for the next 3 days.',
         ),
-        WS(
-          context.tr(
-            'This only changes the extra nudges. The reminder at dose time is always sent.',
-          ),
+        WSwitch(
+          'Pet sounds and voice',
+          on: true,
+          sub: 'On by default',
+          setting: 'petSounds',
         ),
       ],
     );
   }
 }
 
-/// Log out: erases this phone, keeping an active cloud backup when available.
+/// Log out: syncs account history before erasing this phone when possible.
 class WLogOut extends StatefulWidget {
   const WLogOut({super.key});
   @override
@@ -2646,121 +2675,38 @@ class WLogOut extends StatefulWidget {
 
 class _WLogOutState extends State<WLogOut> {
   bool _busy = false;
-  bool _couldNot = false;
 
-  Future<void> _go({bool force = false}) async {
+  Future<void> _go() async {
     final s = StoreScope.of(context);
     final nav = Navigator.of(context);
-    setState(() {
-      _busy = true;
-      _couldNot = false;
-    });
-    final r = await s.logOut(force: force);
+    setState(() => _busy = true);
+    final r = await s.logOut();
     if (!mounted) return;
     if (r == LogOutOutcome.done) {
       nav.pushNamedAndRemoveUntil(R.main, (_) => false);
     } else {
-      setState(() {
-        _busy = false;
-        _couldNot = true;
-      });
+      setState(() => _busy = false);
+      wSnack(
+        context,
+        context.tr(
+          'Could not sync your latest changes. Nothing was erased. Try again when you are online.',
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = StoreScope.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        WP(
-          context.tr(
-            s.backupAvailable
-                ? 'This erases the data on this phone and takes you back to the first screen. Your online backup is not touched.'
-                : 'This erases the data on this phone and takes you back to the first screen.',
-          ),
-        ),
-        if (s.backupIsOn)
-          WNote(
-            context.tr(
-              'Your backup is on. Before logging out, Gaâmtachi uploads anything new, so you can bring everything back with your backup key.',
-            ),
-            tone: 'good',
-          )
-        else if (s.backupAvailable)
-          WNote(
-            context.tr(
-              'Your backup is off. If you log out, your data on this phone is gone for good.',
-            ),
-            tone: 'warn',
-          )
-        else
-          WNote(
-            context.tr(
-              'Your data on this phone will be erased and cannot be restored.',
-            ),
-            tone: 'warn',
-          ),
-        if (s.backupIsOn)
-          FutureBuilder<bool>(
-            future: s.backupKeySaved(),
-            builder: (c, snap) => snap.data == false
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const WGap(8),
-                      WNote(
-                        c.tr(
-                          'You have not saved your backup key. Without it you cannot bring the backup back after logging out.',
-                        ),
-                        tone: 'warn',
-                      ),
-                      WLink('Show my backup key', to: R.backupKey),
-                    ],
-                  )
-                : const SizedBox.shrink(),
-          ),
-        const WGap(12),
-        if (_couldNot) ...[
-          WNote(
-            context.tr(
-              'Could not upload your latest changes, so nothing was erased. Try again when you are online, or log out anyway and lose what is not backed up yet.',
-            ),
-            tone: 'warn',
-          ),
-          const WGap(8),
-        ],
-        if (_busy)
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Center(
-              child: Text(
-                context.tr(
-                  s.backupIsOn ? 'Saving your latest changes…' : 'Logging out…',
-                ),
-              ),
-            ),
-          )
-        else ...[
-          WBtn(
-            _couldNot ? 'Try again' : 'Log out and erase this phone',
-            primary: true,
-            act: (_) {
-              _go();
-              return kStay;
-            },
-          ),
-          if (_couldNot)
-            WBtn(
-              'Log out anyway',
-              act: (_) {
-                _go(force: true);
-                return kStay;
-              },
-            ),
-          WBtn('Cancel', to: kBack),
-        ],
-      ],
+    if (_busy) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return WBtn(
+      'Log out',
+      primary: true,
+      act: (_) {
+        _go();
+        return kStay;
+      },
     );
   }
 }

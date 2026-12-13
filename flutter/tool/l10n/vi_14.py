@@ -5,7 +5,6 @@ VI = {
 "The Advisor keeps nothing between questions. Each question is sent on its own, with a short summary: your regimen and streak.": "Cố vấn không giữ gì giữa các câu hỏi. Mỗi câu hỏi được gửi riêng, kèm một bản tóm tắt ngắn: phác đồ và chuỗi ngày của bạn.",
 "Questions left this month": "Số câu hỏi còn lại trong tháng này",
 "Turn off the Advisor": "Tắt Cố vấn",
-"A new phone can bring your data back with your password, from your online backup.": "Điện thoại mới có thể khôi phục dữ liệu của bạn bằng mật khẩu, từ bản sao lưu trực tuyến.",
 "Log out?": "Đăng xuất?",
 "Agreed {d}": "Đã đồng ý {d}",
 "Withdrawn {d}": "Đã rút lại {d}",
@@ -17,8 +16,6 @@ VI = {
 "Open it": "Mở quà",
 "In {n} days": "Còn {n} ngày",
 "This only changes the extra nudges. The reminder at dose time is always sent.": "Mục này chỉ đổi số lần nhắc thêm. Lời nhắc đúng giờ uống thuốc luôn được gửi.",
-"This erases the data on this phone and takes you back to the first screen. Your online backup is not touched.": "Thao tác này xóa dữ liệu trên điện thoại và đưa bạn về màn hình đầu. Bản sao lưu trực tuyến không bị ảnh hưởng.",
-"Your backup is off. If you log out, your data on this phone is gone for good.": "Bản sao lưu đang tắt. Nếu đăng xuất, dữ liệu trên điện thoại này sẽ mất vĩnh viễn.",
 "On · last backed up {t}": "Bật · sao lưu lần cuối {t}",
 "Gentle": "Nhẹ nhàng",
 "Standard": "Tiêu chuẩn",
@@ -27,5 +24,4 @@ VI = {
 "A follow-up a little later, for the next 2 days.": "Nhắc thêm một lần sau đó ít lâu, trong 2 ngày tới.",
 "A follow-up a little later, for the next 3 days.": "Nhắc thêm một lần sau đó ít lâu, trong 3 ngày tới.",
 "Log out and erase this phone": "Đăng xuất và xóa dữ liệu trên điện thoại này",
-"{backupStatus}": "{backupStatus}",
 }

@@ -10,6 +10,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestErrorAttrsAreUsefulWithoutLoggingErrorText(t *testing.T) {
@@ -25,6 +28,9 @@ func TestErrorAttrsAreUsefulWithoutLoggingErrorText(t *testing.T) {
 	if strings.Contains(output, privateText) {
 		t.Fatalf("error text leaked into diagnostics: %s", output)
 	}
+	if strings.Contains(output, "grpc_code=") {
+		t.Fatalf("ordinary Go error has a gRPC code: %s", output)
+	}
 	for _, want := range []string{
 		"err_kind=error", "err_types=", "stack_trace=", "TestErrorAttrsAreUsefulWithoutLoggingErrorText",
 		"network_op=dial", "network=tcp", "syscall_errno=",
@@ -32,6 +38,26 @@ func TestErrorAttrsAreUsefulWithoutLoggingErrorText(t *testing.T) {
 		if !strings.Contains(output, want) {
 			t.Errorf("diagnostic output lacks %q: %s", want, output)
 		}
+	}
+}
+
+func TestErrorAttrsIncludeWrappedGRPCCodeAndMessage(t *testing.T) {
+	const privateText = "private Firestore response"
+	err := fmt.Errorf("pull failed: %w", status.Error(codes.Unavailable, privateText))
+	attrs := ErrorAttrs(err)
+
+	var logs bytes.Buffer
+	slog.New(slog.NewTextHandler(&logs, nil)).Error("operation failed", attrs...)
+	output := logs.String()
+	for _, want := range []string{
+		"grpc_code=Unavailable", `grpc_message="` + privateText + `"`, "err_types=", "stack_trace=",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("diagnostic output lacks %q: %s", want, output)
+		}
+	}
+	if strings.Contains(output, "pull failed:") {
+		t.Errorf("wrapper error text leaked into gRPC message diagnostics: %s", output)
 	}
 }
 

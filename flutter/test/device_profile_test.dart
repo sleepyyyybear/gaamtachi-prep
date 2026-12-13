@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaamtachi/models/device_profile.dart';
 import 'package:gaamtachi/models/llm_engine_factory.dart';
@@ -69,6 +70,12 @@ class FakeLlmEngine implements LocalLlmEngine {
 
 void main() {
   group('DeviceProfiler & Profile resolution', () {
+    test('web device profile resolves to an unsupported platform', () {
+      if (kIsWeb) {
+        expect(DeviceProfiler.current().platform, DevicePlatformKind.other);
+      }
+    });
+
     test(
       'iPhone 16 Pro (8GB RAM, Neural Engine) selects Core ML by default',
       () {

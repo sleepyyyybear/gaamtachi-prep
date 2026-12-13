@@ -10,16 +10,26 @@ class Gate implements AdvisorGateway {
   Gate(this.answer);
   final Future<AdvisorReply> Function() answer;
   @override
-  Future<AdvisorReply> ask({required String question, required Map<String, Object?> summary}) => answer();
+  Future<AdvisorReply> ask({
+    required String question,
+    required Map<String, Object?> summary,
+    List<AdvisorConversationTurn> conversation = const [],
+  }) => answer();
 }
 
 AppStore store(Gate g) {
-  final s = AppStore(seedDemo: false, advisor: g, start: DateTime(2026, 10, 23, 20, 5));
+  final s = AppStore(
+    seedDemo: false,
+    advisor: g,
+    start: DateTime(2026, 10, 23, 20, 5),
+  );
   s.setConsent('advisor', true);
   return s;
 }
 
-Gate good() => Gate(() async => const AdvisorReply('Take it with water.', 'WHO guideline · 2025'));
+Gate good() => Gate(
+  () async => const AdvisorReply('Take it with water.', 'WHO guideline · 2025'),
+);
 Gate down() => Gate(() async => throw const AdvisorUnavailable('offline'));
 
 void main() {
@@ -89,14 +99,17 @@ void main() {
     expect(s.advisorHelped, 2);
   });
 
-  test('a rating does not change the coins, the streak or the clinical state', () async {
-    final s = store(good());
-    final coins = s.coins, streak = s.streak;
-    await s.sendAdvisor('Can I take it with food?');
-    s.rateAdvisor(true);
-    expect(s.coins, coins);
-    expect(s.streak, streak);
-  });
+  test(
+    'a rating does not change the coins, the streak or the clinical state',
+    () async {
+      final s = store(good());
+      final coins = s.coins, streak = s.streak;
+      await s.sendAdvisor('Can I take it with food?');
+      s.rateAdvisor(true);
+      expect(s.coins, coins);
+      expect(s.streak, streak);
+    },
+  );
 
   test('ratings are not tagged as clinical', () {
     expect(defaultTag(EventType.adviceRated), EventTag.journal);
@@ -105,10 +118,15 @@ void main() {
   testWidgets('buttons show after an answer, then thanks', (t) async {
     final s = store(good());
     await s.sendAdvisor('Can I take it with food?');
-    await t.pumpWidget(StoreScope(
-      store: s,
-      child: const LangScope(lang: AppLang.en, child: MaterialApp(home: Scaffold(body: WAdvisorFeedback()))),
-    ));
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: const LangScope(
+          lang: AppLang.en,
+          child: MaterialApp(home: Scaffold(body: WAdvisorFeedback())),
+        ),
+      ),
+    );
     expect(find.text('That helped'), findsOneWidget);
     expect(find.text('Not helpful'), findsOneWidget);
     await t.tap(find.text('That helped'));
@@ -119,10 +137,15 @@ void main() {
 
   testWidgets('nothing shows before any answer', (t) async {
     final s = store(good());
-    await t.pumpWidget(StoreScope(
-      store: s,
-      child: const LangScope(lang: AppLang.en, child: MaterialApp(home: Scaffold(body: WAdvisorFeedback()))),
-    ));
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: const LangScope(
+          lang: AppLang.en,
+          child: MaterialApp(home: Scaffold(body: WAdvisorFeedback())),
+        ),
+      ),
+    );
     expect(find.text('That helped'), findsNothing);
   });
 }

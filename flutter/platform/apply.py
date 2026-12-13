@@ -24,7 +24,6 @@ ORG = 'com.gaamtachi'               # application id becomes ORG.gaamtachi. Chan
 DISPLAY_NAME = 'Gaâmtachi'          # name under the launcher icon. A more neutral name is a privacy choice.
 MIN_SDK = 23                        # Android 6. Needed by the encrypted storage.
 DESUGAR = 'com.android.tools:desugar_jdk_libs:2.1.4'
-BLOCKSTORE = 'com.google.android.gms:play-services-auth-blockstore:16.4.0'  # check the current version
 IOS_MIN = '13.0'
 LANGS = ['en', 'vi']
 # ---------------------------------------------------------------------------------------
@@ -55,9 +54,6 @@ def note(ok, what, hint=None):
 
 
 # ---- Android ------------------------------------------------------------------------
-# Must match kBackupTaskName in lib/services/background_backup.dart
-BACKUP_TASK = 'gaamtachi.backup'
-
 MANIFEST_PERMS = ['android.permission.POST_NOTIFICATIONS', 'android.permission.RECEIVE_BOOT_COMPLETED',
                   'android.permission.RECORD_AUDIO']
 
@@ -138,6 +134,12 @@ def patch_gradle(path):
     s = read(path)
     orig = s
     kts = path.endswith('.kts')
+    s = re.sub(
+        r'^[ \t]*implementation[ \t]*(?:\([ \t]*)?[\'"]com\.google\.android\.gms:play-services-auth-blockstore:[^\'"]+[\'"][ \t]*\)?[ \t]*\n?',
+        '',
+        s,
+        flags=re.M,
+    )
     # desugaring (needed by flutter_local_notifications)
     if 'oreLibraryDesugaring' not in s:
         flag = 'isCoreLibraryDesugaringEnabled = true' if kts else 'coreLibraryDesugaringEnabled true'
@@ -147,13 +149,6 @@ def patch_gradle(path):
             note(None, 'core library desugaring (compileOptions)', flag)
     if 'desugar_jdk_libs' not in s:
         dep = '    coreLibraryDesugaring("%s")\n' % DESUGAR if kts else "    coreLibraryDesugaring '%s'\n" % DESUGAR
-        if re.search(r'^dependencies\s*\{', s, re.M):
-            s = re.sub(r'^(dependencies\s*\{\n)', r'\1' + dep.replace('\\', '\\\\'), s, count=1, flags=re.M)
-        else:
-            s += '\ndependencies {\n' + dep + '}\n'
-    # Block Store (keeps the backup key for a new Android phone)
-    if 'play-services-auth-blockstore' not in s:
-        dep = '    implementation("%s")\n' % BLOCKSTORE if kts else "    implementation '%s'\n" % BLOCKSTORE
         if re.search(r'^dependencies\s*\{', s, re.M):
             s = re.sub(r'^(dependencies\s*\{\n)', r'\1' + dep.replace('\\', '\\\\'), s, count=1, flags=re.M)
         else:
@@ -213,16 +208,21 @@ def patch_android():
             target = cand
             break
     bs_target = os.path.join(os.path.dirname(target), 'BlockStoreChannel.kt')
-    bs_code = read(os.path.join(HERE, 'android', 'BlockStoreChannel.kt.tmpl')).replace('__PACKAGE__', pkg)
-    if os.path.exists(bs_target) and read(bs_target) == bs_code:
-        note(False, 'BlockStoreChannel.kt')
-    else:
-        write(bs_target, bs_code)
-        note(True, 'BlockStoreChannel.kt: keeps the backup key in Block Store')
+    if os.path.exists(bs_target):
+        os.remove(bs_target)
+        note(True, 'BlockStoreChannel.kt: removed obsolete Block Store channel')
     existing = read(target) if os.path.exists(target) else ''
-    if 'gaamtachi/privacy' in existing and 'BlockStoreChannel' not in existing:
-        note(None, 'MainActivity.kt', 'add this line to configureFlutterEngine, after super.configureFlutterEngine(flutterEngine):\n    BlockStoreChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)')
-    elif 'gaamtachi/privacy' in existing:
+    without_block_store = re.sub(
+        r'^[ \t]*BlockStoreChannel\.register\([^\n]*\)[ \t]*\n',
+        '',
+        existing,
+        flags=re.M,
+    )
+    if without_block_store != existing:
+        write(target, without_block_store)
+        existing = without_block_store
+        note(True, 'MainActivity.kt: removed obsolete Block Store channel')
+    if 'gaamtachi/privacy' in existing:
         note(False, 'MainActivity.kt')
     elif existing and 'FlutterActivity' not in existing:
         note(None, 'MainActivity.kt', 'has other code; merge platform/android/MainActivity.kt.tmpl by hand')
@@ -244,20 +244,21 @@ def patch_plist(path):
     plist['LSApplicationQueriesSchemes'] = schemes
     plist['NSMicrophoneUsageDescription'] = MIC_TEXT
     plist['NSSpeechRecognitionUsageDescription'] = MIC_TEXT
-    modes = list(plist.get('UIBackgroundModes', []))
-    for m in ('fetch', 'processing'):
-        if m not in modes:
-            modes.append(m)
-    plist['UIBackgroundModes'] = modes
-    ids = list(plist.get('BGTaskSchedulerPermittedIdentifiers', []))
-    if BACKUP_TASK not in ids:
-        ids.append(BACKUP_TASK)
-    plist['BGTaskSchedulerPermittedIdentifiers'] = ids
+    modes = [
+        mode
+        for mode in plist.get('UIBackgroundModes', [])
+        if mode not in ('fetch', 'processing')
+    ]
+    if modes:
+        plist['UIBackgroundModes'] = modes
+    else:
+        plist.pop('UIBackgroundModes', None)
+    plist.pop('BGTaskSchedulerPermittedIdentifiers', None)
     plist['UISupportedInterfaceOrientations'] = ['UIInterfaceOrientationPortrait']
     if plist != before:
         with open(path, 'wb') as f:
             plistlib.dump(plist, f)
-        note(True, 'Info.plist: name, languages, tel query, microphone and speech texts, background backup, portrait')
+        note(True, 'Info.plist: name, languages, tel query, microphone and speech texts, portrait')
     else:
         note(False, 'Info.plist')
 
@@ -306,18 +307,22 @@ def patch_ios():
         note(None, 'iOS files not found', 'run `flutter create --platforms=android,ios .` first, or use --create')
         return
     patch_plist(plist)
-    ck_src = os.path.join(HERE, 'ios', 'CloudKitChannel.swift')
+    project = os.path.join(base, 'Runner.xcodeproj', 'project.pbxproj')
+    if os.path.exists(project):
+        original = read(project)
+        cleaned = re.sub(
+            r'^[ \t]*[A-Fa-f0-9]{24} /\* CloudKitChannel\.swift(?: in Sources)? \*/(?: = \{[^}]*\};?)?,?[ \t]*\n',
+            '',
+            original,
+            flags=re.M,
+        )
+        if cleaned != original:
+            write(project, cleaned)
+            note(True, 'project.pbxproj: removed CloudKit channel references')
     ck_dst = os.path.join(base, 'Runner', 'CloudKitChannel.swift')
-    if os.path.exists(ck_dst) and read(ck_dst) == read(ck_src):
-        note(False, 'CloudKitChannel.swift')
-    else:
-        write(ck_dst, read(ck_src))
-        note(None, 'CloudKitChannel.swift copied into ios/Runner. Do these in Xcode',
-             '1. Add the file to the Runner target (Runner > right-click > Add Files).\n'
-             '2. Signing & Capabilities: add "iCloud" with CloudKit and a container (e.g. iCloud.%s.gaamtachi), and add "Sign in with Apple".\n'
-             '3. In AppDelegate.swift, in application(_:didFinishLaunchingWithOptions:) before the return, add:\n'
-             '     if let c = window?.rootViewController as? FlutterViewController { CloudKitChannel.register(messenger: c.binaryMessenger) }\n'
-             '4. In the CloudKit Console make record type BackupFile queryable by recordName before a release build.' % ORG)
+    if os.path.exists(ck_dst):
+        os.remove(ck_dst)
+        note(True, 'CloudKitChannel.swift: removed obsolete CloudKit channel')
     if os.path.exists(delegate):
         patch_app_delegate(delegate)
     else:

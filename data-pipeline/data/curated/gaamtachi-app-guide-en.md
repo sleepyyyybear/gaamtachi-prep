@@ -1,6 +1,6 @@
 ---
 title: How to use the Gaâmtachi mobile app — English guide
-version: 1.2
+version: 1.4
 language: en
 doc_type: education
 category: app_guide
@@ -12,11 +12,11 @@ This guide explains app controls and where to find them. Gaâmtachi helps you re
 
 ## How do I get started?
 
-On the Welcome screen, follow the sign-in prompt. For first-time setup, choose a puppy or kitten and a name, then read or skip the three-screen introduction.
+On the Welcome screen, sign in, then choose a puppy or kitten and a name. Setup goes directly to Home; there is no introductory walkthrough. Vietnamese is the default language on a fresh install. To switch to English, open **Settings > Language**.
 
 ## Where are the main app sections?
 
-Use the bottom navigation for Home, Gaâmtachi, Check-in, and Settings. In Gaâmtachi, the tabs open the companion's Room, Chat, Shop, and Rewards. A Help button appears on Home and other supported screens; use it for the fixed help card and clinic or hotline options.
+Use the bottom navigation for Home, Gaâmtachi, Check-in, and Settings. In Gaâmtachi, the tabs open the companion's Room, Chat, Shop, and Rewards. A Help button appears on Home and other supported screens; it opens the Help screen with fixed guidance and clinic or hotline options.
 
 ## How do I set up my PrEP schedule?
 
@@ -36,11 +36,11 @@ Open **My PrEP: edit, pause or stop** from Home, or choose **My schedule** in Se
 
 ## How do I record a test or refill and review my history?
 
-Use **I had an HIV test** to save the test date and, when available, set a reminder. Gaâmtachi does not ask for or store your test result. Use **I picked up more pills** on Home to add a refill to the supply count. For a read-only summary of recorded test dates, pickups, and current settings, open **Settings > My history and settings**.
+Use **I had an HIV test** to save the test date and, when available, set a reminder. Gaâmtachi does not ask for or store your test result. Use **I picked up more pills** on Home to add a refill to the supply count. To review your current schedule, open **Settings > My schedule**. The Settings menu does not provide a history-summary screen.
 
 ## How do I find help or a clinic?
 
-Tap **I need help** on a screen that shows it, then choose the relevant topic. The card contains fixed guidance and may offer emergency, hotline, clinic-list, or hide-the-health-screens actions. **Find my clinic** opens a saved list with service details and call buttons; it does not search by location. Lists can become out of date, so call before travelling. For urgent danger, use the emergency option shown in the app or your local emergency service.
+Tap **I need help** on a screen that shows it, then choose the relevant topic on the Help screen. It contains fixed guidance and may offer emergency, hotline, clinic-list, or hide-the-health-screens actions. **Find my clinic** opens a saved list with service details and call buttons; it does not search by location. Lists can become out of date, so call before travelling. For urgent danger, use the emergency option shown in the app or your local emergency service.
 
 ## Where are FAQs, and how do I ask Gaâmtachi?
 
@@ -52,11 +52,11 @@ Tap **Check-in** in the bottom navigation, choose a mood, and tap **Done**. The 
 
 ## What can I do in Gaâmtachi's Room, Shop, and Rewards?
 
-In **Room**, visit your companion, open a learning card, or play **Catch the stars**. To change the pet or its name, open **Settings > Change animal or name**; this does not change your schedule, coins, or history. Shop tabs contain cosmetic items for the room and pet; select an item to see its coin cost. The app says purchases use coins, not money, and health-related items cannot be bought. **Rewards** shows coins, progress, and streak freezes. Coins do not change your care plan or indicate medical benefit.
+In **Room**, visit your companion, open a learning card, or play **Catch the stars**. To change the pet or its name, open **Settings > Change pet**; this does not change your schedule or coins. Change the pet's tone under **Settings > Pet settings**. Pet sounds and voice are on by default and can be turned off under **Privacy and reminders**. **Shop** contains cosmetic items for the room and pet; select an item to see its coin cost. Purchases use coins, not money, and health-related items cannot be bought. **Rewards** shows coins, progress, and streak freezes. Coins do not change your care plan or indicate medical benefit.
 
 ## How do I change the language, reminders, or privacy settings?
 
-Open **Settings > Language** and choose English or Tiếng Việt; use **Appearance** for system, light, or dark mode. Under **Privacy and reminders**, you can change neutral reminder wording, hide the app when leaving it, and manage supported home-screen widgets, sounds, and PIN lock. For a quick cover, Home has **Hide the health screens**; a separate pet-only PIN can be configured in PIN settings. The pet's expression on a widget can reveal that a dose is late or missed, so consider who can see your phone before enabling it. The introduction explains that doses, tests, and notes are stored encrypted on the phone and that test results are never requested. **Log out** erases data on this phone; **Delete my account and data** is a separate action, so read its confirmation carefully. Open **Settings > My history and settings** for a read-only summary of recorded test dates, pickups, and current settings.
+Use **Settings > Language** to choose English or Tiếng Việt; a fresh install defaults to Vietnamese. Use **Appearance** for system, light, or dark mode. Under **Privacy and reminders**, you can change neutral reminder wording, manage PIN lock, and choose whether to hide the app when leaving it; hiding is off by default. Pet sounds and voice are on by default and can be turned off there. If you add the Gaâmtachi widget through your phone's widget picker, its pet expression can reflect dose timing; there is no widget switch or setup panel in Settings, so consider who can see your phone. The app stores local event data encrypted on this phone and does not ask for test results. **Log out** attempts to sync account history, then clears this phone. If sync fails, you can retry or choose to log out anyway. The server copy is not end-to-end encrypted by the app. The current Settings menu has no **Delete my account and data** option.
 
 ## Can Gaâmtachi choose my treatment or tell me what a symptom means?
 

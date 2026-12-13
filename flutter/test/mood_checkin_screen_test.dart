@@ -7,21 +7,28 @@ import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
 import 'package:gaamtachi/ui/screens/dose_flow.dart';
 
-Widget _host(AppStore s) => StoreScope(
-      store: s,
-      child: LangScope(
-        lang: AppLang.en,
-        child: MaterialApp(
-          routes: {R.home: (_) => const SizedBox.shrink()},
-          home: const CheckinScreen(),
-        ),
+Widget _host(AppStore s) {
+  L10n.lang = AppLang.en;
+  return StoreScope(
+    store: s,
+    child: LangScope(
+      lang: AppLang.en,
+      child: MaterialApp(
+        routes: {R.home: (_) => const SizedBox.shrink()},
+        home: const CheckinScreen(),
       ),
-    );
+    ),
+  );
+}
 
 void main() {
   testWidgets('displays face emojis for all emotions and allows selecting any', (t) async {
     final s = AppStore(seedDemo: false);
     await t.pumpWidget(_host(s));
+    expect(
+      find.text('Only your mood is saved. Words you type are thrown away once I\'ve understood them.'),
+      findsNothing,
+    );
 
     for (final emoji in ['😣', '😔', '😐', '🙂', '😄']) {
       expect(find.text(emoji), findsOneWidget);

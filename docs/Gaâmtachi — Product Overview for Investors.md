@@ -11,7 +11,7 @@ The pet is happy when doses are taken and waits patiently when they are not. It 
 Three things set the product apart:
 
 - **Shame-free adherence.** Honest logging is never worse than silently missing a dose, and growth is never undone by a bad week.
-- **Discretion by design.** To a partner, relative or coworker glancing at the phone, it looks like an ordinary pet game.
+- **Discretion by design.** Neutral screens, reminders, and app camouflage reduce casual disclosure; the optional OS widget's pet expression can reflect dose status, so discretion is not guaranteed.
 - **Safe, warm AI.** AI makes the pet kinder and easier to talk to, but every AI feature has a non-AI fallback, and safety-critical moments always use fixed, clinician-reviewed text.
 
 Everything described here ships in the first release, with each AI feature behind its own quality gate. A feature that misses its gate ships switched off, and the app stays safe without it.
@@ -44,7 +44,7 @@ Lenacapavir stays behind a feature flag until it is approved in Vietnam.
 
 **Flexible for real life.** Users can switch regimens at any time without a clinician gate, because blocking would push people to quit or log inaccurately. The streak pauses rather than resets, and any overdue dose is still judged under the old regimen, so a switch can never erase a miss.
 
-**Accounts and continuity.** Signing in with Google is required before onboarding; Apple sign-in is hidden by default pending testing. Cloud backup is a separate default-off feature, enabled only in opted-in native builds, and uses the person's own Google Drive or iCloud with a private backup key. Web Google sign-in authenticates access only; the browser does not offer cloud backup.
+**Accounts and continuity.** Signing in with Google is required before onboarding; Apple sign-in is hidden by default pending testing. Signed-in event history syncs with the account through the backend while the app is active and when it resumes. This is not a Drive or CloudKit file backup, has no backup key or restore screen, and is not end-to-end encrypted by the app. Web sign-in also supports account-history sync.
 
 ## Why it works: rewarding care, never punishing mistakes
 
@@ -63,25 +63,26 @@ The design is deliberate: separate pet mood thresholds from clinical windows, so
 
 ## Privacy and discretion by design
 
-The central promise is that nobody who glances at the phone or picks it up can learn the user is on PrEP. The threat we design against is casual disclosure to a partner, relative, roommate or coworker, not forensic analysis.
+The app is designed to reduce casual disclosure to a partner, relative, roommate or coworker, not to guarantee that nobody can infer health status. The optional OS widget's pet expression reflects dose status, and signed-in event history is stored on the backend.
 
 | Surface | What we do |
 | --- | --- |
 | App name, icon, store listing | Neutral pet-game name from day one, with no PrEP or HIV wording anywhere |
 | Notifications | Neutral, user-editable wording such as "Time to feed your pet". Local only, so no server push carries text |
-| Widget and app switcher | Widget off by default and never shows adherence mood. Screens blur when the app is backgrounded |
-| Reopening the app | Auto-camouflage on backgrounding or brief idle, leaving a normal pet-care game |
+| Pet sounds and voice | On by default; audio can reveal app use in public and can be turned off in Privacy and reminders |
+| Widget and app switcher | The app maintains widget display data automatically; the optional OS widget can reflect dose status. Settings has no widget switch or setup panel. The app-switcher cover is controlled by the optional hide-on-leave setting |
+| Hide-on-leave | Off by default; when enabled, a privacy cover hides app content after it leaves the foreground |
 | Access | A separate app PIN, plus an optional duress PIN that opens pet-only mode |
 | System traces | Nothing written to Apple Health or the calendar, and the app stays out of system search |
 | Network | Neutral domain names. Server IP addresses are not logged |
 
 **Camouflage is the product, not an add-on.** Because the app is genuinely a pet game, hiding the health layer leaves something that looks and behaves normally.
 
-**Backup without exposure.** When the native backup feature is opted in, backups are encrypted on the phone with a random backup key that never leaves it and stored in the person's own Google Drive or iCloud, so we cannot read them and do not host them. Turning the build flag off does not delete an existing cloud backup. The trade-off is plain and disclosed up front: if both the key and phone are lost, nobody can restore the backup.
+**Account-history sync and privacy.** Signed-in event history is synchronized through the backend; the server copy is not end-to-end encrypted by the app. There is no user-owned Drive/iCloud backup, backup key, or restore flow. This creates a real server-side privacy responsibility: minimize the synced data, protect access, document retention, and review the backend's security and deletion controls before release.
 
 **Privacy trade-offs are the user's choice.** Hidden reminders are easier to miss, so users choose their own visibility level, with the trade-off explained, and the pet nudges them toward a reminder style that works.
 
-**Consent is explicit.** Nothing is pre-ticked. A consent ledger records what each user agreed to, revoking consent deletes everything derived from it, and users can read an audit log. Account deletion removes any enabled cloud backup, Advisor memory and consent records, except what the law requires us to keep.
+**Consent is explicit.** Nothing is pre-ticked. A consent ledger records what each user agreed to, and users can read an audit log. The current Settings menu has no account-deletion action; server-side deletion, retention, and any legal exceptions must be confirmed and documented before release. The app does not keep persistent Advisor memory.
 
 ## Trust and safety
 
@@ -96,7 +97,7 @@ Gaâmtachi comforts people and points them to real help. It is not a symptom che
 - In Pet Chat, when a flag is raised, the pet asks gently, then shows a fixed card with one clear next step and a button to call a hotline or open a clinic list.
 - Advisor crisis questions are sent to the gateway after on-device redaction; the Advisor does not locally intercept or route them. When optional cloud triage is enabled, Google's Decision 1 receives the redacted question to classify crisis intent and route it to the fixed Help screen. With cloud triage disabled, a deterministic backend urgent-question check runs before answer generation; there is no on-device crisis fallback if the gateway is unavailable.
 
-**Mood check-ins without a questionnaire feel.** Users tap one of five faces, with optional free text. After five low-mood days out of seven (a starting value we will tune), the pet gently suggests talking to someone and shows support resources, without labeling the user. Only the mood label and themes are saved, and the words typed or spoken are discarded.
+**Mood check-ins without a questionnaire feel.** Users tap one of five faces. The current flow records the selected mood label; reflective themes, trend detection, and cross-session memory are not implemented.
 
 **Honest about its limits.** The app never says "I checked and you're fine". The pet describes itself as a little pet who may not understand everything, and the help button stays visible.
 
@@ -104,13 +105,13 @@ Gaâmtachi comforts people and points them to real help. It is not a symptom che
 
 AI makes the pet warmer and the app easier to use, but it never carries the safety of the product. Models propose, and rules and the user decide. Every record the app creates from natural language goes through a confirmation card first.
 
-**On-device first, with local Chat on supported devices.** A cascade handles each message with the first layer able to answer it, from deterministic rules through on-device models, and only then, with explicit consent, the cloud. Pet Chat setup is offered when the device meets the inference hardware requirements; model verification or downloads begin only after the user selects Pet Chat. The FAQ remains available in its existing tab, and the optional semantic safety net and remote AI Advisor are separate features. See [the local AI setup guide](local_ai_alpha.md).
+**On-device first, with local Chat on supported devices.** A cascade handles each message with the first layer able to answer it, from deterministic rules through on-device models, and only then, with explicit consent, the cloud. AI Advisor is the default chat mode. On eligible non-web devices, the composer model picker offers Gaâmtachi; selecting it shows a setup warning, and verification or downloads begin only after confirmation. Setup progress is visible and can be cancelled back to Advisor. Web and unsupported devices do not show the model picker. The FAQ remains available in its separate tab, and the optional semantic safety net and remote AI Advisor are separate features. See [the local AI setup guide](local_ai_alpha.md).
 
 **Local Chat uses retrieved guideline text, but does not verify generated facts.** On supported devices, retrieval and prompting are intended to ground the answer in reviewed material. The app does not independently verify that generated claims are accurate or supported by citations; see the [output-guard removal note](advisor_output_guard.md). When it does not know, the pet is instructed to say so and point to real help.
 
-**A pet that remembers, carefully.** The pet recalls small labels, never raw words: nicknames, favorites, upcoming clinic visits and how the user wants to be addressed. It brings up only positive, neutral or resolved things unprompted, and never names sensitive topics unless the user raises them. Users see everything the pet remembers, behind the app PIN, and can delete any of it.
+**No persistent pet or Advisor memory.** The current app does not extract or recall personal memories across sessions. Mood check-ins save the selected mood label, not optional free text; Advisor chat has no persistent cross-question memory or link to a memory screen. A future memory feature would require a separate product, privacy, and consent review.
 
-**Accessible across device tiers.** Core adherence features remain available regardless of local inference eligibility. The Pet Chat mode is shown only when the device has a supported inference backend; model setup starts only after the user selects it. The FAQ remains in its existing tab and presents reviewed English or Vietnamese questions and answers, with search and expandable rows; it does not initialize or download local chat models. The app does not replace unavailable local Chat with an automatic cloud conversation, and the AI Advisor remains opt-in.
+**Accessible across device tiers.** Core adherence features remain available regardless of local inference eligibility. The Pet Chat model picker is shown only when the device has a supported inference backend and the app is not on web; AI Advisor remains the default chat mode when Pet Chat is unavailable. The FAQ remains in its separate tab and presents reviewed English or Vietnamese questions and answers, with search and expandable rows; it does not initialize or download local chat models. Using Advisor still requires its separate opt-in.
 
 **Optional cloud Advisor.** For questions the local layers cannot answer, users can opt in to an AI Advisor. It is labeled as AI and designed to use retrieved guideline content, but the app does not verify generated claims or citations for medical accuracy. It must not diagnose, prescribe or suggest changing a regimen.
 
@@ -122,7 +123,7 @@ For a reader-facing summary of the Chat and FAQ experience, see the [product FAQ
 
 - All traffic goes through a gateway we control, which checks consent, receives the question after on-device identifier redaction, keeps vendor keys off the phone and logs operational outcomes but never message text. Asking needs a sign-in, used for the medical monthly allowance and request throttles. While the person waits, the Advisor shows a generic localized loading label with punctuation animated locally; no progress-only model call or generated progress detail is used. The app validates the response structure but does not screen generated text for safety or medical accuracy; any upstream safety checks must be evaluated independently before deployment.
 - The Advisor sees structured summaries (for example, "took 6 of 7 doses, 9 days of supply left"), not the dose log or journal.
-- Users can read, edit and delete what the Advisor remembers. Memory is encrypted and deleted when consent is withdrawn.
+- The Advisor has no persistent cross-question memory feature in the current app. The chat does not link to a "What the Advisor remembers" screen.
 - The answer-generation provider/model is configurable and should be compared on the same Vietnamese PrEP question set. Google Decision 1 is a separate, optional classification and reranking service, not the answer generator.
 
 ## Model, costs and sustainability
@@ -132,13 +133,13 @@ Gaâmtachi is a non-profit and free to use. It has no purchases and no marketing
 **Our cost structure is deliberately light.**
 
 - **On-device AI can keep cloud spend low.** Gaâmtachi Chat runs locally after setup on supported devices, avoiding per-message charges. Setup is lazy and does not run on app startup or while using the FAQ. The cloud Advisor remains the principal variable AI cost.
-- **Opt-in backup is tiny.** When `BACKUP_ENABLED` is enabled in a supported native build, only the event log is backed up and it lives in the person's own cloud, so it costs us no server storage.
+- **Account-history sync has an operational cost.** Event history is stored on the backend, rather than in a user's Drive or iCloud; storage, access controls, retention, and deletion are backend responsibilities.
 - **The cloud Advisor is the main running cost.** Medical requests use a monthly per-user allowance, while per-request rate limits also protect nonmedical routes. Optional Decision 1 classification can incur Google provider cost without consuming that monthly allowance, so classification usage must be measured separately. The default medical cap is 30 questions per person per month; other limits are still to be tuned.
 - **No clinicians on payroll in v1.** Until funds or volunteers allow human clinicians, the Advisor is the only advice channel, and it is never called a clinic. A "flag for human review" button, shared only with consent, lets volunteers or clinicians plug in later.
 
 **Why this is a credible foundation for funders.** Because every AI feature has a non-AI fallback and a kill switch, the product's safety and cost do not depend on any single vendor or model. We can switch or combine AI vendors through our gateway without shipping an app update.
 
-**Impact measurement.** Because backups are end-to-end encrypted, we cannot read user adherence data, and that is a feature. Impact measurement will therefore need an explicit opt-in, aggregate-only approach, which is not yet designed. The metrics, targets and consent model are open items to agree with funders.
+**Impact measurement.** Account-history sync is not end-to-end encrypted by the app, so synced event data must be treated as sensitive backend data. Any impact measurement still needs an explicit opt-in, minimization, and aggregate-only design; the metrics, safeguards, and consent model are open items to agree with funders.
 
 ## Roadmap and launch gates
 
@@ -154,7 +155,7 @@ Layers are built left to right so each works before the next depends on it. Noth
 2. **Legal review.** The Vietnamese privacy-law checklist is cleared and the data controller entity is named.
 3. **Reminder reliability.** Tested on real phones from the Android makers common in Vietnam, where background limits can kill reminders, and on iOS, which limits pending notifications.
 4. **Vietnamese evaluation.** Each AI feature meets its own pass bar on a test set of about 200 messages, including red-flag recall.
-5. **Backup and restore.** A full round trip onto a new phone, signing in and entering the key, including re-created reminders.
+5. **Account sync and deletion.** Verify event-history synchronization, logout behavior, and account-data deletion at their service boundaries; do not treat these as end-to-end encrypted backup or restore.
 
 **The heaviest early work** is packaging the AI models on two platforms, because the entity-detection model has no mobile build yet. We start it first.
 
@@ -170,7 +171,7 @@ The largest risks are clinical accuracy, legal readiness and AI quality in Vietn
 | AI weaker in Vietnamese than expected | The small models' Vietnamese quality is unproven, and the entity-detection model has no mobile build yet | Written phrases and retrieval as baseline. A Vietnamese evaluation set of about 200 messages gates each AI feature. A feature that fails ships off |
 | Missed red flag | A user in need does not get help | Recall-first thresholds, language-free help button, fixed clinician-reviewed cards, and detection that works offline |
 | Reminders fail on some phones | Aggressive background limits on common Android makers can kill reminders | A dedicated reliability gate on real phones in the Vietnamese market and on iOS |
-| Lost backup | Losing both the backup key and the phone cannot be recovered by anyone | Stated plainly when the key is created, with a prompt to write it down. An optional recovery phrase can be added later without redesign |
+| Account-history exposure | Signed-in event history is stored server-side and is not end-to-end encrypted by the app | Minimize synced data and verify backend access, retention, transport, and deletion controls before release |
 | Discretion trades off against adherence | Hidden reminders are easier to miss | Users choose their own visibility level, and the pet nudges toward a style that works |
 | Advisor running cost | The main variable cost for a non-profit | Per-user cap, rate limits, caching and a cheaper-model fallback |
 
@@ -185,7 +186,7 @@ Four items gate the launch, and they are where partners and funders can help mos
 | Legal review and data controller entity | Product owner with Vietnamese counsel | Required under the 2026 personal data law |
 | Vietnamese evaluation set (about 200 messages) | Team and native speakers | Decides which AI features ship on or off |
 
-**Further decisions in progress:** whether pet answers use pinned facts (recommended) or full paraphrase, default pet intensity, a timezone rule for travelers, Advisor cost caps, the Advisor vendor (Claude or GPT), whether the duress PIN ships in v1, and the pet-memory settings.
+**Further decisions in progress:** whether pet answers use pinned facts (recommended) or full paraphrase, default pet intensity, a timezone rule for travelers, Advisor cost caps, the Advisor vendor (Claude or GPT), whether the duress PIN ships in v1, and whether a cross-session memory feature should ever be introduced.
 
 **Where we would value support:**
 

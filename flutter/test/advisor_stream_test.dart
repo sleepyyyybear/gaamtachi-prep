@@ -88,7 +88,11 @@ void main() {
   test(
     'an error event maps to the same reasons as plain status codes',
     () async {
-      for (final e in {422: 'rejected', 500: 'server'}.entries) {
+      for (final e in {
+        422: 'rejected',
+        500: 'server',
+        503: 'providerUnavailable',
+      }.entries) {
         final c = MockClient.streaming(
           (_, _) async => _sse('event: error\ndata: {"status":${e.key}}\n\n'),
         );
@@ -112,6 +116,7 @@ void main() {
       401: 'signIn',
       403: 'noConsent',
       429: 'capReached',
+      503: 'providerUnavailable',
       400: 'rejected',
     }.entries) {
       final c = MockClient.streaming((_, _) async => _sse('', status: e.key));

@@ -4,8 +4,11 @@ package httpapi
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -26,6 +29,7 @@ import (
 	"github.com/gaamtachi/advisor/internal/accountstore"
 	"github.com/gaamtachi/advisor/internal/advisor"
 	"github.com/gaamtachi/advisor/internal/auth"
+	"github.com/gaamtachi/advisor/internal/backupstore"
 	"github.com/gaamtachi/advisor/internal/observability"
 )
 
@@ -88,6 +92,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/auth/logout", s.logout)
 	mux.HandleFunc("PUT /v1/advisor/consent", s.consent)
 	mux.HandleFunc("DELETE /v1/advisor/data", s.erase)
+	mux.HandleFunc("PUT /v1/advisor/backup/events", s.pushBackupEvents)
+	mux.HandleFunc("GET /v1/advisor/backup/events", s.pullBackupEvents)
 	mux.HandleFunc("POST /v1/advisor/ask", s.ask)
 	mux.HandleFunc("POST /v1/advisor/ask/stream", s.askStream)
 	mux.HandleFunc("GET /v1/clinics.signed.json", s.static("clinics.signed.json"))
@@ -240,6 +246,43 @@ func readJSON(w http.ResponseWriter, r *http.Request, into any, strict bool) boo
 	return true
 }
 
+type countingReadCloser struct {
+	io.ReadCloser
+	bytes int64
+}
+
+func (r *countingReadCloser) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	r.bytes += int64(n)
+	return n, err
+}
+
+func readBackupJSON(w http.ResponseWriter, r *http.Request, into any) (int64, bool) {
+	body := &countingReadCloser{ReadCloser: r.Body}
+	r.Body = http.MaxBytesReader(w, body, backupstore.MaxBackupBodyBytes)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			status(w, http.StatusRequestEntityTooLarge)
+		} else {
+			status(w, http.StatusBadRequest)
+		}
+		return body.bytes, false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			status(w, http.StatusRequestEntityTooLarge)
+		} else {
+			status(w, http.StatusBadRequest)
+		}
+		return body.bytes, false
+	}
+	return body.bytes, true
+}
+
 // session resolves the bearer token. It answers 401 itself when there is no live session.
 func (s *Server) session(w http.ResponseWriter, r *http.Request) (subject, tokenHash []byte, ok bool) {
 	h := r.Header.Get("Authorization")
@@ -336,6 +379,166 @@ func (s *Server) advisorCaller(w http.ResponseWriter, r *http.Request) (subject 
 	return subject, true
 }
 
+type backupEventBatch struct {
+	Events []json.RawMessage `json:"events"`
+}
+
+type backupEventPushResponse struct {
+	Accepted   int `json:"accepted"`
+	Duplicates int `json:"duplicates"`
+}
+
+type backupEventPageResponse struct {
+	Events     []json.RawMessage `json:"events"`
+	NextCursor string            `json:"nextCursor"`
+	HasMore    bool              `json:"hasMore"`
+}
+
+func (s *Server) pushBackupEvents(w http.ResponseWriter, r *http.Request) {
+	subject, ok := s.advisorCaller(w, r)
+	if !ok {
+		return
+	}
+	var batch backupEventBatch
+	requestBytes, ok := readBackupJSON(w, r, &batch)
+	if !ok {
+		return
+	}
+	if batch.Events == nil {
+		status(w, http.StatusBadRequest)
+		return
+	}
+	if len(batch.Events) > backupstore.MaxEventsPerBatch {
+		status(w, http.StatusRequestEntityTooLarge)
+		return
+	}
+	events := make([]backupstore.Event, 0, len(batch.Events))
+	for _, payload := range batch.Events {
+		if len(payload) > backupstore.MaxEventPayloadBytes {
+			status(w, http.StatusRequestEntityTooLarge)
+			return
+		}
+		var identity struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &identity); err != nil || identity.ID == "" {
+			status(w, http.StatusBadRequest)
+			return
+		}
+		events = append(events, backupstore.Event{ID: identity.ID, Payload: payload})
+	}
+	result, err := s.o.Accounts.PushBackupEvents(r.Context(), subject, events)
+	if err != nil {
+		switch {
+		case errors.Is(err, backupstore.ErrBatchTooLarge), errors.Is(err, backupstore.ErrEventTooLarge):
+			status(w, http.StatusRequestEntityTooLarge)
+		case errors.Is(err, backupstore.ErrEventConflict):
+			status(w, http.StatusConflict)
+		case errors.Is(err, backupstore.ErrInvalidEvent):
+			status(w, http.StatusBadRequest)
+		default:
+			s.logError(r, "push backup events failed", "push_backup_events", err)
+			status(w, http.StatusInternalServerError)
+		}
+		return
+	}
+	s.requestLogger(r).Info("advisor backup events uploaded",
+		"accepted", result.Accepted, "duplicates", result.Duplicates, "byte_count", requestBytes)
+	writeJSON(w, http.StatusOK, backupEventPushResponse{
+		Accepted: result.Accepted, Duplicates: result.Duplicates,
+	})
+}
+
+func (s *Server) pullBackupEvents(w http.ResponseWriter, r *http.Request) {
+	subject, ok := s.advisorCaller(w, r)
+	if !ok {
+		return
+	}
+	query := r.URL.Query()
+	for key := range query {
+		if key != "after" && key != "limit" {
+			status(w, http.StatusBadRequest)
+			return
+		}
+	}
+	after := uint64(0)
+	if values, exists := query["after"]; exists {
+		if len(values) != 1 {
+			status(w, http.StatusBadRequest)
+			return
+		}
+		var err error
+		after, err = s.decodeBackupCursor(subject, values[0])
+		if err != nil {
+			status(w, http.StatusBadRequest)
+			return
+		}
+	}
+	limit := backupstore.MaxEventsPerBatch
+	if values, exists := query["limit"]; exists {
+		if len(values) != 1 {
+			status(w, http.StatusBadRequest)
+			return
+		}
+		parsed, err := strconv.Atoi(values[0])
+		if err != nil || parsed < 1 || parsed > backupstore.MaxEventsPerBatch {
+			status(w, http.StatusBadRequest)
+			return
+		}
+		limit = parsed
+	}
+	page, err := s.o.Accounts.PullBackupEvents(r.Context(), subject, after, limit)
+	if err != nil {
+		if errors.Is(err, backupstore.ErrInvalidPageLimit) || errors.Is(err, backupstore.ErrCursorOutOfRange) {
+			status(w, http.StatusBadRequest)
+			return
+		}
+		s.logError(r, "pull backup events failed", "pull_backup_events", err)
+		status(w, http.StatusInternalServerError)
+		return
+	}
+	response := backupEventPageResponse{
+		Events:     make([]json.RawMessage, 0, len(page.Events)),
+		NextCursor: s.encodeBackupCursor(subject, page.NextCursor),
+		HasMore:    page.HasMore,
+	}
+	var byteCount int
+	for _, event := range page.Events {
+		response.Events = append(response.Events, event.Payload)
+		byteCount += len(event.Payload)
+	}
+	s.requestLogger(r).Info("advisor backup events restored",
+		"event_count", len(page.Events), "byte_count", byteCount)
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) encodeBackupCursor(subject []byte, cursor uint64) string {
+	var encoded [8]byte
+	binary.BigEndian.PutUint64(encoded[:], cursor)
+	mac := s.backupCursorMAC(subject, encoded[:])
+	return base64.RawURLEncoding.EncodeToString(append(encoded[:], mac...))
+}
+
+func (s *Server) decodeBackupCursor(subject []byte, cursor string) (uint64, error) {
+	decoded, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil || len(decoded) != 8+sha256.Size {
+		return 0, backupstore.ErrCursorOutOfRange
+	}
+	mac := s.backupCursorMAC(subject, decoded[:8])
+	if !hmac.Equal(decoded[8:], mac) {
+		return 0, backupstore.ErrCursorOutOfRange
+	}
+	return binary.BigEndian.Uint64(decoded), nil
+}
+
+func (s *Server) backupCursorMAC(subject, cursor []byte) []byte {
+	mac := hmac.New(sha256.New, s.o.SubjectKey)
+	_, _ = mac.Write([]byte("advisor-backup-cursor-v1\x00"))
+	_, _ = mac.Write(subject)
+	_, _ = mac.Write(cursor)
+	return mac.Sum(nil)
+}
+
 func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	subject, ok := s.advisorCaller(w, r)
 	if !ok {
@@ -375,9 +578,10 @@ func (s *Server) erase(w http.ResponseWriter, r *http.Request) {
 // ---- ask -------------------------------------------------------------------------------
 
 type askBody struct {
-	Schema   *int                       `json:"schema"`
-	Question *string                    `json:"question"`
-	Summary  map[string]json.RawMessage `json:"summary"`
+	Schema       *int                       `json:"schema"`
+	Question     *string                    `json:"question"`
+	Conversation []advisor.ConversationTurn `json:"conversation"`
+	Summary      map[string]json.RawMessage `json:"summary"`
 }
 
 type advisorUsageResponse struct {
@@ -460,6 +664,10 @@ func (s *Server) outcome(r *http.Request, subject []byte, err error) int {
 	case errors.Is(err, advisor.ErrNoEvidence):
 		return http.StatusUnprocessableEntity
 	}
+	code := http.StatusInternalServerError
+	if errors.Is(err, advisor.ErrProviderUnavailable) {
+		code = http.StatusServiceUnavailable
+	}
 	s.logError(r, "advisor request failed", "advisor_pipeline", err)
 	// Our failure: give the count back. A fresh context, because the request's may be spent.
 	rc, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
@@ -467,7 +675,7 @@ func (s *Server) outcome(r *http.Request, subject []byte, err error) int {
 	if rerr := s.o.Accounts.RefundUsage(rc, subject); rerr != nil {
 		s.logError(r, "refund advisor usage failed", "refund_usage", rerr)
 	}
-	return http.StatusInternalServerError
+	return code
 }
 
 func (s *Server) advisorUsage(ctx context.Context, subject []byte) *advisorUsageResponse {
@@ -523,7 +731,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 // askStream is the same call as ask, answered as server-sent events (text/event-stream):
 //
 //	event: answer  data: {"answer":"...","citations":[...]}      once, already guarded
-//	event: error   data: {"status":422|500}          instead of answer
+//	event: error   data: {"status":422|500|503}      instead of answer
 //
 // The answer text is sent once, after the output guard has accepted it, so the phone never shows
 // text the guard would have rejected. Failures before the model runs (401, 400, 403, 429) are
@@ -662,6 +870,18 @@ func parseAsk(b askBody) (advisor.AskInput, bool) {
 		return in, false
 	}
 	in.Question = q
+	if len(b.Conversation) > 5 {
+		return in, false
+	}
+	for _, turn := range b.Conversation {
+		turn.Question = strings.TrimSpace(turn.Question)
+		turn.Answer = strings.TrimSpace(turn.Answer)
+		if turn.Question == "" || advisor.RuneLen(turn.Question) > 500 ||
+			turn.Answer == "" || advisor.RuneLen(turn.Answer) > 900 {
+			return in, false
+		}
+		in.Conversation = append(in.Conversation, turn)
+	}
 	in.Language = "en"
 	if raw, ok := b.Summary["language"]; ok {
 		var l string

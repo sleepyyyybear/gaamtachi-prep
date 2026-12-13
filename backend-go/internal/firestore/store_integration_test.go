@@ -4,6 +4,8 @@ package firestore
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -11,7 +13,10 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"github.com/gaamtachi/advisor/internal/backupstore"
 	"github.com/gaamtachi/advisor/internal/testkit"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestFirestoreRuntimeStore(t *testing.T) {
@@ -151,6 +156,97 @@ func TestFirestoreRuntimeStore(t *testing.T) {
 		}
 		if ok, err := s.TakeUsage(ctx, subject); err != nil || ok {
 			t.Fatalf("take usage at cap = (%t, %v), want false", ok, err)
+		}
+	})
+
+	t.Run("backup event concurrency, paging, and erasure", func(t *testing.T) {
+		subject := []byte("hashed-backup-subject")
+		emptyPage, err := s.PullBackupEvents(ctx, subject, 0, backupstore.MaxEventsPerBatch)
+		if err != nil || len(emptyPage.Events) != 0 || emptyPage.NextCursor != 0 || emptyPage.HasMore {
+			t.Fatalf("pull before any backup event = (%+v, %v), want empty page", emptyPage, err)
+		}
+
+		const workers = 10
+		start := make(chan struct{})
+		errs := make(chan error, workers)
+		var wg sync.WaitGroup
+		for i := 0; i < workers; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				<-start
+				shared := backupstore.Event{ID: "shared-event", Payload: json.RawMessage(`{"id":"shared-event","type":"doseTaken","fractional":1.0}`)}
+				id := fmt.Sprintf("device-event-%d", i)
+				unique := backupstore.Event{ID: id, Payload: json.RawMessage(fmt.Sprintf(`{"id":%q,"type":"doseSkipped"}`, id))}
+				result, err := s.PushBackupEvents(ctx, subject, []backupstore.Event{shared, unique})
+				if err != nil {
+					errs <- err
+					return
+				}
+				if result.Accepted != 1 && result.Accepted != 2 {
+					errs <- fmt.Errorf("concurrent push accepted %d events, want 1 or 2", result.Accepted)
+				}
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Errorf("concurrent backup push: %v", err)
+		}
+
+		var after uint64
+		count := 0
+		seen := make(map[string]bool, workers+1)
+		for {
+			page, err := s.PullBackupEvents(ctx, subject, after, 4)
+			if err != nil {
+				t.Fatalf("pull backup page: %v", err)
+			}
+			for _, event := range page.Events {
+				if event.Cursor != uint64(count+1) {
+					t.Fatalf("backup cursor = %d, want contiguous cursor %d", event.Cursor, count+1)
+				}
+				if seen[event.ID] {
+					t.Fatalf("backup event %q appeared more than once", event.ID)
+				}
+				seen[event.ID] = true
+				after = event.Cursor
+				count++
+			}
+			if !page.HasMore {
+				break
+			}
+		}
+		if count != workers+1 || !seen["shared-event"] {
+			t.Fatalf("pulled %d events, want %d unique events", count, workers+1)
+		}
+		for i := 0; i < workers; i++ {
+			if id := fmt.Sprintf("device-event-%d", i); !seen[id] {
+				t.Errorf("distinct event %q missing from backup", id)
+			}
+		}
+		retry, err := s.PushBackupEvents(ctx, subject, []backupstore.Event{
+			{ID: "shared-event", Payload: json.RawMessage(`{"id":"shared-event","type":"doseTaken","fractional":1.0}`)},
+		})
+		if err != nil || retry.Accepted != 0 || retry.Duplicates != 1 {
+			t.Fatalf("retry result = %+v, %v, want one duplicate", retry, err)
+		}
+		_, err = s.PushBackupEvents(ctx, subject, []backupstore.Event{
+			{ID: "shared-event", Payload: json.RawMessage(`{"id":"shared-event","type":"doseSkipped"}`)},
+		})
+		if !errors.Is(err, backupstore.ErrEventConflict) {
+			t.Fatalf("conflicting retry error = %v, want ErrEventConflict", err)
+		}
+		if err := s.EraseSubject(ctx, subject); err != nil {
+			t.Fatalf("erase subject backup: %v", err)
+		}
+		if _, err := s.activityStateRef(subject).Get(ctx); status.Code(err) != codes.NotFound {
+			t.Fatalf("backup state after erasure = %v, want not found", err)
+		}
+		page, err := s.PullBackupEvents(ctx, subject, 0, 4)
+		if err != nil || len(page.Events) != 0 {
+			t.Fatalf("backup after erasure = (%d, %v), want no events", len(page.Events), err)
 		}
 	})
 

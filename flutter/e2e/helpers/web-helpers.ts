@@ -6,9 +6,6 @@ import { FlutterHelper, expect } from '../fixtures/flutter-fixture.js';
 export async function completeOnboarding(flutter: FlutterHelper) {
   await flutter.tap('Continue without signing in');
   await flutter.tap('Continue');
-  await flutter.tap('Next');
-  await flutter.tap('Next');
-  await flutter.tap('Start with Gaâmtachi');
   await expect(flutter.getText('Home: first day')).toBeVisible();
 }
 

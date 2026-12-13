@@ -9,7 +9,7 @@ import '../store/store_scope.dart';
 import 'pet.dart';
 
 /// Choose the companion (puppy or kitten) and give it a name.
-/// [firstRun]: shown once after sign-in, ends on the walkthrough.
+/// [firstRun]: shown once after sign-in, then continues to Home.
 /// Otherwise it is the Settings version, which saves and goes back.
 class WCompanionPicker extends StatefulWidget {
   const WCompanionPicker({super.key, this.firstRun = false});
@@ -31,7 +31,9 @@ class _WCompanionPickerState extends State<WCompanionPicker> {
       final s = StoreScope.of(context);
       _species = s.petSpecies;
       // Settings opens with the current name; first run starts empty and suggests the default.
-      _name = TextEditingController(text: widget.firstRun && !s.companionChosen ? '' : s.petName);
+      _name = TextEditingController(
+        text: widget.firstRun && !s.companionChosen ? '' : s.petName,
+      );
     }
   }
 
@@ -61,7 +63,9 @@ class _WCompanionPickerState extends State<WCompanionPicker> {
   void _save(BuildContext context) {
     final s = StoreScope.of(context);
     var text = _name!.text.trim();
-    if (text.isEmpty) text = L10n.defaultPetName; // leaving it blank keeps the default
+    if (text.isEmpty) {
+      text = L10n.defaultPetName; // leaving it blank keeps the default
+    }
     final problem = s.setCompanion(_species!, text);
     if (problem != null) {
       setState(() => _problem = problem);
@@ -69,7 +73,7 @@ class _WCompanionPickerState extends State<WCompanionPicker> {
     }
     final nav = Navigator.of(context);
     if (widget.firstRun) {
-      nav.pushNamed(R.intro1);
+      nav.pushNamedAndRemoveUntil(R.home, (_) => false);
     } else {
       nav.pop();
     }
@@ -91,24 +95,34 @@ class _WCompanionPickerState extends State<WCompanionPicker> {
               color: Theme.of(context).cardColor,
               borderRadius: BorderRadius.circular(WRadius.row),
               border: Border.all(
-                color: on
-                    ? WColors.accentFor(context)
-                    : Colors.transparent,
+                color: on ? WColors.accentFor(context) : Colors.transparent,
                 width: 3,
               ),
             ),
             child: Column(
               children: [
-                WPet(species: sp, size: 110, label: label, outfit: const <String>{}),
-                Text(context.tr(label),
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                WPet(
+                  species: sp,
+                  size: 110,
+                  label: label,
+                  outfit: const <String>{},
+                ),
+                Text(
+                  context.tr(label),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
                 Text(context.tr(sub), textAlign: TextAlign.center),
                 if (on)
-                  Text(context.tr('Chosen'),
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: WColors.accentFor(context),
-                      )),
+                  Text(
+                    context.tr('Chosen'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: WColors.accentFor(context),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -141,15 +155,19 @@ class _WCompanionPickerState extends State<WCompanionPicker> {
           decoration: InputDecoration(
             labelText: context.tr('Your pet\'s name'),
             hintText: L10n.defaultPetName,
-            errorText: _problem == null ? null : context.tr(_message(_problem!)),
+            errorText: _problem == null
+                ? null
+                : context.tr(_message(_problem!)),
             errorMaxLines: 3,
             border: const OutlineInputBorder(),
           ),
         ),
         Text(
-          context.tr(widget.firstRun
-              ? 'You can change the animal and the name any time in Settings.'
-              : 'Your days, coins and history stay the same.'),
+          context.tr(
+            widget.firstRun
+                ? 'You can change the animal and the name any time in Settings.'
+                : 'Your days, coins and history stay the same.',
+          ),
         ),
         const SizedBox(height: 16),
         SizedBox(

@@ -8,15 +8,15 @@ import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
 
 Widget host(AppStore s, Widget child) => StoreScope(
-      store: s,
-      child: LangScope(
-        lang: AppLang.en,
-        child: MaterialApp(
-          home: Scaffold(body: SingleChildScrollView(child: child)),
-          routes: {R.intro1: (_) => const Scaffold(body: Text('Intro 1'))},
-        ),
-      ),
-    );
+  store: s,
+  child: LangScope(
+    lang: AppLang.en,
+    child: MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: child)),
+      routes: {R.home: (_) => const Scaffold(body: Text('Home'))},
+    ),
+  ),
+);
 
 void main() {
   tearDown(() => L10n.petName = L10n.defaultPetName);
@@ -32,6 +32,7 @@ void main() {
     test('saves species and name, and the name reaches tr()', () {
       final s = AppStore(seedDemo: false);
       expect(s.setCompanion(PetSpecies.cat, '  Mít  '), isNull);
+      s.setLanguage(AppLang.en);
       expect(s.companionChosen, true);
       expect(s.petSpecies, PetSpecies.cat);
       expect(s.petName, 'Mít');
@@ -76,6 +77,7 @@ void main() {
       await t.pumpAndSettle();
       expect(s.petSpecies, PetSpecies.cat);
       expect(s.petName, 'Mít');
+      expect(find.text('Home'), findsOneWidget);
     });
 
     testWidgets('a blank name keeps the default', (t) async {
@@ -85,6 +87,7 @@ void main() {
       await t.pumpAndSettle();
       expect(s.petName, 'Gaâmtachi');
       expect(s.companionChosen, true);
+      expect(find.text('Home'), findsOneWidget);
     });
 
     testWidgets('a refused name shows a message and saves nothing', (t) async {
@@ -93,7 +96,10 @@ void main() {
       await t.enterText(find.byType(TextField), 'Call 0901234567');
       await t.tap(find.text('Continue'));
       await t.pump();
-      expect(find.text('A name cannot hold a phone number, email or link.'), findsOneWidget);
+      expect(
+        find.text('A name cannot hold a phone number, email or link.'),
+        findsOneWidget,
+      );
       expect(s.companionChosen, false);
     });
 
@@ -108,7 +114,13 @@ void main() {
     testWidgets('both pets draw in every mood', (t) async {
       for (final sp in PetSpecies.values) {
         for (final m in WPetMood.values) {
-          await t.pumpWidget(MaterialApp(home: Scaffold(body: WPet(species: sp, mood: m))));
+          await t.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: WPet(species: sp, mood: m),
+              ),
+            ),
+          );
           expect(t.takeException(), isNull);
         }
       }

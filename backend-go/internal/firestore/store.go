@@ -2,24 +2,31 @@
 package firestore
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"github.com/gaamtachi/advisor/internal/backupstore"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 const (
-	accountsCollection = "advisor_accounts"
-	sessionsCollection = "advisor_sessions"
-	usageCollection    = "advisor_usage"
-	deletionBatchSize  = 400
-	monthLayout        = "2006-01"
+	accountsCollection      = "advisor_accounts"
+	sessionsCollection      = "advisor_sessions"
+	usageCollection         = "advisor_usage"
+	activitiesCollection    = "user_activities"
+	activityStateCollection = "user_activity_state"
+	deletionBatchSize       = 400
+	monthLayout             = "2006-01"
 )
 
 type Store struct {
@@ -88,6 +95,19 @@ func usageDocumentID(subject []byte, month time.Time) string {
 
 func (s *Store) usageRef(subject []byte, month time.Time) *firestore.DocumentRef {
 	return s.client.Collection(usageCollection).Doc(usageDocumentID(subject, month))
+}
+
+func (s *Store) activityRef(subject []byte, eventID string) *firestore.DocumentRef {
+	key := make([]byte, 0, len(subject)+1+len(eventID))
+	key = append(key, subject...)
+	key = append(key, 0)
+	key = append(key, eventID...)
+	digest := sha256.Sum256(key)
+	return s.client.Collection(activitiesCollection).Doc(hex.EncodeToString(digest[:]))
+}
+
+func (s *Store) activityStateRef(subject []byte) *firestore.DocumentRef {
+	return s.client.Collection(activityStateCollection).Doc(hex.EncodeToString(subject))
 }
 
 func (s *Store) CreateSession(ctx context.Context, tokenHash, subject []byte, provider string) error {
@@ -194,7 +214,216 @@ func (s *Store) EraseSubject(ctx context.Context, subject []byte) error {
 	if err := s.deleteBySubject(ctx, usageCollection, subject); err != nil {
 		return fmt.Errorf("delete subject usage: %w", err)
 	}
+	if err := s.deleteBySubject(ctx, activitiesCollection, subject); err != nil {
+		return fmt.Errorf("delete subject backup events: %w", err)
+	}
+	if _, err := s.activityStateRef(subject).Delete(ctx); err != nil {
+		return fmt.Errorf("delete subject backup cursor state: %w", err)
+	}
 	return nil
+}
+
+func (s *Store) PushBackupEvents(ctx context.Context, subject []byte, events []backupstore.Event) (backupstore.PushResult, error) {
+	normalized, err := backupstore.NormalizeEvents(events)
+	if err != nil {
+		return backupstore.PushResult{}, err
+	}
+	if len(normalized) == 0 {
+		return backupstore.PushResult{}, nil
+	}
+	stateRef := s.activityStateRef(subject)
+	refs := make(map[string]*firestore.DocumentRef, len(normalized))
+	for _, event := range normalized {
+		refs[event.ID] = s.activityRef(subject, event.ID)
+	}
+	result := backupstore.PushResult{}
+	err = s.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		result = backupstore.PushResult{}
+		stateSnapshot, err := tx.Get(stateRef)
+		stateExists := err == nil
+		if status.Code(err) == codes.NotFound {
+			err = nil
+		}
+		if err != nil {
+			return err
+		}
+		var sequence int64
+		if stateExists {
+			value, err := stateSnapshot.DataAt("lastCursor")
+			if err != nil {
+				return err
+			}
+			sequence, err = firestoreInteger(value)
+			if err != nil || sequence < 0 {
+				return fmt.Errorf("invalid backup cursor state")
+			}
+		}
+
+		existing := make(map[string]json.RawMessage, len(refs))
+		for id, ref := range refs {
+			snapshot, err := tx.Get(ref)
+			if status.Code(err) == codes.NotFound {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			storedID, err := snapshot.DataAt("eventId")
+			if err != nil || storedID != id {
+				return fmt.Errorf("invalid stored backup event")
+			}
+			storedSubject, err := snapshot.DataAt("subjectHash")
+			if err != nil {
+				return fmt.Errorf("invalid stored backup event")
+			}
+			storedSubjectBytes, ok := storedSubject.([]byte)
+			if !ok || !bytes.Equal(storedSubjectBytes, subject) {
+				return fmt.Errorf("invalid stored backup event")
+			}
+			storedPayload, err := snapshot.DataAt("eventJSON")
+			if err != nil {
+				return err
+			}
+			payloadJSON, ok := storedPayload.(string)
+			if !ok {
+				return fmt.Errorf("invalid stored backup event")
+			}
+			canonical, err := backupstore.NormalizePayload(id, []byte(payloadJSON))
+			if err != nil {
+				return fmt.Errorf("invalid stored backup event: %w", err)
+			}
+			existing[id] = canonical
+		}
+		if !stateExists && len(existing) > 0 {
+			return fmt.Errorf("backup events exist without cursor state")
+		}
+
+		created := make(map[string]bool, len(normalized))
+		for _, event := range normalized {
+			if previous, ok := existing[event.ID]; ok {
+				if !bytes.Equal(previous, event.Payload) {
+					return backupstore.ErrEventConflict
+				}
+				result.Duplicates++
+				continue
+			}
+			if created[event.ID] {
+				result.Duplicates++
+				continue
+			}
+			if sequence == math.MaxInt64 {
+				return backupstore.ErrCursorExhausted
+			}
+			sequence++
+			payload, err := backupstore.FirestorePayload(event.Payload)
+			if err != nil {
+				return err
+			}
+			if err := tx.Create(refs[event.ID], map[string]interface{}{
+				"subjectHash": append([]byte(nil), subject...),
+				"eventId":     event.ID,
+				"cursor":      sequence,
+				"event":       payload,
+				"eventJSON":   string(event.Payload),
+				"createdAt":   s.utc(),
+			}); err != nil {
+				return err
+			}
+			created[event.ID] = true
+			result.Accepted++
+		}
+		if result.Accepted == 0 {
+			return nil
+		}
+		state := map[string]interface{}{
+			"subjectHash": append([]byte(nil), subject...),
+			"lastCursor":  sequence,
+			"updatedAt":   s.utc(),
+		}
+		if stateExists {
+			return tx.Update(stateRef, []firestore.Update{
+				{Path: "lastCursor", Value: sequence},
+				{Path: "updatedAt", Value: state["updatedAt"]},
+			})
+		}
+		return tx.Create(stateRef, state)
+	}, firestore.MaxAttempts(10))
+	if err != nil {
+		return backupstore.PushResult{}, err
+	}
+	return result, nil
+}
+
+func (s *Store) PullBackupEvents(ctx context.Context, subject []byte, after uint64, limit int) (backupstore.Page, error) {
+	if limit < 1 || limit > backupstore.MaxEventsPerBatch {
+		return backupstore.Page{}, backupstore.ErrInvalidPageLimit
+	}
+	if after > math.MaxInt64 {
+		return backupstore.Page{}, backupstore.ErrCursorOutOfRange
+	}
+	docs, err := s.client.Collection(activitiesCollection).
+		Where("subjectHash", "==", subject).
+		Where("cursor", ">", int64(after)).
+		OrderBy("cursor", firestore.Asc).
+		Limit(limit + 1).
+		Documents(ctx).GetAll()
+	if err != nil {
+		return backupstore.Page{}, err
+	}
+	page := backupstore.Page{NextCursor: after}
+	if len(docs) > limit {
+		page.HasMore = true
+		docs = docs[:limit]
+	}
+	for _, doc := range docs {
+		id, err := doc.DataAt("eventId")
+		if err != nil {
+			return backupstore.Page{}, err
+		}
+		eventID, ok := id.(string)
+		if !ok {
+			return backupstore.Page{}, fmt.Errorf("invalid stored backup event ID")
+		}
+		cursorValue, err := doc.DataAt("cursor")
+		if err != nil {
+			return backupstore.Page{}, err
+		}
+		cursor, err := firestoreInteger(cursorValue)
+		if err != nil || cursor <= 0 {
+			return backupstore.Page{}, fmt.Errorf("invalid stored backup event cursor")
+		}
+		payloadValue, err := doc.DataAt("eventJSON")
+		if err != nil {
+			return backupstore.Page{}, err
+		}
+		payloadJSON, ok := payloadValue.(string)
+		if !ok {
+			return backupstore.Page{}, fmt.Errorf("invalid stored backup event JSON")
+		}
+		payload, err := backupstore.NormalizePayload(eventID, []byte(payloadJSON))
+		if err != nil {
+			return backupstore.Page{}, err
+		}
+		page.Events = append(page.Events, backupstore.StoredEvent{
+			ID: eventID, Payload: payload, Cursor: uint64(cursor),
+		})
+		page.NextCursor = uint64(cursor)
+	}
+	return page, nil
+}
+
+func firestoreInteger(value interface{}) (int64, error) {
+	switch value := value.(type) {
+	case int64:
+		return value, nil
+	case int:
+		return int64(value), nil
+	case float64:
+		if value == math.Trunc(value) && value >= math.MinInt64 && value <= math.MaxInt64 {
+			return int64(value), nil
+		}
+	}
+	return 0, fmt.Errorf("invalid integer value in backup data")
 }
 
 func (s *Store) deleteBySubject(ctx context.Context, collection string, subject []byte) error {

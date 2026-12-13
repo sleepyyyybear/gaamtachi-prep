@@ -1,9 +1,6 @@
 /// Who the person signs in as. Google works on both phones; Apple only on iOS.
 ///
-/// The app uses an identity for two separate things, which never share a token:
-///  1. the Advisor (an identity token is exchanged once for a server session, see
-///     advisor_session.dart), and
-///  2. the person's own cloud storage for the backup (Drive access token, or iCloud).
+/// An identity token is exchanged for a server session for the Advisor and account sync.
 enum IdentityKind { google, apple }
 
 /// What a sign-in produced: a signed identity token for our server, and the raw nonce when one

@@ -176,21 +176,17 @@ void main() {
       ..llm = engine
       ..rag = knowledge
       ..beginPetSession();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(WTabs).last,
-        matching: find.text('Gaâmtachi'),
-      ),
-    );
+    await tester.tap(find.byTooltip('Switch chat model'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gaâmtachi').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yes'));
     await tester.pumpAndSettle();
     expect(find.byType(WChatLive), findsOneWidget);
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(WTabs).last,
-        matching: find.text('AI Advisor'),
-      ),
-    );
+    await tester.tap(find.byTooltip('Switch chat model'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI Advisor'));
     await tester.pumpAndSettle();
 
     expect(store.petSessionActive, isFalse);

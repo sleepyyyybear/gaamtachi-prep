@@ -4,14 +4,31 @@ import 'package:gaamtachi/content/shop_catalog.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
+import 'package:gaamtachi/ui/screens/bong.dart';
 
-Widget host(AppStore s, Widget child) => StoreScope(
-      store: s,
-      child: LangScope(
-        lang: AppLang.en,
-        child: MaterialApp(home: Scaffold(body: SingleChildScrollView(child: child))),
+Widget host(AppStore s, Widget child) {
+  L10n.lang = AppLang.en;
+  return StoreScope(
+    store: s,
+    child: LangScope(
+      lang: AppLang.en,
+      child: MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: child)),
       ),
-    );
+    ),
+  );
+}
+
+Widget fullScreenHost(AppStore s, Widget child) {
+  L10n.lang = AppLang.en;
+  return StoreScope(
+    store: s,
+    child: LangScope(
+      lang: AppLang.en,
+      child: MaterialApp(home: child),
+    ),
+  );
+}
 
 /// Buys [name], playing on-time dose days to earn the coins first (demo clock).
 void own(AppStore s, String name) {
@@ -90,6 +107,24 @@ void main() {
   });
 
   group('the shop screen', () {
+    testWidgets('uses the Shop title and omits the fun disclaimer', (t) async {
+      final s = AppStore(seedDemo: false);
+      await t.pumpWidget(fullScreenHost(s, const ShopScreen()));
+
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Shop'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Only for fun. No limited-time offers. Can\'t pay with money.'),
+        findsNothing,
+      );
+      s.dispose();
+    });
+
     testWidgets('tabs switch the items shown', (t) async {
       final s = AppStore();
       await t.pumpWidget(host(s, const Column(children: [WChips(['Outfits', 'Rooms', 'Toys', 'Voices'], draft: 'shopTab'), WShopGrid()])));

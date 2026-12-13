@@ -20,10 +20,8 @@ class LangScope extends InheritedWidget {
 extension TrContext on BuildContext {
   /// Translates [key] and registers this widget to rebuild on a language change.
   String tr(String key, [Map<String, Object?>? args]) {
-    LangScope.of(this);
-    return translate(key, args);
+    return translateFor(LangScope.of(this), key, args);
   }
 }
 
-/// Same as the top-level `tr`, reachable from inside the extension.
 String translate(String key, [Map<String, Object?>? args]) => tr(key, args);

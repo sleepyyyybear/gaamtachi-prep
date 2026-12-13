@@ -25,10 +25,6 @@ final _registeredRoutes = <String>[
   R.login,
   R.main,
   R.companion,
-  R.restore,
-  R.intro1,
-  R.intro2,
-  R.intro3,
   R.homeNew,
   R.setupRegimen,
   R.setupPill,
@@ -67,7 +63,6 @@ final _registeredRoutes = <String>[
   R.ask,
   R.askListening,
   R.askOffline,
-  R.advisorConsent,
   R.advisorChat,
   R.advisorOffline,
   R.petRoom,
@@ -86,9 +81,6 @@ final _registeredRoutes = <String>[
   R.petMemory,
   R.advisorMemory,
   R.performance,
-  R.devices,
-  R.backup,
-  R.backupKey,
   R.petTone,
   R.logOut,
   R.language,
@@ -307,9 +299,6 @@ void _expectFeatureTabs(WidgetTester tester) {
 Future<void> _completeOnboarding(WidgetTester tester) async {
   await _tapText(tester, 'Continue with Google');
   await _tapText(tester, 'Continue');
-  await _tapText(tester, 'Next');
-  await _tapText(tester, 'Next');
-  await _tapText(tester, 'Start with Gaâmtachi');
   expect(find.text('Home: first day'), findsOneWidget);
 }
 
@@ -540,20 +529,25 @@ Future<void> main() async {
     // =========================================================================
     // FEATURE 4: Emergency PEP Escalation & Safety Net
     // =========================================================================
-    testWidgets(
-      'Feature 4 (Safety Net): Help card provides fixed non-AI guidance',
-      (tester) async {
-        // GIVEN user opens the help card
-        await _launch(tester, store, route: R.help);
+    testWidgets('Feature 4 (Safety Net): Help screen shows check-in option', (
+      tester,
+    ) async {
+      // GIVEN user opens the help card
+      await _launch(tester, store, route: R.help);
 
-        // THEN fixed clinician guidance is shown without generative AI
-        expect(find.text('Help card'), findsOneWidget);
-        await _expectTextVisible(
-          tester,
-          'This is a fixed message, not written by AI. Gaâmtachi can\'t tell what is wrong, so please check with a clinic or emergency services.',
-        );
-      },
-    );
+      // THEN the renamed Help screen keeps the check-in option without helper labels
+      expect(find.text('Help'), findsOneWidget);
+      await _expectTextVisible(tester, 'Check on me tomorrow');
+      expect(find.text('Check on me tomorrow'), findsOneWidget);
+      expect(
+        find.text('One gentle message tomorrow morning. It does not say why.'),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('This is a fixed message, not written by AI.'),
+        findsNothing,
+      );
+    });
 
     testWidgets(
       'Feature 4 (Safety Net): Clinic list renders without invoking the dialer',
@@ -581,7 +575,7 @@ Future<void> main() async {
         await _tapText(tester, 'No');
 
         // THEN user is immediately routed to the fixed emergency Help Card
-        expect(find.text('Help card'), findsOneWidget);
+        expect(find.text('Help'), findsOneWidget);
       },
     );
 
@@ -857,7 +851,7 @@ Future<void> main() async {
     );
 
     // =========================================================================
-    // FEATURE 8: Zero-Knowledge Encrypted Backup & Account Privacy
+    // FEATURE 8: Account Privacy
     // =========================================================================
     testWidgets('HIV test logging records event in the in-memory ledger', (
       tester,
@@ -867,13 +861,6 @@ Future<void> main() async {
       await _tapText(tester, 'I had an HIV test');
       await _tapText(tester, 'Save');
       _assertEventLogged(store, EventType.hivTestDone);
-    });
-
-    testWidgets('Feature 8 (Backup & Privacy): Backup screen renders', (
-      tester,
-    ) async {
-      await _launch(tester, store, route: R.backup);
-      expect(find.text('Backup'), findsWidgets);
     });
 
     testWidgets(
@@ -940,7 +927,7 @@ Future<void> main() async {
       'Feature 9 (Pet Tone): Firmness setting configures reminder nudges without clinical alteration',
       (tester) async {
         await _launch(tester, store, route: R.petTone);
-        expect(find.text('How firm should Gaâmtachi be?'), findsWidgets);
+        expect(find.text('Pet settings'), findsWidgets);
 
         // WHEN selecting Gentle tone
         await _tapText(tester, 'Gentle');
@@ -980,7 +967,10 @@ Future<void> main() async {
 
         // WHEN opening Shop from Pet Room via "Dress up"
         await _tapText(tester, 'Dress up');
-        expect(find.text('Gaâmtachi shop'), findsOneWidget);
+        expect(
+          find.descendant(of: find.byType(AppBar), matching: find.text('Shop')),
+          findsOneWidget,
+        );
 
         // AND verifying shop catalog selection & item price
         final capePrice = shopItem('Cape')!.price;
@@ -1023,20 +1013,20 @@ Future<void> main() async {
     // FEATURE 11: Home-Screen Widget Lifecycle & Display Values
     // =========================================================================
     testWidgets(
-      'Feature 11 (Widget): Widget is off by default and enables from settings',
+      'Feature 11 (Widget): Widget is always on without privacy instructions',
       (tester) async {
         // GIVEN a fresh app
         await _launch(tester, store, route: R.privacy);
         expect(find.text('Privacy and reminders'), findsOneWidget);
 
-        // THEN widget is off by default
-        expect(store.widgetEnabled, isFalse);
-
-        // WHEN the user enables the widget via the switch
-        await store.setWidgetEnabled(true);
+        // THEN widget is always on, without instructions or a settings switch
+        expect(store.widgetEnabled, isTrue);
+        expect(find.text('Home-screen widget'), findsNothing);
+        expect(find.text('Add the widget'), findsNothing);
+        await store.refreshWidget();
         await tester.pumpAndSettle();
 
-        // THEN widget is enabled and the display record is written
+        // AND the display record is written
         expect(store.widgetEnabled, isTrue);
         expect(store.widgetMood, 'happy');
 
@@ -1208,35 +1198,36 @@ Future<void> main() async {
       },
     );
 
-    testWidgets('Feature 11 (Widget): Disable widget clears display record', (
-      tester,
-    ) async {
-      // GIVEN widget enabled with a valid display record
-      await _launch(tester, store);
-      await _completeOnboarding(tester);
-      await _tapText(tester, 'Set up my PrEP');
-      await _tapText(tester, 'A pill every day');
-      await _tapText(tester, 'Continue');
-      await _enterField(tester, 'Pills in the bottle', '30');
-      await _tapText(tester, 'Save and start');
-      await store.setWidgetEnabled(true);
+    testWidgets(
+      'Feature 11 (Widget): Widget remains on when disable is requested',
+      (tester) async {
+        // GIVEN widget enabled with a valid display record
+        await _launch(tester, store);
+        await _completeOnboarding(tester);
+        await _tapText(tester, 'Set up my PrEP');
+        await _tapText(tester, 'A pill every day');
+        await _tapText(tester, 'Continue');
+        await _enterField(tester, 'Pills in the bottle', '30');
+        await _tapText(tester, 'Save and start');
+        await store.setWidgetEnabled(true);
 
-      var schemaVersion = await HomeWidget.getWidgetData<int>(
-        'widget_schema_version',
-      );
-      expect(schemaVersion, 1);
+        var schemaVersion = await HomeWidget.getWidgetData<int>(
+          'widget_schema_version',
+        );
+        expect(schemaVersion, 1);
 
-      // WHEN disabling the widget
-      await store.setWidgetEnabled(false);
-      await tester.pumpAndSettle();
+        // WHEN disabling is requested through the legacy store API
+        await store.setWidgetEnabled(false);
+        await tester.pumpAndSettle();
 
-      // THEN display record is cleared
-      expect(store.widgetEnabled, isFalse);
-      schemaVersion = await HomeWidget.getWidgetData<int>(
-        'widget_schema_version',
-      );
-      expect(schemaVersion, 0);
-    });
+        // THEN the widget remains enabled and its display record remains available
+        expect(store.widgetEnabled, isTrue);
+        schemaVersion = await HomeWidget.getWidgetData<int>(
+          'widget_schema_version',
+        );
+        expect(schemaVersion, 1);
+      },
+    );
 
     testWidgets(
       'Feature 11 (Widget): Display values remain valid after dose and skip activity',

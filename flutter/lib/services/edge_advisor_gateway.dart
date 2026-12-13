@@ -56,6 +56,7 @@ class EdgeAdvisorGateway implements PetChatProgressGateway {
   Future<AdvisorReply> ask({
     required String question,
     required Map<String, Object?> summary,
+    List<AdvisorConversationTurn> conversation = const [],
   }) => askWithProgress(question: question, summary: summary);
 
   @override

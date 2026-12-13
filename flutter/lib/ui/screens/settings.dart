@@ -10,7 +10,6 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = StoreScope.of(context);
     return WScaffold(
       title: 'Settings',
       back: false,
@@ -19,32 +18,15 @@ class SettingsScreen extends StatelessWidget {
         WH('Settings'),
         WS('My PrEP'),
         WRow('My schedule', to: R.myPrEP),
-        WRow('My history and settings', to: R.myData),
-        WRow('How Gaâmtachi works', to: R.intro1),
         WS('Privacy'),
         WRow('Privacy and reminders', to: R.privacy),
-        WRow('Consent history', to: R.consentHistory),
         WS('Your pet'),
-        WRow('Change animal or name', to: R.companionSettings),
-        WRow('How firm should Gaâmtachi be?', to: R.petTone),
-        WRow('What Gaâmtachi remembers', to: R.petMemory),
-        WS('AI'),
-        WRow('AI Advisor', sub: 'Off by default', to: R.advisorConsent),
-        WRow('What the Advisor remembers', to: R.advisorMemory),
-        WRow('Phone performance', to: R.performance),
-        WS(s.backupAvailable ? 'Account and backup' : 'Account'),
-        if (s.backupAvailable) ...[
-          WRow(
-            'Backup',
-            sub: tr('{backupStatus}', {'backupStatus': s.backupStatus}),
-            to: R.backup,
-          ),
-          WRow('My devices', to: R.devices),
-        ],
+        WRow('Change pet', to: R.companionSettings),
+        WRow('Pet settings', to: R.petTone),
+        WS('Account'),
         WRow('Appearance', to: R.appearance),
         WRow('Language', to: R.language),
         WRow('Log out', to: R.logOut),
-        WRow('Delete my account and data', to: R.deleteAccount),
       ],
     );
   }
@@ -82,7 +64,6 @@ class PrivacyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final backupAvailable = StoreScope.of(context).backupAvailable;
     return WScaffold(
       title: 'Privacy and reminders',
       children: [
@@ -98,34 +79,13 @@ class PrivacyScreen extends StatelessWidget {
           to: null,
           act: (c) => StoreScope.of(c).saveReminderText(),
         ),
+        WSwitch('Sends my reminders', on: true, setting: 'remindersHere'),
         WSwitch(
           'Hide the app when I leave it',
-          on: true,
+          on: false,
           setting: 'hideOnLeave',
         ),
-        _HomeWidgetSwitch(),
-        if (StoreScope.of(context).widgetEnabled) ...[
-          WCard(
-            children: [
-              WH('Add the widget'),
-              WS(
-                'iOS: Long-press your home screen → tap + → search "Gaâmtachi" → add widget.\n'
-                'Android: Long-press your home screen → Widgets → find "Gaâmtachi" → add to home screen.',
-              ),
-            ],
-          ),
-        ],
-        WSwitch(
-          'Pet sounds and voice',
-          on: false,
-          sub: 'Off by default',
-          setting: 'petSounds',
-        ),
         WRow('PIN lock', to: R.pinSettings),
-        if (backupAvailable) ...[
-          WSwitch('Encrypted backup', on: true, setting: 'backupOn'),
-          WRow('Backup', to: R.backup),
-        ],
       ],
     );
   }
@@ -268,72 +228,15 @@ class PerformanceScreen extends StatelessWidget {
   }
 }
 
-/// My devices
-class DevicesScreen extends StatelessWidget {
-  const DevicesScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = StoreScope.of(context);
-    if (!s.backupAvailable) {
-      return WScaffold(
-        title: 'My devices',
-        children: [
-          WH('My devices'),
-          WNote('Cloud backup is unavailable in this build.', tone: 'warn'),
-        ],
-      );
-    }
-    return WScaffold(
-      title: 'My devices',
-      children: [
-        WH('My devices'),
-        WCard(
-          children: [
-            WP('This phone'),
-            WSwitch('Sends my reminders', on: true, setting: 'remindersHere'),
-          ],
-        ),
-        WS(
-          'A new phone can bring your data back with your backup key, from your own cloud storage.',
-        ),
-      ],
-    );
-  }
-}
-
-/// Backup
-class BackupScreen extends StatelessWidget {
-  const BackupScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return WScaffold(title: 'Backup', children: [WH('Backup'), WBackup()]);
-  }
-}
-
-/// Your backup key
-class BackupKeyScreen extends StatelessWidget {
-  const BackupKeyScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return WScaffold(
-      title: 'Your backup key',
-      children: [WH('Your backup key'), WBackupKey()],
-    );
-  }
-}
-
-/// How firm should Gaâmtachi be?
+/// Pet settings
 class PetToneScreen extends StatelessWidget {
   const PetToneScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return WScaffold(
-      title: 'How firm should Gaâmtachi be?',
-      children: [WH('How firm should Gaâmtachi be?'), WPetTone()],
+      title: 'Pet settings',
+      children: [WH('Pet settings'), WPetTone()],
     );
   }
 }
@@ -344,7 +247,7 @@ class LogOutScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return WScaffold(title: 'Log out', children: [WH('Log out?'), WLogOut()]);
+    return WScaffold(title: '', children: [WLogOut()]);
   }
 }
 
@@ -384,37 +287,6 @@ class AppearanceScreen extends StatelessWidget {
   }
 }
 
-/// Home-screen widget switch with privacy warning.
-class _HomeWidgetSwitch extends StatelessWidget {
-  const _HomeWidgetSwitch();
-
-  @override
-  Widget build(BuildContext context) {
-    final store = StoreScope.of(context);
-    final enabled = store.widgetEnabled;
-    return Material(
-      color: _cardColor(context),
-      borderRadius: BorderRadius.circular(16),
-      child: SwitchListTile(
-        value: enabled,
-        onChanged: (v) => store.setWidgetEnabled(v),
-        title: const Text(
-          'Home-screen widget',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: const Text(
-          'The pet\'s expression changes when a dose is late or missed, so anyone who can see your screen can tell your status.',
-        ),
-      ),
-    );
-  }
-
-  Color _cardColor(BuildContext context) {
-    final bright = Theme.of(context).brightness == Brightness.light;
-    return bright ? const Color(0xFFF5F5F5) : const Color(0xFF1E1E1E);
-  }
-}
-
 /// Delete my account
 class DeleteAccountScreen extends StatelessWidget {
   const DeleteAccountScreen({super.key});
@@ -427,8 +299,8 @@ class DeleteAccountScreen extends StatelessWidget {
       children: [
         WH('Delete my account'),
         WP(
-          s.backupAvailable
-              ? 'This removes your backup from your cloud storage, your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.'
+          s.backendBackupAvailable
+              ? 'This removes your account event history, your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.'
               : 'This removes your Advisor consent and counts, and the records on this phone. Signing out of Google or Apple is not part of it.',
         ),
         WCheck('Also erase the data on this phone', on: false),

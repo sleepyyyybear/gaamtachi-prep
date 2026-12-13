@@ -213,6 +213,33 @@ void main() {
     });
   });
 
+  group('PIN settings', () {
+    testWidgets('hides the wrong-tries explanation', (t) async {
+      final s = AppStore(seedDemo: false, start: t0, clock: () => t0, pin: guard());
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: LangScope(
+            lang: AppLang.en,
+            child: MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(child: WPinSettings()),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.textContaining('Wrong tries make the app wait'), findsNothing);
+      expect(
+        find.textContaining('The app asks for your PIN when you open it'),
+        findsOneWidget,
+      );
+
+      s.dispose();
+    });
+  });
+
   group('lock screen', () {
     Widget host(AppStore s, {VoidCallback? onErased}) => StoreScope(
           store: s,

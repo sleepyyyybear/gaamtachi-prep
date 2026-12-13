@@ -9,7 +9,7 @@ import (
 )
 
 // MaxAnswerRunes is the phone's own limit; a longer answer is refused there.
-const MaxAnswerRunes = 1200
+const MaxAnswerRunes = 2048
 
 var (
 	urlRe   = regexp.MustCompile(`(?i)(https?://|www\.|\b[\w-]+\.(com|net|org|vn|io|co|info|me|app)\b)`)

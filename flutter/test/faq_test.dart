@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/content/faq_data.dart';
+import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/services/answer_verifier.dart';
 import 'package:gaamtachi/services/faq_retriever.dart';
 import 'package:gaamtachi/services/pet_answerer.dart';
@@ -24,8 +25,8 @@ const answerCases = <(String, String)>[
   ('tạm dừng thế nào', 'faq-pause'),
   ('can I change the reminder text', 'faq-hide-reminders'),
   ('what are coins for', 'faq-coins'),
-  ('what if I lose my phone', 'faq-backup'),
-  ('I forgot my password', 'faq-backup'),
+  ('how does account sync work', 'faq-account-history'),
+  ('what if I lose my phone', 'faq-account-history'),
   ('how do I delete my account', 'faq-delete-data'),
   ('can I travel with pills', 'faq-travel'),
   ('how often do I need a test', 'faq-hiv-test'),
@@ -56,6 +57,7 @@ const unknownCases = <String>[
 ];
 
 void main() {
+  L10n.lang = AppLang.en;
   group('FAQ data', () {
     test('ids are unique and every entry has both languages', () {
       expect(kFaq.map((e) => e.id).toSet().length, kFaq.length);
@@ -83,7 +85,10 @@ void main() {
       };
       final additions = kFaq.where((entry) => ids.contains(entry.id)).toList();
       expect(additions, hasLength(ids.length));
-      expect(additions.every((entry) => entry.isClinical && !entry.reviewed), isTrue);
+      expect(
+        additions.every((entry) => entry.isClinical && !entry.reviewed),
+        isTrue,
+      );
     });
   });
 
@@ -105,7 +110,6 @@ void main() {
         isNot('faq-prep-eligibility'),
       );
     });
-
 
     for (final (q, id) in answerCases) {
       test('"$q" -> $id', () {
@@ -139,16 +143,22 @@ void main() {
       expect(pet.answer('alcohol').sourceId, 'faq-alcohol');
     });
 
-    test('the unknown reply points to the Advisor and the clinic, in both languages', () {
-      expect(pet.answer('tell me a joke').text, contains('AI Advisor'));
-      expect(pet.answer('tôi muốn ăn phở').text, contains('Trợ lý AI'));
-    });
+    test(
+      'the unknown reply points to the Advisor and the clinic, in both languages',
+      () {
+        expect(pet.answer('tell me a joke').text, contains('AI Advisor'));
+        expect(pet.answer('tôi muốn ăn phở').text, contains('Trợ lý AI'));
+      },
+    );
   });
 
   group('retriever helpers', () {
     test('content words drop filler and keep the meaning', () {
       expect(contentTokens('What if I am late?'), ['late']);
-      expect(contentTokens('I forgot my pills'), containsAll(['forget', 'pill']));
+      expect(
+        contentTokens('I forgot my pills'),
+        containsAll(['forget', 'pill']),
+      );
     });
 
     test('language guess', () {
@@ -161,10 +171,22 @@ void main() {
   group('answer verifier', () {
     const v = AnswerVerifier();
     test('numbers and negation must survive rewording', () {
-      expect(v.preservesFacts('Wait 12 hours. Do not double up.', 'Please wait 12 hours and do not double up.'), isTrue);
+      expect(
+        v.preservesFacts(
+          'Wait 12 hours. Do not double up.',
+          'Please wait 12 hours and do not double up.',
+        ),
+        isTrue,
+      );
       expect(v.preservesFacts('Wait 12 hours.', 'Wait 24 hours.'), isFalse);
-      expect(v.preservesFacts('Do not double up.', 'You can double up.'), isFalse);
-      expect(v.preservesFacts('Do not skip.', 'Never skip, and do not stop.'), isFalse);
+      expect(
+        v.preservesFacts('Do not double up.', 'You can double up.'),
+        isFalse,
+      );
+      expect(
+        v.preservesFacts('Do not skip.', 'Never skip, and do not stop.'),
+        isFalse,
+      );
     });
   });
 

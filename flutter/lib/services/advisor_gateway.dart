@@ -12,6 +12,15 @@ class AdvisorCitation {
   String toString() => version.isEmpty ? title : '$title · $version';
 }
 
+class AdvisorConversationTurn {
+  const AdvisorConversationTurn({required this.question, required this.answer});
+
+  final String question;
+  final String answer;
+
+  Map<String, Object?> toJson() => {'question': question, 'answer': answer};
+}
+
 class AdvisorReply {
   const AdvisorReply(
     this.text,
@@ -37,7 +46,7 @@ class AdvisorUsage {
 class AdvisorUnavailable implements Exception {
   const AdvisorUnavailable(this.reason);
 
-  /// offline | signIn | noConsent | capReached | rejected | server | badAnswer
+  /// offline | signIn | noConsent | capReached | rejected | providerUnavailable | server | badAnswer
   final String reason;
 }
 
@@ -46,6 +55,7 @@ abstract class AdvisorGateway {
   Future<AdvisorReply> ask({
     required String question,
     required Map<String, Object?> summary,
+    List<AdvisorConversationTurn> conversation = const [],
   });
 }
 
@@ -96,6 +106,7 @@ abstract class CancellableAdvisorGateway implements AdvisorGateway {
   Future<AdvisorReply> askCancellable({
     required String question,
     required Map<String, Object?> summary,
+    List<AdvisorConversationTurn> conversation = const [],
     required AdvisorRequestCancellation cancellation,
   });
 }
@@ -107,6 +118,7 @@ class StubAdvisorGateway implements AdvisorGateway {
   Future<AdvisorReply> ask({
     required String question,
     required Map<String, Object?> summary,
+    List<AdvisorConversationTurn> conversation = const [],
   }) async => const AdvisorReply(
     '[AI answer grounded in versioned guideline text]',
     '[guideline name · version]',

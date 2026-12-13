@@ -137,12 +137,7 @@ void main() {
       _expectNoModelInitialization(store);
 
       await _pumpRoute(tester, store, R.settings);
-      await tester.scrollUntilVisible(
-        find.text('Phone performance'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Phone performance'), findsOneWidget);
+      expect(find.text('Phone performance'), findsNothing);
       _expectNoModelInitialization(store);
 
       await _pumpRoute(tester, store, R.performance);

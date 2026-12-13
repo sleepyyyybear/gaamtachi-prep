@@ -47,9 +47,11 @@ class HttpAdvisorGateway
   Future<AdvisorReply> ask({
     required String question,
     required Map<String, Object?> summary,
+    List<AdvisorConversationTurn> conversation = const [],
   }) => _run(
     question,
     summary,
+    conversation,
     AdvisorRequestCancellation(),
     (body, headers, requestCancellation) =>
         _plain(body, headers, requestCancellation),
@@ -59,10 +61,12 @@ class HttpAdvisorGateway
   Future<AdvisorReply> askCancellable({
     required String question,
     required Map<String, Object?> summary,
+    List<AdvisorConversationTurn> conversation = const [],
     required AdvisorRequestCancellation cancellation,
   }) => _run(
     question,
     summary,
+    conversation,
     cancellation,
     (body, headers, requestCancellation) =>
         _stream(body, headers, requestCancellation),
@@ -71,6 +75,7 @@ class HttpAdvisorGateway
   Future<AdvisorReply> _run(
     String question,
     Map<String, Object?> summary,
+    List<AdvisorConversationTurn> conversation,
     AdvisorRequestCancellation cancellation,
     Future<AdvisorReply> Function(
       String body,
@@ -90,6 +95,7 @@ class HttpAdvisorGateway
       final body = jsonEncode({
         'schema': 1,
         'question': question,
+        'conversation': conversation.map((turn) => turn.toJson()).toList(),
         'summary': summary,
       });
       final headers = {
@@ -221,6 +227,8 @@ class HttpAdvisorGateway
         return const AdvisorUnavailable('noConsent');
       case 429:
         return const AdvisorUnavailable('capReached');
+      case 503:
+        return const AdvisorUnavailable('providerUnavailable');
       case 400:
       case 422:
         return const AdvisorUnavailable('rejected');
@@ -250,7 +258,9 @@ class HttpAdvisorGateway
       if (body is! Map) throw const FormatException();
       final a = body['answer'];
       final c = body['citations'];
-      final r = body['route'] ?? 'answer'; // older gateways returned answer/citations only
+      final r =
+          body['route'] ??
+          'answer'; // older gateways returned answer/citations only
       final t = body['topic'];
       final u = body['usage'];
       if (a is! String ||

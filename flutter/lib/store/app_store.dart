@@ -3,10 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../app/routes.dart';
-import '../app/backup_flags.dart';
-import '../data/backup/backup_crypto.dart';
-import '../data/backup/backup_provider.dart';
-import '../data/backup/backup_service.dart';
+import '../data/backup/backend_backup_sync.dart';
 import '../content/clinics_seed.dart';
 import '../data/clinic_directory_service.dart';
 import '../data/event_repository.dart';
@@ -39,7 +36,6 @@ import '../services/speech_recognizer.dart';
 import '../services/reminder_planner.dart';
 import '../services/auth/advisor_session.dart';
 import '../services/auth/identity.dart';
-import '../services/background_backup.dart';
 import '../services/pin_guard.dart';
 import '../services/reminder_scheduler.dart';
 import '../services/home_widget_service.dart';
@@ -53,26 +49,22 @@ import '../l10n/tr.dart';
 /// Returned by an action to mean "do not navigate".
 const String kStay = '';
 
-/// What "Log out" did: erased the phone, or could not make the last upload first.
+/// What "Log out" did: erased the phone, or could not sync the latest changes first.
 enum LogOutOutcome { done, couldNotUpload }
 
 /// Where the first screen goes after a sign-in: [failed] (stay and show [StartResult.message]),
-/// [restore] (a backup was found, ask for the key), or [done] (new or no backup, go on).
-enum StartChoice { failed, restore, done }
+/// or [done] (continue onboarding).
+enum StartChoice { failed, done }
 
 /// How the app chooses its color theme.
 enum AppearanceMode { system, light, dark }
 
 class StartResult {
-  const StartResult(this.choice, {this.message, this.kind});
+  const StartResult(this.choice, {this.message});
   final StartChoice choice;
 
-  /// Something to tell the person: the reason for [StartChoice.failed], or a note to show
-  /// while going on (for example that the backup could not be turned on).
+  /// Something to tell the person when sign-in fails.
   final String? message;
-
-  /// The provider whose backup was found, for [StartChoice.restore].
-  final BackupProviderKind? kind;
 }
 
 class ChatMessage {
@@ -99,8 +91,8 @@ class AppStore extends ChangeNotifier {
     this.advisor = const StubAdvisorGateway(),
     this.advisorMonthlyLimit = 30,
     this.reminders = const NoopReminderScheduler(),
-    BackupService? backup,
-    List<BackupProviderKind>? backupChoices,
+    this.backendBackup,
+    this.backendBackupInterval = const Duration(minutes: 15),
     this.session,
     this.clinicService,
     this.dialer = const NoopPhoneDialer(),
@@ -108,8 +100,7 @@ class AppStore extends ChangeNotifier {
     this.speech = const NoopSpeechRecognizer(),
     PinGuard? pin,
     PinGuard? petPin,
-    this.background = const NoopBackgroundBackup(),
-    this.backupJitter = _noJitter,
+    this.backendBackupJitter = _noJitter,
     ModelDownloadServicePort? modelDownloader,
     this.petModelLoader,
     DeviceProfile? deviceProfile,
@@ -119,12 +110,7 @@ class AppStore extends ChangeNotifier {
     DateTime? start,
     this.clock,
     bool seedDemo = true,
-  }) : backup = kBackupEnabled ? backup : null,
-       backupChoices = kBackupEnabled
-           ? backupChoices ??
-                 const <BackupProviderKind>[BackupProviderKind.drive]
-           : const <BackupProviderKind>[],
-       pinGuard = pin ?? PinGuard(MemoryPinStorage(), iterations: 1000),
+  }) : pinGuard = pin ?? PinGuard(MemoryPinStorage(), iterations: 1000),
        petPinGuard =
            petPin ??
            PinGuard(MemoryPinStorage(), iterations: 1000, prefix: 'petpin'),
@@ -142,7 +128,6 @@ class AppStore extends ChangeNotifier {
   }
 
   final PinGuard pinGuard;
-  final BackgroundBackup background;
   final PinGuard petPinGuard;
   final EventRepository repo;
   final DeviceProfile _deviceProfile;
@@ -488,22 +473,20 @@ class AppStore extends ChangeNotifier {
   final SpeechRecognizer speech;
   bool? _secureSent;
 
-  /// Null when cloud backup is disabled or unsupported in this build.
-  final BackupService? backup;
+  /// Account-linked event sync.
+  final BackendBackupSync? backendBackup;
+  final Duration backendBackupInterval;
 
-  /// Where this phone can keep a backup: Google Drive everywhere, iCloud on iPhones.
-  final List<BackupProviderKind> backupChoices;
+  bool get backendBackupAvailable => backendBackup != null && session != null;
 
-  bool get backupAvailable =>
-      kBackupEnabled && backup != null && backupChoices.isNotEmpty;
+  String? backendBackupNotice;
 
   /// The Advisor's server session (Google or Apple sign-in). Null in the prototype and tests
   /// that do not need it: consent is then only recorded on the phone.
   final AdvisorSession? session;
 
-  /// Random wait before an upload so timing does not reveal when a dose was
-  /// logged. Zero in tests; minutes in the real app.
-  final Duration Function() backupJitter;
+  /// Random wait before account sync so timing does not mirror a logged dose.
+  final Duration Function() backendBackupJitter;
   static Duration _noJitter() => Duration.zero;
 
   final List<AppEvent> _log = <AppEvent>[];
@@ -542,18 +525,6 @@ class AppStore extends ChangeNotifier {
 
   /// Completes when every queued write has finished (tests, app pause).
   Future<void> flush() => _writes;
-
-  bool? _backgroundScheduled;
-
-  /// Keeps the repeating background job in step with the person's choice: on while backup
-  /// is on, off otherwise. Only talks to the system when that answer changes.
-  void _syncBackground() {
-    if (!backupAvailable) return;
-    final want = _backupWanted;
-    if (_backgroundScheduled == want) return;
-    _backgroundScheduled = want;
-    _persist(() => want ? background.schedule() : background.cancel());
-  }
 
   /// Recomputes the reminder plan from the projection and hands it to the
   /// scheduler, which replaces what it had. Cheap, so it runs after every change.
@@ -661,29 +632,12 @@ class AppStore extends ChangeNotifier {
     return r;
   }
 
-  // ---- backup ----------------------------------------------------------------
+  // ---- account event sync ---------------------------------------------------
 
-  Timer? _backupTimer;
-  bool _backupBusy = false;
-
-  /// Last backup problem, for a quiet notice. Null when fine.
-  String? backupNotice;
-
-  /// When this phone last finished a backup in this run of the app (not remembered across
-  /// restarts: it only says "recently").
-  DateTime? lastBackupAt;
-
-  /// True when backup is set up and on.
-  bool get backupIsOn => _backupWanted;
-
-  /// The Settings line: "Off", "On", or "On · last backed up ...".
-  String get backupStatus {
-    if (!_backupWanted) return tr('Off');
-    final t = lastBackupAt;
-    return t == null
-        ? tr('On')
-        : tr('On · last backed up {t}', {'t': _fmtDate(t)});
-  }
+  Timer? _backendSyncTimer;
+  Timer? _backendPeriodicTimer;
+  bool _appActive = true;
+  bool _backendSyncPaused = false;
 
   /// The last few times coins were earned, newest first.
   List<CoinEntry> get recentCoins {
@@ -756,8 +710,8 @@ class AppStore extends ChangeNotifier {
 
   // ---- home-screen widget ------------------------------------------------------------------
 
-  /// Whether the home-screen widget is enabled. Off by default.
-  bool get widgetEnabled => p.settings['widget'] == true;
+  /// Whether the home-screen widget is enabled. It is always on.
+  bool get widgetEnabled => true;
 
   /// The pet mood for the widget: 'happy' when on track, 'waiting' when late/missed/paused.
   String get widgetMood {
@@ -775,14 +729,10 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  /// Enable or disable the home-screen widget.
+  /// Keep the home-screen widget enabled and refresh its display.
   Future<void> setWidgetEnabled(bool on) async {
-    setSetting('widget', on);
-    if (on) {
-      await _refreshWidget();
-    } else {
-      await HomeWidgetService.disableWidget();
-    }
+    if (p.settings['widget'] != true) setSetting('widget', true);
+    await _refreshWidget();
   }
 
   /// Refresh the widget with the current species, locale, and mood.
@@ -818,256 +768,111 @@ class AppStore extends ChangeNotifier {
     setSetting('petTone', tone);
   }
 
-  /// The last upload before this phone is wiped. Waits for a sync that is already running,
-  /// and gives up after [lastUploadTimeout] so signing out never hangs.
-  Future<FinalUpload> _lastUpload() async {
-    final b = backup;
-    if (b == null || !_backupWanted) return FinalUpload.nothingToDo;
+  /// Syncs account history before this phone is wiped, without blocking sign-out indefinitely.
+  Future<bool> _lastUpload() async {
+    final sess = session;
+    if (sess == null || backendBackup == null || await sess.kind == null) {
+      return true;
+    }
+    if (!await sess.signedIn) return false;
     await flush();
     try {
-      return await (() async {
-        while (_backupBusy) {
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-        }
-        _backupBusy = true;
-        try {
-          return await b.finalUpload();
-        } finally {
-          _backupBusy = false;
-        }
-      })().timeout(lastUploadTimeout);
+      final result = await syncBackendBackup().timeout(lastUploadTimeout);
+      return result?.ok ?? false;
     } catch (_) {
-      return FinalUpload.offline;
+      return false;
     }
   }
 
-  /// "Log out": first a last upload of what was logged since the last backup, then this
-  /// phone is erased. If the upload cannot be made the phone is NOT erased, so nothing is
-  /// lost without the person saying so; they can try again or log out anyway ([force]).
+  /// "Log out": syncs account history, then erases this phone. If the sync fails the phone
+  /// is NOT erased, so nothing is lost without the person saying so; they can try again or
+  /// log out anyway ([force]).
   Future<LogOutOutcome> logOut({bool force = false}) async {
-    final r = await _lastUpload();
-    if (!force && (r == FinalUpload.offline || r == FinalUpload.refused)) {
+    final synced = await _lastUpload();
+    if (!force && !synced) {
       return LogOutOutcome.couldNotUpload;
     }
     eraseThisPhone();
     return LogOutOutcome.done;
   }
 
-  /// "I forgot my PIN": the same last upload, but it never blocks (the person cannot get in).
+  /// "I forgot my PIN": the same account sync, but it never blocks (the person cannot get in).
   Future<void> eraseThisPhoneAfterUpload() async {
     await _lastUpload();
     eraseThisPhone();
   }
 
-  bool get _backupWanted =>
-      backupAvailable &&
-      p.consent['backup'] == true &&
-      p.settings['backupOn'] != false;
-
-  void _scheduleBackup() {
-    if (!_backupWanted || (_backupTimer?.isActive ?? false)) return;
-    _backupTimer = Timer(backupJitter(), () => unawaited(syncBackup()));
+  void _scheduleBackendSync() {
+    if (_backendSyncPaused ||
+        !backendBackupAvailable ||
+        (kIsWeb && !_appActive) ||
+        (_backendSyncTimer?.isActive ?? false)) {
+      return;
+    }
+    _backendSyncTimer = Timer(backendBackupJitter(), () {
+      unawaited(syncBackendBackup());
+    });
   }
 
-  /// Turns backup on: signs in with the cloud provider, makes the key, uploads the history.
-  /// Returns null on success, else the message to show. Consent to backup is recorded first, so
-  /// the log says so. Waits for queued writes so the first upload includes everything.
-  Future<String?> enableBackup(BackupProviderKind kind) async {
-    final b = backup;
-    if (!backupAvailable || !backupChoices.contains(kind) || b == null) {
-      return tr('Backup is not available in this build.');
+  void _startBackendBackupTimer() {
+    if (_backendSyncPaused ||
+        !backendBackupAvailable ||
+        !_appActive ||
+        _backendPeriodicTimer != null) {
+      return;
     }
+    _backendPeriodicTimer = Timer.periodic(
+      backendBackupInterval,
+      (_) => unawaited(syncBackendBackup()),
+    );
+  }
+
+  void _stopBackendBackupTimer() {
+    _backendPeriodicTimer?.cancel();
+    _backendPeriodicTimer = null;
+  }
+
+  Future<void> _registerIfNoHistory() async {
     await flush();
-    _backupBusy = true;
-    try {
-      switch (await b.enable(kind)) {
-        case BackupEnable.ok:
-          if (p.consent['backup'] != true) setConsent('backup', true);
-          if (p.settings['backupOn'] == false) setSetting('backupOn', true);
-          backupNotice = null;
-          lastBackupAt = now;
-          _syncBackground();
-          notifyListeners();
-          return null;
-        case BackupEnable.alreadyExists:
-          return tr(
-            'A backup from another phone is already in this account. Use "I already have a backup" on the first screen to bring it here.',
-          );
-        case BackupEnable.authNeeded:
-          return tr(
-            'Gaâmtachi was not allowed to use your cloud storage. Try again and allow it.',
-          );
-        case BackupEnable.offline:
-          return tr(
-            'Could not reach your cloud storage. Nothing was changed. Try again when you are online.',
-          );
-      }
-    } finally {
-      _backupBusy = false;
-    }
+    if ((await repo.loadAll()).isEmpty) register();
+    await flush();
   }
 
-  /// The backup key as grouped text, or null when backup is off.
-  Future<String?> backupKeyText() async =>
-      backupAvailable ? backup?.keyText() : null;
-
-  /// True once the person tapped that they saved the key.
-  Future<bool> backupKeySaved() async =>
-      backupAvailable ? await backup!.keySaved() : true;
-
-  Future<void> markBackupKeySaved() async {
-    if (!backupAvailable) return;
-    await backup!.markKeySaved();
-    notifyListeners();
-  }
-
-  /// Which provider the backup is in, or null when off.
-  Future<BackupProviderKind?> backupProvider() async =>
-      backupAvailable ? backup?.provider() : null;
-
-  /// Another phone is the active one for this backup. This phone stopped syncing and shows a
-  /// notice; the person chooses ("Use this phone") or ignores it.
-  bool backupDisplaced = false;
-
-  /// Takes the active marker back from the other phone, then syncs. Returns a message or null.
-  Future<String?> useThisPhone() async {
-    final b = backup;
-    if (!backupAvailable || b == null) return null;
-    _backupBusy = true;
-    try {
-      final r = await b.useThisPhone();
-      if (!r.ok) {
-        return tr(
-          'Could not reach your cloud storage. Try again when you are online.',
-        );
-      }
-      backupDisplaced = false;
-      lastBackupAt = now;
-      notifyListeners();
-      if (r.pulled > 0) await hydrate();
-      return null;
-    } finally {
-      _backupBusy = false;
-    }
-  }
-
-  /// Pulls events from other phones and pushes this phone's new ones.
-  /// Returns null when backup is off or not set up.
-  Future<BackupResult?> syncBackup() async {
-    final b = backup;
-    if (!backupAvailable ||
-        b == null ||
-        _backupBusy ||
-        !_backupWanted ||
-        !await b.isEnabled()) {
+  Future<BackendBackupSyncResult?> syncBackendBackup({
+    bool startNewHistoryIfEmpty = false,
+  }) async {
+    final service = backendBackup;
+    final sess = session;
+    if (service == null ||
+        sess == null ||
+        _backendSyncPaused ||
+        (kIsWeb && !_appActive)) {
       return null;
     }
-    _backupBusy = true;
-    try {
-      await flush();
-      final r = await b.sync();
-      if (r.error is BackupDisplaced) {
-        backupDisplaced = true;
-        backupNotice = tr(
-          'Another phone is now the active one for your backup. This phone has stopped backing up. You can use this phone again in Settings > Backup.',
-        );
-        notifyListeners();
-        return r;
-      }
-      if (!r.ok) {
-        backupNotice = r.error is BackupCorrupt
-            ? tr(
-                'Your backup key no longer opens the backup in your cloud storage. Check Settings > Backup.',
-              )
-            : r.error is BackupAuthLost
-            ? tr(
-                'Backup needs you to allow cloud storage again. Open Settings > Backup.',
-              )
-            : r.error is BackupQuotaExceeded
-            ? tr(
-                'Your cloud storage is full, so the backup could not be saved.',
-              )
-            : tr('Backup is waiting for a connection.');
-        notifyListeners();
-      } else {
-        backupDisplaced = false;
-        lastBackupAt = now;
-        if (backupNotice != null) {
-          backupNotice = null;
-        }
-        notifyListeners();
-        if (r.pulled > 0) await hydrate(); // another phone added events
-      }
-      return r;
-    } finally {
-      _backupBusy = false;
-    }
-  }
-
-  /// New phone. Returns null on success, else a short message for the user.
-  Future<String?> restoreFromBackup(
-    BackupProviderKind kind,
-    String keyText,
-  ) async {
-    final b = backup;
-    if (!backupAvailable || !backupChoices.contains(kind) || b == null) {
-      return tr('Backup is not available in this build.');
-    }
-    final r = await b.restore(kind, keyText);
-    switch (r) {
-      case BackupRestore.ok:
-        backupDisplaced = false;
-        await hydrate();
-        return null;
-      case BackupRestore.badKey:
-        return tr(
-          'That key is not complete. Check every group of letters and numbers.',
-        );
-      case BackupRestore.noBackup:
-        return tr('No backup found in this account.');
-      case BackupRestore.wrongKey:
-        return tr('That key does not open this backup.');
-      case BackupRestore.corrupt:
-        return tr('This backup could not be read completely.');
-      case BackupRestore.authNeeded:
-        return tr(
-          'Gaâmtachi was not allowed to use your cloud storage. Try again and allow it.',
-        );
-      case BackupRestore.offline:
-        return tr(
-          'Could not reach your cloud storage. Nothing was changed. Try again when you are online.',
-        );
-    }
-  }
-
-  /// The key Block Store may have brought to this phone, as text, to fill the restore field.
-  Future<String?> suggestedBackupKey() async =>
-      backupAvailable ? backup?.keyText() : null;
-
-  /// Removes the backup files from the person's cloud and the key from this phone. Local data
-  /// stays. Returns a message when it could not, else null.
-  Future<String?> deleteBackup() async {
-    final b = backup;
-    if (!backupAvailable || b == null) return null;
-    try {
-      await b.deleteBackup();
-      backupNotice = null;
-      backupDisplaced = false;
-      setSetting('backupOn', false);
-      _syncBackground();
-      return null;
-    } catch (_) {
-      backupNotice = tr(
-        'Could not reach your cloud storage. Try again when you are online.',
+    if (!await sess.signedIn) return null;
+    _startBackendBackupTimer();
+    await flush();
+    final result = await service.sync(
+      beforePush: startNewHistoryIfEmpty ? _registerIfNoHistory : null,
+    );
+    if (_backendSyncPaused) return result;
+    if (result.pulled > 0) await hydrate();
+    if (result.ok) {
+      backendBackupNotice = null;
+    } else {
+      backendBackupNotice = tr(
+        'Account history sync is waiting for a connection.',
       );
-      notifyListeners();
-      return backupNotice;
+      if (!await sess.signedIn) _stopBackendBackupTimer();
     }
+    notifyListeners();
+    return result;
   }
 
   @override
   void dispose() {
-    _backupTimer?.cancel();
+    _backendSyncTimer?.cancel();
+    _stopBackendBackupTimer();
     unawaited(unloadPetResources());
     super.dispose();
   }
@@ -1082,9 +887,6 @@ class AppStore extends ChangeNotifier {
   /// Loads the stored log and replays it. Call once after construction when the
   /// store is backed by a real repository, before the first frame.
   Future<void> hydrate() async {
-    // The background job may have learned that another phone is the active one. It leaves a
-    // note and this is where the app picks it up. Nothing is erased.
-    if (backupAvailable && await backup!.wasDisplaced()) backupDisplaced = true;
     final stored = await repo.loadAll();
     _log
       ..clear()
@@ -1092,7 +894,6 @@ class AppStore extends ChangeNotifier {
     _rebuild();
     _closeMissedSlots();
     _syncReminders();
-    _syncBackground();
     notifyListeners();
   }
 
@@ -1104,8 +905,8 @@ class AppStore extends ChangeNotifier {
     }
     _closeMissedSlots();
     _syncReminders();
-    _syncBackground();
-    _scheduleBackup();
+    _scheduleBackendSync();
+    _startBackendBackupTimer();
     unawaited(
       refreshClinics(),
     ); // only goes to the network when a week has passed
@@ -1195,8 +996,7 @@ class AppStore extends ChangeNotifier {
       p.pausedSince == null ? tr('Not recorded') : _fmtDate(p.pausedSince!);
   bool get hasPendingGift => p.pendingGifts.isNotEmpty;
   bool get advisorConsented => p.consent['advisor'] ?? false;
-  bool get advisorUsable =>
-      (online || (llm != null && llm!.isLoaded)) && advisorConsented;
+  bool get advisorUsable => online || (llm != null && llm!.isLoaded);
 
   // ---- actions (each one appends events) -------------------------------------
 
@@ -1391,31 +1191,36 @@ class AppStore extends ChangeNotifier {
   }
 
   /// The app left the front.
-  void onLeftApp() => _leftAt ??= now;
+  void onLeftApp() {
+    _leftAt ??= now;
+    _appActive = false;
+    _stopBackendBackupTimer();
+  }
 
   /// The app came back to the front: lock if it was away long enough.
   void onBackInApp() {
+    _appActive = true;
     final left = _leftAt;
     _leftAt = null;
     if (pinOn && !locked && left != null && now.difference(left) >= lockGrace) {
       lockNow();
     }
-    // Opening the app is also the moment to learn that another phone took the account over.
-    if (_backupWanted) unawaited(syncBackup());
+    if (backendBackupAvailable) {
+      _startBackendBackupTimer();
+      unawaited(syncBackendBackup(startNewHistoryIfEmpty: true));
+    }
   }
 
-  /// "I forgot my PIN": wipes this phone only. The online backup is not touched, so the
-  /// person can bring everything back with the backup key. Returns the route to show.
+  /// "I forgot my PIN": wipes this phone only. Account history is not deleted.
   String eraseThisPhone() {
+    _backendSyncTimer?.cancel();
+    _stopBackendBackupTimer();
     _log.clear();
     _persist(repo.clear);
     _persist(() async {
       await pinGuard.clear();
       await petPinGuard.clear();
     });
-    unawaited(
-      backup?.forgetLocal() ?? Future<void>.value(),
-    ); // this phone no longer holds the backup key
     unawaited(
       session?.logout() ?? Future<void>.value(),
     ); // the Advisor session ends here too
@@ -1427,7 +1232,6 @@ class AppStore extends ChangeNotifier {
     aiChat.clear();
     _rebuild();
     _syncReminders();
-    _syncBackground();
     notifyListeners();
     return R.main;
   }
@@ -1701,8 +1505,8 @@ class AppStore extends ChangeNotifier {
   /// problem and shows it; only a clean form turns into an event.
   void touch() => notifyListeners();
 
-  /// "Get started": there is no account to make. A first event marks the start; nothing is
-  /// asked and nothing leaves the phone. Backup and the Advisor are separate, later choices.
+  /// Adds the local account-start marker. Account-history sync requires sign-in; Advisor
+  /// use still requires separate consent.
   void register() {
     _emit(EventType.accountCreated, payload: {'alias': 'friend'});
   }
@@ -1919,21 +1723,13 @@ class AppStore extends ChangeNotifier {
 
   // ---- hiding the app -------------------------------------------------------------
 
-  /// On unless the person turned it off.
-  bool get hideOnLeave => p.settings['hideOnLeave'] != false;
+  /// Off unless the person turned it on.
+  bool get hideOnLeave => p.settings['hideOnLeave'] == true;
 
   /// Tells the phone only when the value changes.
   void _syncPrivacy() {
     final want = hideOnLeave;
     if (_secureSent == want) return;
-    _secureSent = want;
-    _persist(() => privacy.setSecure(want));
-  }
-
-  /// Keeps the window out of screenshots while a secret is on screen (the backup key), even if
-  /// the person switched "Hide the app" off. [on] false goes back to their own setting.
-  void holdScreenSecure(bool on) {
-    final want = on ? true : hideOnLeave;
     _secureSent = want;
     _persist(() => privacy.setSecure(want));
   }
@@ -1951,15 +1747,15 @@ class AppStore extends ChangeNotifier {
 
   // ---- language -----------------------------------------------------------------
 
-  AppLang get lang => p.settings['language'] == 'vi' ? AppLang.vi : AppLang.en;
+  AppLang get lang => p.settings['language'] == 'en' ? AppLang.en : AppLang.vi;
 
-  /// Saved as a setting, so it comes back on a new phone with the backup.
+  /// Saved as a setting, so it comes back when account history is synced.
   void setLanguage(AppLang l) {
     setSetting('language', l.name);
     unawaited(refreshWidget());
   }
 
-  /// First start only: follow the phone's language if nothing was chosen yet.
+  /// First start only: persist Vietnamese for Vietnamese devices; other devices default to it.
   void useDeviceLanguage(String languageCode) {
     if (p.settings.containsKey('language')) return;
     if (languageCode == 'vi') setLanguage(AppLang.vi);
@@ -2072,9 +1868,7 @@ class AppStore extends ChangeNotifier {
   Future<bool> advisorSignedIn() async =>
       session == null || await session!.signedIn;
 
-  /// The first screen's required sign-in. Order: sign in for the Advisor session (no consent is
-  /// recorded), look for a backup when available, then either offer restore or start a new
-  /// account. Nothing is recorded when sign-in or backup lookup fails.
+  /// The first screen's required sign-in. Account history sync starts in the background.
   Future<StartResult> signInAtStart(IdentityKind kind) async {
     final sess = session;
     if (sess == null || !sess.available.contains(kind)) {
@@ -2091,36 +1885,19 @@ class AppStore extends ChangeNotifier {
         message: _sessionMessage(e.problem),
       );
     }
-    final pk = kind == IdentityKind.google
-        ? BackupProviderKind.drive
-        : BackupProviderKind.icloud;
-    final b = backup;
-    if (b == null || !backupChoices.contains(pk)) {
-      register();
-      return const StartResult(StartChoice.done);
-    }
-    switch (await b.find(pk)) {
-      case BackupLookup.found:
-        return StartResult(StartChoice.restore, kind: pk);
-      case BackupLookup.authNeeded:
-        return StartResult(
-          StartChoice.failed,
-          message: tr(
-            'Gaâmtachi was not allowed to use your cloud storage. Try again and allow it.',
-          ),
+    _backendSyncPaused = false;
+    unawaited(() async {
+      try {
+        await syncBackendBackup(startNewHistoryIfEmpty: true);
+      } catch (_) {
+        backendBackupNotice = tr(
+          'Account history sync is waiting for a connection.',
         );
-      case BackupLookup.offline:
-        return StartResult(
-          StartChoice.failed,
-          message: tr(
-            'Could not check your cloud storage for a backup. Check your connection and try again.',
-          ),
-        );
-      case BackupLookup.none:
-        register(); // the start is logged first, so the first upload carries it
-        final m = await enableBackup(pk);
-        return StartResult(StartChoice.done, message: m);
-    }
+        _startBackendBackupTimer();
+        if (hasListeners) notifyListeners();
+      }
+    }());
+    return const StartResult(StartChoice.done);
   }
 
   /// "Agree and continue": signs in when needed, records consent on the server, then on the
@@ -2135,6 +1912,8 @@ class AppStore extends ChangeNotifier {
           if (k == null) return tr('Sign-in is not available in this build.');
           await sess.signIn(k);
         }
+        _backendSyncPaused = false;
+        await syncBackendBackup(startNewHistoryIfEmpty: true);
         await sess.setConsent(true);
       } on SessionException catch (e) {
         return _sessionMessage(e.problem);
@@ -2144,9 +1923,8 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
-  /// "Delete my Advisor data": asks the server to erase the consent record and monthly counts,
-  /// then withdraws consent on the phone. Returns a message on failure; the phone-side consent
-  /// is then left as it was.
+  /// "Delete my Advisor data": asks the server to erase account events, consent and monthly
+  /// counts, then withdraws consent on the phone. Returns a message on failure.
   Future<String?> deleteAdvisorData() async {
     final sess = session;
     if (sess != null) {
@@ -2154,9 +1932,17 @@ class AppStore extends ChangeNotifier {
         if (!await sess.signedIn) {
           return tr('Sign in again to delete your Advisor data.');
         }
+        _stopBackendBackupTimer();
+        _backendSyncPaused = true;
+        _backendSyncTimer?.cancel();
+        await backendBackup?.waitForIdle();
         await sess.deleteData();
+        await backendBackup?.clearCheckpoint();
       } on SessionException catch (e) {
         return _sessionMessage(e.problem);
+      } finally {
+        _backendSyncPaused = false;
+        _scheduleBackendSync();
       }
     }
     if (advisorConsented) setConsent('advisor', false);
@@ -2210,28 +1996,25 @@ class AppStore extends ChangeNotifier {
 
   /// Deletes local data too. (Server-side deletion goes through the backend.)
   String deleteAccount() {
+    _backendSyncPaused = true;
+    _backendSyncTimer?.cancel();
+    _stopBackendBackupTimer();
     _log.clear();
-    _persist(repo.clear);
-    final b = backup;
-    if (b != null) {
-      _persist(
-        b.deleteBackup,
-      ); // the cloud copy too; retried by the user if offline
-    }
     final sess = session;
-    if (sess != null) {
-      // Erase what the Advisor server holds, best effort: needs a live session and a connection.
-      _persist(() async {
+    _persist(() async {
+      await backendBackup?.waitForIdle();
+      if (sess != null) {
         try {
           await sess.deleteData();
         } catch (_) {}
-      });
-    }
+      }
+      await backendBackup?.clearCheckpoint();
+      await repo.clear();
+    });
     petChat.clear();
     aiChat.clear();
     _rebuild();
     _syncReminders();
-    _syncBackground();
     notifyListeners();
     return R.main;
   }
@@ -2507,6 +2290,29 @@ class AppStore extends ChangeNotifier {
     for (final c in directory.clinics) c.name,
   ];
 
+  List<AdvisorConversationTurn> _recentAdvisorConversation() {
+    final turns = <AdvisorConversationTurn>[];
+    String? question;
+    for (final message in aiChat) {
+      if (message.who == 'me') {
+        question = message.text;
+      } else if (message.who == 'ai' && question != null) {
+        turns.add(
+          AdvisorConversationTurn(
+            question: const AdvisorRedactor()
+                .redact(question, known: _knownNames)
+                .text,
+            answer: const AdvisorRedactor(
+              maxLength: 900,
+            ).redact(message.text, known: _knownNames).text,
+          ),
+        );
+        question = null;
+      }
+    }
+    return turns.length <= 5 ? turns : turns.sublist(turns.length - 5);
+  }
+
   /// AI Advisor chat. Crisis routing stays with the gateway; other safety checks stay local.
   /// Sent questions are redacted and paired with a small summary, never the dose log or journal.
   Future<String> sendAdvisor(String text) async {
@@ -2544,15 +2350,19 @@ class AppStore extends ChangeNotifier {
       return R.help;
     }
     if (!advisorUsable) {
-      aiChat.add(
-        ChatMessage(
-          'ai',
-          !advisorConsented ? 'Please agree first.' : 'Needs internet.',
-        ),
-      );
+      aiChat.add(const ChatMessage('ai', 'Needs internet.'));
       notifyListeners();
       return kStay;
     }
+    if (online && !advisorConsented) {
+      final message = await agreeToAdvisor();
+      if (message != null) {
+        aiChat.add(ChatMessage('ai', message));
+        notifyListeners();
+        return kStay;
+      }
+    }
+    final conversation = _recentAdvisorConversation();
     aiChat.add(ChatMessage('me', t));
     final requestId = ++_advisorRequestSequence;
     final cancellation = gateway is CancellableAdvisorGateway
@@ -2580,9 +2390,14 @@ class AppStore extends ChangeNotifier {
           ? await gateway.askCancellable(
               question: q.text,
               summary: summary,
+              conversation: conversation,
               cancellation: cancellation!,
             )
-          : await gateway.ask(question: q.text, summary: summary);
+          : await gateway.ask(
+              question: q.text,
+              summary: summary,
+              conversation: conversation,
+            );
       if (cancellation?.isUserCancelled == true) {
         wasCancelled = true;
         return kStay;
@@ -2594,7 +2409,7 @@ class AppStore extends ChangeNotifier {
       }
       switch (r.route) {
         case 'template':
-          reply = tr('AI: {text}', {'text': r.text});
+          reply = r.text;
           break;
         case 'help':
           _aimHelp(
@@ -2610,10 +2425,7 @@ class AppStore extends ChangeNotifier {
           navigationRoute = R.ask;
           break;
         default:
-          reply = tr('AI: {text} · Source: {source}', {
-            'text': r.text,
-            'source': r.citation,
-          });
+          reply = r.text;
           answered = true;
           break;
       }
@@ -2682,13 +2494,15 @@ class AppStore extends ChangeNotifier {
       case 'capReached':
         return 'The Advisor has reached its limit for now. Gaâmtachi can still answer common questions, and a clinic can help with the rest.';
       case 'noConsent':
-        return 'Please agree first.';
+        return 'The Advisor could not start yet. Please try again.';
       case 'signIn':
-        return 'Please sign in again to use the Advisor. You can do it under AI Advisor in Settings.';
+        return 'Please sign in again to use the Advisor.';
       case 'rejected':
         return 'The Advisor could not take that question. You could say it another way, or ask your clinic.';
       case 'badAnswer':
         return 'I could not give a safe answer to that. Please ask your clinic.';
+      case 'providerUnavailable':
+        return 'The AI provider is not available right now. Please try again later.';
       default:
         return 'The Advisor is not working right now. Please try again later, or ask your clinic.';
     }
@@ -2720,8 +2534,7 @@ class AppStore extends ChangeNotifier {
     if (notify) {
       _rebuild();
       _syncReminders();
-      _syncBackground();
-      _scheduleBackup();
+      _scheduleBackendSync();
       notifyListeners();
     }
     return e;
@@ -2785,7 +2598,6 @@ class AppStore extends ChangeNotifier {
       _base.day,
     ).subtract(const Duration(days: 49));
     add(EventType.accountCreated, start, {'alias': 'friend'});
-    add(EventType.consentChanged, start, {'scope': 'backup', 'value': true});
     add(EventType.scheduleStarted, start, {
       'regimen': Regimen.daily.name,
       'hour': 20,

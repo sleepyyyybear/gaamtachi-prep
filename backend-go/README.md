@@ -14,17 +14,23 @@ with RRF; it does not replace retrieval.
 
 | ai-chatbot | Here |
 |---|---|
-| `query_rewriter` (type + standalone + keyword query) | `advisor.Rewriter`, one cheap call, fail-soft. History is gone (one anonymous question), so it only distils keywords in both languages and tags a topic. |
+| `query_rewriter` (type + standalone + keyword query) | `advisor.Rewriter`, one cheap call, fail-soft. It uses relevant prior person questions to clarify follow-ups, then distils keywords in both languages and tags a topic. |
 | `retriever_vector` hybrid dense + BM25 | `search.Index.Search`: dense + sparse prefetch, RRF. Sparse vectors are built in Go (`internal/sparse`): accent-folded Vietnamese words + word pairs, hashed; Qdrant applies IDF. |
 | `retriever_fuse` RRF | done by Qdrant |
 | `reranker` | optional direct Google Gemini Decision 1 ranking, fail-soft to Qdrant's fused order |
 | `generator` structured JSON + `[n]` citations | `llm.QueryService.Generate` → `{answer, used}`; citations are built from the **documents** of the passages used, not model text |
 | `citation_grounding` lexical check | `advisor.Grounding`, a score logged per answer; enforced only if `GROUNDING_MIN_SCORE` > 0 |
-| graph retrieval (Neo4j), decomposer, research loop, RMM memory, MCP/web lookup, multi-tenant docs, WebSocket streaming | **Left out on purpose.** The spec forbids storing anything about a question, the phone has no streaming, and an anonymous single question has no tenant or history. Each can be added later behind the same interfaces. |
+| graph retrieval (Neo4j), decomposer, research loop, RMM memory, MCP/web lookup, multi-tenant docs, WebSocket streaming | **Left out on purpose.** The spec forbids persisting question data, and requests have no tenant-scoped retrieval. Recent conversation context is supplied by the client per request rather than stored as server-side memory. Each can be added later behind the same interfaces. |
+
+## Conversation context
+
+The Flutter client can send up to five recent completed Q&A turns alongside the current question in the `conversation` array; each turn has `question` and `answer` fields. The client redacts supported personal identifiers from these messages before sending them. The backend treats conversation text as untrusted context: relevant earlier person questions may clarify a follow-up during rewriting, retrieval, and answer generation, while advisor replies are not clinical evidence. The context is request-scoped and is not retained as server-side conversation memory.
 
 ## Streaming
 
 `POST /v1/advisor/ask/stream` returns one `answer` or one `error` server-sent event. Its answer data uses the same `route`, `topic`, `answer`, and `citations` contract as the JSON endpoint; successful `route=answer` replies also include `usage: {remaining, total}` from the account store. Fixed templates and navigation routes bypass generation and omit usage. Medical answer text is sent once after the output guard accepts it. `POST /v1/advisor/ask` stays for older apps. Behind a reverse proxy, turn off response buffering and compression for this route; the client handles its loading animation locally.
+
+Transient model-call availability failures (`UNAVAILABLE`, `RESOURCE_EXHAUSTED`, HTTP `429`, and HTTP `5xx`) get up to two retries per advisor request, with capped exponential backoff and jitter; structured-output parsing and other permanent errors are not retried. Exhaustion returns HTTP `503` (or an SSE `error` event with `status:503`), refunds usage, and lets the app tell the person the AI provider is temporarily unavailable.
 
 ## Front-door Advisor routing
 

@@ -70,7 +70,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(WTabs).last,
-          matching: find.text('AI Advisor'),
+          matching: find.text('Chat'),
         ),
         findsOneWidget,
       );
@@ -81,82 +81,74 @@ void main() {
     },
   );
 
-  testWidgets('eligible inference leaves FAQs intact and opens Advisor by default', (
-    tester,
-  ) async {
-    final store = AppStore(
-      seedDemo: false,
-      deviceProfile: const DeviceProfile(
-        platform: DevicePlatformKind.android,
-        totalMemoryMb: 8192,
-        hasArmDotProd: true,
-      ),
-    );
+  testWidgets(
+    'eligible inference leaves FAQs intact and opens Advisor by default',
+    (tester) async {
+      final store = AppStore(
+        seedDemo: false,
+        deviceProfile: const DeviceProfile(
+          platform: DevicePlatformKind.android,
+          totalMemoryMb: 8192,
+          hasArmDotProd: true,
+        ),
+      );
 
-    await tester.pumpWidget(
-      GaamtachiApp(store: store, initialRoute: R.petRoom, webFrame: false),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Chat'), findsOneWidget);
-    expect(find.text('FAQs'), findsNothing);
+      await tester.pumpWidget(
+        GaamtachiApp(store: store, initialRoute: R.petRoom, webFrame: false),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Chat'), findsOneWidget);
+      expect(find.text('FAQs'), findsNothing);
 
-    await tester.tap(find.text('Shop'));
-    await tester.pumpAndSettle();
-    expect(find.text('Chat'), findsOneWidget);
+      await tester.tap(find.text('Shop'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chat'), findsOneWidget);
 
-    await tester.tap(find.text('Rewards'));
-    await tester.pumpAndSettle();
-    expect(find.text('Chat'), findsOneWidget);
+      await tester.tap(find.text('Rewards'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chat'), findsOneWidget);
 
-    await tester.tap(find.text('Room'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Chat'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chat'));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(AskScreen), findsOneWidget);
-    expect(find.byType(FaqContent), findsOneWidget);
-    expect(find.text('Frequently asked questions'), findsOneWidget);
+      expect(find.byType(AskScreen), findsOneWidget);
+      expect(find.byType(FaqContent), findsOneWidget);
+      expect(find.text('Frequently asked questions'), findsOneWidget);
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(WTabs).last,
-        matching: find.text('Chat'),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(WTabs).last,
+          matching: find.text('Chat'),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.byType(AdvisorChatScreen), findsOneWidget);
-    expect(find.byType(FaqContent), findsNothing);
-    expect(find.text('Chat: AI Advisor'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(WTabs).last,
-        matching: find.text('AI Advisor'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find
-          .descendant(
-            of: find.byType(WTabs).last,
-            matching: find.text('Gaâmtachi'),
-          )
-          .evaluate()
-          .isNotEmpty,
-      isTrue,
-    );
+      expect(find.byType(AdvisorChatScreen), findsOneWidget);
+      expect(find.byType(FaqContent), findsNothing);
+      expect(find.text('Chat: AI Advisor'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(WTabs).last,
+          matching: find.text('Chat'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Switch chat model'), findsOneWidget);
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(WTabs).at(1),
-        matching: find.text('FAQs'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(AskScreen), findsOneWidget);
-    expect(find.byType(FaqContent), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(WTabs).at(1),
+          matching: find.text('FAQs'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AskScreen), findsOneWidget);
+      expect(find.byType(FaqContent), findsOneWidget);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    store.dispose();
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      store.dispose();
+    },
+  );
 }

@@ -6,11 +6,12 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../data/clinic_directory_service.dart';
 import '../data/clinical_config_service.dart';
 import '../data/key_vault.dart';
+import '../data/backup/backend_backup_sync.dart';
+import '../data/backup/backend_backup_state.dart';
 import '../data/web_event_repository.dart';
 import '../domain/clinical_config.dart';
 import '../security/signed_envelope.dart';
 import '../security/trusted_keys.dart';
-import '../data/backup/backup_provider.dart';
 import '../services/auth/advisor_session.dart';
 import '../services/auth/google_web_identity.dart';
 import '../services/auth/identity.dart';
@@ -26,7 +27,7 @@ import 'advisor_config.dart';
 /// - Log: encrypted entries in the browser's storage ([WebEventRepository]). Weaker than the
 ///   phone's keystore: anyone who can use this browser profile can read it.
 /// - Reminders: none. A web page cannot wake itself at dose time when it is closed.
-/// - Backup: no cloud provider is available in the browser build.
+/// - Account history sync: sign-in enables sync while the page is active.
 /// - Advisor sign-in: Google is available when GOOGLE_CLIENT_ID is supplied at build time.
 /// - On-device safety models: off. The written safety rules still run.
 /// - Background jobs: none. The web build does not schedule work while closed.
@@ -62,7 +63,11 @@ Future<AppStore> openProductionStore() async {
   );
   final store = AppStore(
     repo: repo,
-    backupChoices: const <BackupProviderKind>[],
+    backendBackup: BackendBackupSync(
+      repo: repo,
+      session: session,
+      stateStore: SecureBackendBackupStateStore(),
+    ),
     session: session,
     advisor: HttpAdvisorGateway(
       baseUrl: kAdvisorBaseUrl,
@@ -74,9 +79,7 @@ Future<AppStore> openProductionStore() async {
     // and fetches them again on each visit.
     clinicService: ClinicDirectoryService(
       cache: InMemoryClinicCache(),
-      source: HttpClinicSource(
-        advisorApiUrl('/v1/clinics.signed.json'),
-      ),
+      source: HttpClinicSource(advisorApiUrl('/v1/clinics.signed.json')),
       verifier: const SignedEnvelope(kTrustedKeys),
     ),
     configService: ClinicalConfigService(
@@ -98,5 +101,6 @@ Future<AppStore> openProductionStore() async {
   store.useDeviceLanguage(PlatformDispatcher.instance.locale.languageCode);
   await store.loadConfig();
   await store.loadClinics();
+  unawaited(store.syncBackendBackup(startNewHistoryIfEmpty: true));
   return store;
 }

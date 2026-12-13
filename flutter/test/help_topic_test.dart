@@ -2,16 +2,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/content/help_topics.dart';
+import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/services/phone_dialer.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
 
 import 'safety_test.dart' show helpCases;
 
-Widget _host(AppStore s) => StoreScope(
-      store: s,
-      child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: WHelpCard()))),
-    );
+Widget _host(AppStore s) {
+  L10n.lang = AppLang.en;
+  return StoreScope(
+    store: s,
+    child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: WHelpCard()))),
+  );
+}
 
 void main() {
   group('topics', () {
