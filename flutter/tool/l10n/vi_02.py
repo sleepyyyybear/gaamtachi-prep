@@ -207,6 +207,8 @@ VI = {
 "Privacy and reminders": "Riêng tư và nhắc nhở",
 "Consent history": "Lịch sử đồng ý",
 "Your pet": "Thú cưng của bạn",
+"Change pet": "Đổi thú cưng",
+"Pet settings": "Cài đặt thú cưng",
 "How firm should Gaâmtachi be?": "Gaâmtachi nên nghiêm khắc đến mức nào?",
 "Gentle · Standard · Strict": "Nhẹ nhàng · Vừa phải · Nghiêm",
 "What Gaâmtachi remembers": "Gaâmtachi ghi nhớ gì",

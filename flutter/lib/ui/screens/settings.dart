@@ -26,7 +26,7 @@ class SettingsScreen extends StatelessWidget {
         WS('Account'),
         WRow('Appearance', to: R.appearance),
         WRow('Language', to: R.language),
-        WRow('Log out', to: R.logOut),
+        WLogOut(),
       ],
     );
   }
@@ -238,16 +238,6 @@ class PetToneScreen extends StatelessWidget {
       title: 'Pet settings',
       children: [WH('Pet settings'), WPetTone()],
     );
-  }
-}
-
-/// Log out
-class LogOutScreen extends StatelessWidget {
-  const LogOutScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return WScaffold(title: '', children: [WLogOut()]);
   }
 }
 

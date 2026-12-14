@@ -22,12 +22,12 @@ Widget host(AppStore s, Widget child) {
   );
 }
 
-Widget fullScreenHost(AppStore s, Widget child) {
-  L10n.lang = AppLang.en;
+Widget fullScreenHost(AppStore s, Widget child, {AppLang lang = AppLang.en}) {
+  L10n.lang = lang;
   return StoreScope(
     store: s,
     child: LangScope(
-      lang: AppLang.en,
+      lang: lang,
       child: MaterialApp(home: child),
     ),
   );
@@ -64,6 +64,24 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Log out'), findsOneWidget);
+    expect(find.byType(WLogOut), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('pet settings labels are translated into Vietnamese', (t) async {
+    final store = AppStore(seedDemo: false);
+    await t.pumpWidget(
+      fullScreenHost(store, const SettingsScreen(), lang: AppLang.vi),
+    );
+
+    expect(find.text('Đổi thú cưng'), findsOneWidget);
+    expect(find.text('Cài đặt thú cưng'), findsOneWidget);
+
+    await t.pumpWidget(
+      fullScreenHost(store, const PetToneScreen(), lang: AppLang.vi),
+    );
+    expect(find.text('Cài đặt thú cưng'), findsNWidgets(2));
+
     store.dispose();
   });
 
@@ -228,14 +246,6 @@ void main() {
       expect(s.log, isNotEmpty);
       expect(await s.logOut(), LogOutOutcome.done);
       expect(s.log, isEmpty);
-    });
-
-    testWidgets('the log out screen only shows the log out button', (t) async {
-      final s = AppStore(seedDemo: false);
-      await t.pumpWidget(fullScreenHost(s, const LogOutScreen()));
-      expect(find.text('Log out'), findsOneWidget);
-      expect(find.textContaining('cannot be restored'), findsNothing);
-      expect(find.text('Cancel'), findsNothing);
     });
   });
 }

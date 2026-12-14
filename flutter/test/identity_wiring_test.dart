@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:gaamtachi/app/identity_wiring.dart';
 import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/services/auth/advisor_session.dart';
+import 'package:gaamtachi/services/auth/google_identity.dart';
 import 'package:gaamtachi/services/auth/identity.dart';
 import 'package:gaamtachi/store/app_store.dart';
 import 'package:gaamtachi/ui/kit.dart';
@@ -20,28 +21,13 @@ Widget _host(AppStore store, Widget child) {
 }
 
 void main() {
-  test('Apple login follows its sign-in flag', () {
+  test('Apple login follows the native sign-in config', () {
     final identities = advisorIdentitiesForPlatform(
       isIOS: true,
-      googleConfigured: true,
-      appleSignInEnabled: kAppleSignInEnabled,
-      googleIdentity: FakeIdentity(IdentityKind.google),
-      appleIdentity: FakeIdentity(IdentityKind.apple),
-    );
-
-    expect(
-      identities.keys,
-      kAppleSignInEnabled
-          ? [IdentityKind.google, IdentityKind.apple]
-          : [IdentityKind.google],
-    );
-  });
-
-  test('Apple login can be opted in for iOS without changing Google', () {
-    final identities = advisorIdentitiesForPlatform(
-      isIOS: true,
-      googleConfigured: true,
-      appleSignInEnabled: true,
+      config: const SignInConfig(
+        googleServerClientId: 'web-client-id',
+        appleSignInEnabled: true,
+      ),
       googleIdentity: FakeIdentity(IdentityKind.google),
       appleIdentity: FakeIdentity(IdentityKind.apple),
     );
@@ -49,13 +35,36 @@ void main() {
     expect(identities.keys, [IdentityKind.google, IdentityKind.apple]);
   });
 
+  test('Google is unavailable without a native server client ID', () {
+    final identities = advisorIdentitiesForPlatform(
+      isIOS: true,
+      config: const SignInConfig(),
+      googleIdentity: FakeIdentity(IdentityKind.google),
+      appleIdentity: FakeIdentity(IdentityKind.apple),
+    );
+
+    expect(identities, isEmpty);
+  });
+
+  test('native server client ID is passed to Google identity', () {
+    final google = advisorIdentitiesForPlatform(
+      isIOS: false,
+      config: const SignInConfig(googleServerClientId: 'web-client-id'),
+    )[IdentityKind.google];
+
+    expect(google, isA<GoogleIdentity>());
+    expect((google! as GoogleIdentity).serverClientId, 'web-client-id');
+  });
+
   test(
-    'Apple login stays unavailable on non-iOS even when its flag is enabled',
+    'Apple login stays unavailable on non-iOS even when native config enables it',
     () {
       final identities = advisorIdentitiesForPlatform(
         isIOS: false,
-        googleConfigured: true,
-        appleSignInEnabled: true,
+        config: const SignInConfig(
+          googleServerClientId: 'web-client-id',
+          appleSignInEnabled: true,
+        ),
         googleIdentity: FakeIdentity(IdentityKind.google),
         appleIdentity: FakeIdentity(IdentityKind.apple),
       );
@@ -69,8 +78,10 @@ void main() {
   ) async {
     final identities = advisorIdentitiesForPlatform(
       isIOS: true,
-      googleConfigured: true,
-      appleSignInEnabled: kAppleSignInEnabled,
+      config: const SignInConfig(
+        googleServerClientId: 'web-client-id',
+        appleSignInEnabled: true,
+      ),
       googleIdentity: FakeIdentity(IdentityKind.google),
       appleIdentity: FakeIdentity(IdentityKind.apple),
     );
@@ -83,10 +94,7 @@ void main() {
     );
 
     await tester.pumpWidget(_host(store, const WLogin()));
-    expect(
-      find.text('Continue with Apple'),
-      kAppleSignInEnabled ? findsOneWidget : findsNothing,
-    );
+    expect(find.text('Continue with Apple'), findsOneWidget);
 
     await tester.pumpWidget(_host(store, const AdvisorChatScreen()));
     await tester.pumpAndSettle();

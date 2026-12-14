@@ -207,14 +207,16 @@ class _ModelSetupPanelState extends State<ModelSetupPanel> {
               },
             ),
           ],
-          if (widget.onCancel != null)
+          if (widget.onCancel != null) ...[
+            const SizedBox(height: 8),
             WBtn(
-              context.tr('Stop setup and use AI Advisor'),
+              context.tr('Stop'),
               act: (_) {
                 widget.onCancel?.call();
                 return kStay;
               },
             ),
+          ],
         ],
       ],
     );

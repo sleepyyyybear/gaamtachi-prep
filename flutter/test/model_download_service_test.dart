@@ -27,7 +27,7 @@ void main() {
     test('model catalog uses public pinned model endpoints', () {
       expect(
         kModelDownloadUrls['VisionPsy2-850M-q4_k_m-imat.gguf'],
-        'https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/main/VisionPsy2-850M-q4_k_m-imat.gguf',
+        'https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/VisionPsy2-850M-q4_k_m-imat.gguf',
       );
       expect(
         kModelDownloadUrls['embeddinggemma-2-UD-Q4_K_XL.gguf'],
@@ -48,7 +48,7 @@ void main() {
       );
       expect(
         (manifest['sha256'] as Map<String, dynamic>)[modelName],
-        '9f808ec89a2470e3af3d5ac77ad8ae4e580aceeab1a0842f4f71e8494ec3a401',
+        '099b4eb34a15721bcc30f0213b8e46de86b2a7a4408b9d3c27cb1770233b4c46',
       );
     });
 

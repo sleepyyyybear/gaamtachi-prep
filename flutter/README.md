@@ -18,6 +18,8 @@ To work offline, bundle the font files and replace GoogleFonts in `lib/app/theme
 
 All commands are run from the `flutter/` directory.
 
+Google and Apple sign-in configuration is platform-native on mobile and runtime-provided on web. See [Sign-in configuration](docs/sign_in_configuration.md) for the complete setup and deployment guide.
+
 ### 1. Platform configuration
 
 Run the repository's platform configurator script to apply required native configurations (SQLCipher dependencies, notification receivers, permissions, and iOS Info.plist entries):
@@ -41,6 +43,9 @@ dart run flutter_launcher_icons
 - **USB Debugging** enabled: *Settings > About Phone > tap "Build Number" 7 times*, then go to *Settings > System > Developer Options > USB Debugging*.
 - Connect phone via USB and allow USB debugging when prompted.
 
+#### Google Sign-In configuration
+Set `googleServerClientId` and `advisorBaseUrl` in `android/gradle.properties`; the latter should be `https://gaamtachi-prep.pages.dev` for production. Register the Android application ID and signing certificate fingerprints with Google as required by your OAuth setup. Apple sign-in is iOS-only. See the [sign-in guide](docs/sign_in_configuration.md) for details.
+
 #### Run in development / debug mode
 ```bash
 flutter devices                                # verify your device is listed
@@ -54,7 +59,10 @@ flutter build apk --release
 adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
-*(For Google Play store upload, run `flutter build appbundle --release`).*
+For Google Play store upload, build the app bundle with the same Advisor API origin:
+```bash
+flutter build appbundle --release
+```
 
 ---
 
@@ -70,6 +78,16 @@ adb install -r build/app/outputs/flutter-apk/app-release.apk
 cd ios && pod install && cd ..
 ```
 
+#### Prepare the generated iOS package before opening Xcode
+
+Flutter can regenerate its local Swift package manifest with the default iOS 15.0 minimum after `flutter clean` or a standalone `flutter pub get`. This app requires iOS 16.4, so run the tracked preparation script after those commands and before opening the Xcode workspace:
+
+```bash
+sh tool/prepare_ios_xcode.sh
+```
+
+The script runs dependency resolution and Flutter's iOS configuration generation, then checks that the generated manifest uses iOS 16.4. Do not edit the generated manifest directly; it lives under `ios/Flutter/ephemeral/` and is recreated by Flutter.
+
 #### Signing & capabilities in Xcode (Required once)
 1. Open the workspace (always use `.xcworkspace`, never `.xcodeproj`):
    ```bash
@@ -79,7 +97,20 @@ cd ios && pod install && cd ..
    - Under **Signing & Capabilities**, enable **Automatically manage signing** and choose your **Team**.
    - Ensure the Bundle Identifier is valid (e.g. `com.gaamtachi.gaamtachi` or your developer team bundle prefix).
 3. On the **Runner** target, ensure required capabilities are enabled:
-   - **Sign in with Apple** only if Apple sign-in is enabled for the build.
+   - **Sign in with Apple** when `APPLE_SIGN_IN_ENABLED` is set to `YES` for that build configuration.
+
+#### Google Sign-In OAuth configuration
+
+Configure these values for the **Runner app target** in Xcode under **Build Settings > All > User-Defined**. Make sure they are set for **Debug**, **Profile**, and **Release** (or provided by the target's `.xcconfig` files):
+
+| Build setting | Value |
+|---|---|
+| `GOOGLE_IOS_CLIENT_ID` | iOS OAuth client ID registered for this app's bundle ID (for example, `com.gaamtachi.gaamtachi`). |
+| `GOOGLE_WEB_CLIENT_ID` | Web/server OAuth client ID accepted by the Advisor backend. |
+| `GOOGLE_IOS_REVERSED_CLIENT_ID` | The reversed URL scheme associated with the iOS OAuth client; copy it exactly from the provider configuration. |
+| `ADVISOR_BASE_URL` | Advisor API origin, currently `https://gaamtachi-prep.pages.dev`. |
+
+Set `APPLE_SIGN_IN_ENABLED` to `YES` or `NO` in the same Xcode configurations to opt in or out of Apple sign-in; it defaults to `NO`. `ios/Runner/Info.plist` substitutes these build settings into `GIDClientID`, `GIDServerClientID`, the Google callback URL scheme, the Apple enable value, and the Advisor API origin. The iOS and web/server client IDs are different. Keep `GOOGLE_WEB_CLIENT_ID` aligned with the Android Gradle property and a client ID accepted by the backend. OAuth client IDs are public identifiers, not secrets; no Google or Apple sign-in Dart define is needed. See the [sign-in guide](docs/sign_in_configuration.md).
 
 #### Run on connected iPhone
 1. Connect your iPhone via USB, unlock it, and select **Trust This Computer**.
@@ -100,6 +131,8 @@ flutter devices
 flutter build ios --release
 flutter install --release -d <ios-device-id>
 ```
+
+Configure Google and optional Apple sign-in through the native settings above; no Google or Apple sign-in Dart define is required.
 
 #### Build release IPA for TestFlight / Distribution
 ```bash
@@ -732,15 +765,15 @@ flutter test integration_test/app_e2e_test.dart -d <device-id>
 
 The suite uses a fixed clock, in-memory store, and no-op platform services; it does not exercise real Google/Apple sign-in, account-history sync, microphone, or OS notification dialogs.
 
-**VisionPsy2-850M mobile model:** The app uses the Qwen3.5-based fine-tune `VisionPsy2-850M-q4_k_m-imat.gguf` (about 464 MB) for its local text-generation path. Its manifest pins SHA-256 `9f808ec89a2470e3af3d5ac77ad8ae4e580aceeab1a0842f4f71e8494ec3a401`. The current Flutter chat interface sends text only; image understanding additionally requires `mmproj-VisionPsy2-850M-q8.gguf` and multimodal inference wiring, which are not included.
+**VisionPsy2-850M mobile model:** The app uses the Qwen3.5-based fine-tune `VisionPsy2-850M-q4_k_m-imat.gguf` (about 464 MB) for its local text-generation path. Its manifest pins SHA-256 `099b4eb34a15721bcc30f0213b8e46de86b2a7a4408b9d3c27cb1770233b4c46` from Hugging Face revision `b5bc085688ccfa7000829ebfdc23dee970940b05`. The current Flutter chat interface sends text only; image understanding additionally requires `mmproj-VisionPsy2-850M-q8.gguf` and multimodal inference wiring, which are not included.
 
 ```sh
 mkdir -p build/models
 MODEL=build/models/VisionPsy2-850M-q4_k_m-imat.gguf
 curl -L --fail \
-  'https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/main/VisionPsy2-850M-q4_k_m-imat.gguf' \
+  'https://huggingface.co/qvac/VisionPsy2-850M-GGUF/resolve/b5bc085688ccfa7000829ebfdc23dee970940b05/VisionPsy2-850M-q4_k_m-imat.gguf' \
   --output "$MODEL"
-echo '9f808ec89a2470e3af3d5ac77ad8ae4e580aceeab1a0842f4f71e8494ec3a401  build/models/VisionPsy2-850M-q4_k_m-imat.gguf' \
+echo '099b4eb34a15721bcc30f0213b8e46de86b2a7a4408b9d3c27cb1770233b4c46  build/models/VisionPsy2-850M-q4_k_m-imat.gguf' \
   | shasum -a 256 -c
 
 # Install the debug app first, then provision the model into its app-support directory.
@@ -766,7 +799,7 @@ adb -s <device-id> shell run-as com.gaamtachi.gaamtachi \
 
 ## Feature 38: account history sync and required sign-in
 
-Google sign-in is available when `GOOGLE_CLIENT_ID` is supplied; Apple sign-in is hidden by default and can be enabled with `--dart-define=APPLE_SIGN_IN_ENABLED=true`. Sign-in is required before onboarding and is separate from consent to use the AI Advisor.
+Sign-in providers are enabled from native configuration on mobile and `/app-config.json` on web. Google sign-in is unavailable when its client ID is missing or invalid; Apple sign-in is iOS-only and opt-in. Sign-in is required before onboarding and is separate from consent to use the AI Advisor.
 
 - `lib/data/backup/backend_backup_sync.dart` syncs event history through the Advisor backend endpoint `/v1/advisor/backup/events`. It pulls pages, merges by event id, and uploads local-only events; this is account history sync, not a Drive or CloudKit file backup.
 - Sync starts after sign-in, runs after local event changes with a randomized delay, repeats while the app is active, and runs again on resume. There are no background upload jobs.
@@ -794,11 +827,11 @@ Code: `web/`, `lib/app/bootstrap*.dart`, `lib/data/web_event_repository.dart`, `
 
 ```
 flutter config --enable-web
-flutter run -d chrome --dart-define=GOOGLE_CLIENT_ID=<public-client-id>  # use a web OAuth client; see below
-flutter build web --release \
-  --dart-define=GOOGLE_CLIENT_ID=<public-client-id> \
-  --dart-define=ADVISOR_BASE_URL=https://<pages-project>.pages.dev  # output in build/web
+flutter run -d chrome
+flutter build web --release  # output in build/web
 ```
+
+The checked-in `web/app-config.json` supplies the web OAuth client ID and Advisor API origin for static hosting. Set those values for the target environment; Cloudflare Pages uses runtime variables instead. See [Sign-in configuration](docs/sign_in_configuration.md).
 
 **Mobile first.** The page is a phone app in a browser: `viewport-fit=cover`, no pull-to-refresh or rubber-banding, a manifest so it can be added to the home screen and opens full screen (portrait). On a wide window the app stays one phone-width column (480 px) in the middle (`WWebFrame`); on a phone-sized window it fills the screen. Design and test at 360 to 430 px wide first.
 
@@ -807,7 +840,7 @@ flutter build web --release \
 **What the browser build does differently.**
 - **Storage is weaker.** Events are sealed with AES-256-GCM (event id bound in) and kept in the browser's storage, but the key is in the same browser profile. Anyone who can use that profile can read the data. Fine for trying the app; the phone app's keystore-backed log is the safer home for a real record. Clearing site data erases the local copy. Account-history sync is available when sign-in and the backend are configured, but its server copy is not end-to-end encrypted.
 - **No reminders.** A web page cannot wake itself at dose time when it is closed. Say so in the UI before relying on it.
-- **Account history sync.** Google sign-in is available when the build supplies `GOOGLE_CLIENT_ID`; it enables the same backend event sync described under Feature 38. Configure the deployed web origin as an authorized JavaScript origin and allow that client ID in the backend's `GOOGLE_CLIENT_IDS` environment setting.
+- **Account history sync.** Google sign-in is available when `/app-config.json` contains a valid Web OAuth client ID; it enables the same backend event sync described under Feature 38. Configure the deployed web origin as an authorized JavaScript origin and allow that client ID in the backend's `GOOGLE_CLIENT_IDS` environment setting.
 - **No on-device safety models** (the written safety rules still run), no microphone, no background jobs, no screen-capture blocking. "Hide the app when I leave it" still covers the screen when the tab loses focus.
 - **Fonts** load from Google Fonts at run time, which tells Google that this browser opened the app. For a privacy-first launch, bundle Nunito (see Run above) before shipping the web build.
 - **Server**: serve over HTTPS and add a Content-Security-Policy that matches your host. When the Advisor API is reached through the same-origin Pages Function below, the browser does not need CORS enabled on Cloud Run for those API calls.
@@ -837,25 +870,25 @@ npx wrangler pages project create <pages-project> --production-branch main
 
 The project will be available at `https://<pages-project>.pages.dev`. Direct Upload projects cannot later be switched to Git integration; use Wrangler in GitHub Actions if you want automatic deployments. [Cloudflare Direct Upload guide](https://developers.cloudflare.com/pages/get-started/direct-upload/).
 
-In **Settings > Variables and Secrets**, add the Pages Function's two runtime bindings. These are separate from Flutter's build-time `--dart-define` values below:
+In **Settings > Variables and Secrets**, add these four runtime bindings:
 
 - `CLOUD_RUN_ORIGIN` as a variable, set to the Cloud Run service URL, such as `https://advisor-<hash>-<region>.run.app` (no path).
 - `GCP_SERVICE_ACCOUNT_KEY` as a **secret**, containing the complete JSON key for the dedicated proxy service account. Never put this JSON in the repository or in Flutter's `--dart-define` values.
+- `GOOGLE_WEB_CLIENT_ID` as a **public variable**, set to the Web OAuth client ID used by sign-in and accepted by the backend. The `/app-config.json` Function returns only this public identifier.
+- `ADVISOR_BASE_URL` as a **public variable**, set to the Advisor API origin, such as `https://gaamtachi-prep.pages.dev`; the `/app-config.json` Function returns this public URL with the OAuth client ID.
 
-Add the values to the production environment; add them to preview deployments only if previews should be able to call the backend. The function file must remain at `flutter/functions/v1/[[path]].ts` relative to the Pages root so `/v1/*` API paths reach it.
+Add the bindings to production; configure preview environments when previews should support sign-in and backend access. The proxy function must remain at `flutter/functions/v1/[[path]].ts` relative to the Pages root so `/v1/*` API paths reach it. `flutter/functions/app-config.json.ts` serves the public OAuth value at `/app-config.json`.
 
-Build the UI with the Pages origin and your public Google web client ID, then deploy from the `flutter/` directory:
+The public Google client ID and Advisor API origin are supplied by the runtime variables above. Build and deploy from the `flutter/` directory:
 
 ```bash
-flutter build web --release \
-  --dart-define=GOOGLE_CLIENT_ID=<public-client-id> \
-  --dart-define=ADVISOR_BASE_URL=https://<pages-project>.pages.dev
+flutter build web --release
 npx wrangler pages deploy build/web --project-name <pages-project>
 ```
 
-Wrangler uploads both `build/web` and the sibling `functions/` directory. Dashboard drag-and-drop uploads do not compile or deploy Pages Functions, so use Wrangler for every deployment of this project. [Cloudflare Pages Functions setup](https://developers.cloudflare.com/pages/functions/get-started/). `ADVISOR_BASE_URL` is also the API origin for mobile builds that should use the Pages proxy.
+Wrangler uploads both `build/web` and the sibling `functions/` directory. Dashboard drag-and-drop uploads do not compile or deploy Pages Functions, so use Wrangler for every deployment of this project. [Cloudflare Pages Functions setup](https://developers.cloudflare.com/pages/functions/get-started/). Set the same `ADVISOR_BASE_URL` in Android Gradle and the iOS Runner Xcode build settings for mobile builds that should use the Pages proxy.
 
-The Flutter build-time values are `GOOGLE_CLIENT_ID` (public Google OAuth web client ID) and `ADVISOR_BASE_URL` (the Pages origin). They are compiled into the app; the Pages Function cannot read them as runtime environment variables.
+The Pages Function at `functions/app-config.json.ts` serves `GOOGLE_WEB_CLIENT_ID` and `ADVISOR_BASE_URL` at same-origin `/app-config.json`. For on-prem hosting, serve the same JSON contract from a static file or endpoint instead.
 
 #### Google Cloud IAM setup
 

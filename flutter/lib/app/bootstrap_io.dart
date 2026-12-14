@@ -26,12 +26,14 @@ import 'identity_wiring.dart';
 /// Builds the real app for Android and iOS: SQLCipher log, local reminders,
 /// on-device models. The browser build has its own, in `bootstrap_web.dart`.
 Future<AppStore> openProductionStore() async {
+  final signInConfig = await loadNativeSignInConfig();
   final modelManifestJson = await rootBundle.loadString(kModelManifestAsset);
 
   final repo = await SqlCipherEventRepository.open(SecureKeyVault());
   final reminders = LocalNotificationsScheduler();
   await reminders.init();
-  final session = openAdvisorSession();
+  final advisorBaseUrl = signInConfig.advisorBaseUrlUri;
+  final session = openAdvisorSession(signInConfig: signInConfig);
   final rnd = Random.secure();
   final store = AppStore(
     repo: repo,
@@ -44,13 +46,18 @@ Future<AppStore> openProductionStore() async {
     session: session,
     clinicService: ClinicDirectoryService(
       cache: FileClinicCache(),
-      source: HttpClinicSource(advisorApiUrl('/v1/clinics.signed.json')),
+      source: HttpClinicSource(
+        advisorApiUrl('/v1/clinics.signed.json', baseUrl: advisorBaseUrl),
+      ),
       verifier: const SignedEnvelope(kTrustedKeys),
     ),
     configService: ClinicalConfigService(
       cache: FileClinicCache(name: 'clinical-config.json'),
       source: HttpClinicSource(
-        advisorApiUrl('/v1/clinical-config.signed.json'),
+        advisorApiUrl(
+          '/v1/clinical-config.signed.json',
+          baseUrl: advisorBaseUrl,
+        ),
       ),
       verifier: const SignedEnvelope(kTrustedKeys),
       baseline: const ClinicalConfig(),
@@ -61,7 +68,7 @@ Future<AppStore> openProductionStore() async {
     pin: PinGuard(SecurePinStorage()),
     petPin: PinGuard(SecurePinStorage(), prefix: 'petpin'),
     advisor: HttpAdvisorGateway(
-      baseUrl: kAdvisorBaseUrl,
+      baseUrl: advisorBaseUrl,
       token: session.token,
       onUnauthorized: session.expire,
       cloudTriageEnabled: kAdvisorDecisionRouterEnabled,

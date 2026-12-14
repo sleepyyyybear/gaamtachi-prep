@@ -35,6 +35,12 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <meta-data
+            android:name="gaamtachi.googleServerClientId"
+            android:value="${googleServerClientId}" />
+        <meta-data
+            android:name="gaamtachi.advisorBaseUrl"
+            android:value="${advisorBaseUrl}" />
     
         <!-- Home-screen widget -->
         <receiver android:name=".GaamtachiWidget" android:exported="false">

@@ -316,14 +316,6 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
       title: _petMode ? 'Chat: Gaâmtachi' : 'Chat: AI Advisor',
       nav: 1,
       help: true,
-      pinned: _petMode
-          ? const <Widget>[]
-          : [
-              WNote(
-                'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
-                tone: 'info',
-              ),
-            ],
       bottom: [
         WInputBar(
           _petMode ? 'Ask Gaâmtachi…' : 'Ask the Advisor…',
@@ -354,6 +346,10 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
               onCancel: () => unawaited(_selectMode(0)),
             ),
         ] else ...[
+          WNote(
+            'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
+            tone: 'info',
+          ),
           WChatLive('ai'),
           WAdvisorFeedback(),
           WS(
@@ -387,12 +383,6 @@ class AdvisorOfflineScreen extends StatelessWidget {
       title: 'Chat: AI Advisor (offline)',
       nav: 1,
       help: true,
-      pinned: [
-        WNote(
-          'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
-          tone: 'info',
-        ),
-      ],
       bottom: [
         WInputBar(
           hasEdgeLlm ? 'Ask the on-device Advisor…' : 'Needs internet',
@@ -409,6 +399,10 @@ class AdvisorOfflineScreen extends StatelessWidget {
           icons: _featureTabIcons,
         ),
         WTabs(['FAQs', 'Chat'], index: 1, routes: [R.ask, R.advisorChat]),
+        WNote(
+          'AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
+          tone: 'info',
+        ),
         WNote(
           hasEdgeLlm ? 'On-device AI Active · Offline' : 'Needs internet',
           tone: hasEdgeLlm ? 'info' : 'warn',

@@ -217,7 +217,6 @@ class _GaamtachiAppState extends State<GaamtachiApp>
           R.advisorMemory: (_) => const AdvisorMemoryScreen(),
           R.performance: (_) => const PerformanceScreen(),
           R.petTone: (_) => const PetToneScreen(),
-          R.logOut: (_) => const LogOutScreen(),
           R.language: (_) => const LanguageScreen(),
           R.appearance: (_) => const AppearanceScreen(),
           R.deleteAccount: (_) => const DeleteAccountScreen(),

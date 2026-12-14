@@ -12,7 +12,7 @@ On-device Gaâmtachi Chat is available only when the device meets the local infe
 
 ## Build and test
 
-Run commands from the `flutter/` directory; no build define is needed:
+Run commands from the `flutter/` directory. Local AI availability needs no build define; the Advisor API origin comes from platform runtime configuration:
 
 ```sh
 flutter run

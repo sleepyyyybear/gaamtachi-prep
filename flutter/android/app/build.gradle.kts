@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val googleServerClientId = providers.gradleProperty("googleServerClientId").getOrElse("")
+val advisorBaseUrl = providers.gradleProperty("advisorBaseUrl").getOrElse("")
+
 android {
     namespace = "com.gaamtachi.gaamtachi"
     compileSdk = 37
@@ -25,6 +28,8 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.gaamtachi.gaamtachi"
+        manifestPlaceholders["googleServerClientId"] = googleServerClientId
+        manifestPlaceholders["advisorBaseUrl"] = advisorBaseUrl
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(flutter.minSdkVersion, 28)

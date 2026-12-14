@@ -105,15 +105,9 @@ class _WLoginState extends State<WLogin> {
         if (_msg != null) ...[WNote(_msg!, tone: 'warn'), const WGap(8)],
         if (s.advisorSignInChoices.isEmpty)
           WNote('Sign-in is not available in this build.', tone: 'warn'),
-        for (final kind in s.advisorSignInChoices) _signInButton(s, kind),
-        if (s.backendBackupAvailable) ...[
-          WP(
-            context.tr(
-              'After sign-in, your app event history syncs with your account and can be restored on another signed-in device. This copy is not end-to-end encrypted by the app.',
-            ),
-          ),
-          if (s.backendBackupNotice != null)
-            WNote(s.backendBackupNotice!, tone: 'warn'),
+        for (var index = 0; index < s.advisorSignInChoices.length; index++) ...[
+          if (index > 0) const WGap(8),
+          _signInButton(s, s.advisorSignInChoices[index]),
         ],
       ],
     );

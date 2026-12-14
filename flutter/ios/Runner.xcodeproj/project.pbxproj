@@ -16,6 +16,22 @@
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		A10000000000000000000001 /* GaamtachiWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* GaamtachiWidget.swift */; };
+		A10000000000000000000002 /* GaamtachiWidgetProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* GaamtachiWidgetProvider.swift */; };
+		A10000000000000000000003 /* GaamtachiWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* GaamtachiWidgetBundle.swift */; };
+		A10000000000000000000010 /* widget_pet_cat_happy.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* widget_pet_cat_happy.png */; };
+		A10000000000000000000011 /* widget_pet_cat_happy@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* widget_pet_cat_happy@2x.png */; };
+		A10000000000000000000012 /* widget_pet_cat_happy@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* widget_pet_cat_happy@3x.png */; };
+		A10000000000000000000013 /* widget_pet_cat_waiting.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* widget_pet_cat_waiting.png */; };
+		A10000000000000000000014 /* widget_pet_cat_waiting@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* widget_pet_cat_waiting@2x.png */; };
+		A10000000000000000000015 /* widget_pet_cat_waiting@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000015 /* widget_pet_cat_waiting@3x.png */; };
+		A10000000000000000000016 /* widget_pet_dog_happy.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* widget_pet_dog_happy.png */; };
+		A10000000000000000000017 /* widget_pet_dog_happy@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* widget_pet_dog_happy@2x.png */; };
+		A10000000000000000000018 /* widget_pet_dog_happy@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000018 /* widget_pet_dog_happy@3x.png */; };
+		A10000000000000000000019 /* widget_pet_dog_waiting.png in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000019 /* widget_pet_dog_waiting.png */; };
+		A1000000000000000000001A /* widget_pet_dog_waiting@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001A /* widget_pet_dog_waiting@2x.png */; };
+		A1000000000000000000001B /* widget_pet_dog_waiting@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001B /* widget_pet_dog_waiting@3x.png */; };
+		A10000000000000000000020 /* GaamtachiWidgetExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000020 /* GaamtachiWidgetExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		B101D5BBC44AC23736A72590 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 69AC5E800FE23FA30F18A1F4 /* Pods_RunnerTests.framework */; };
 		BE1DF500506308CD448D85BD /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9B1A4306268EC7FE489DB1FC /* Pods_Runner.framework */; };
 /* End PBXBuildFile section */
@@ -28,6 +44,13 @@
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
 		};
+		A30000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A60000000000000000000001;
+			remoteInfo = GaamtachiWidgetExtension;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -39,6 +62,17 @@
 			files = (
 			);
 			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A40000000000000000000003 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000020 /* GaamtachiWidgetExtension.appex in Embed App Extensions */,
+			);
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -66,6 +100,23 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A20000000000000000000001 /* GaamtachiWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GaamtachiWidget.swift; sourceTree = "<group>"; };
+		A20000000000000000000002 /* GaamtachiWidgetProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GaamtachiWidgetProvider.swift; sourceTree = "<group>"; };
+		A20000000000000000000003 /* GaamtachiWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GaamtachiWidgetBundle.swift; sourceTree = "<group>"; };
+		A20000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A20000000000000000000010 /* widget_pet_cat_happy.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = widget_pet_cat_happy.png; sourceTree = "<group>"; };
+		A20000000000000000000011 /* widget_pet_cat_happy@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "widget_pet_cat_happy@2x.png"; sourceTree = "<group>"; };
+		A20000000000000000000012 /* widget_pet_cat_happy@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "widget_pet_cat_happy@3x.png"; sourceTree = "<group>"; };
+		A20000000000000000000013 /* widget_pet_cat_waiting.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = widget_pet_cat_waiting.png; sourceTree = "<group>"; };
+		A20000000000000000000014 /* widget_pet_cat_waiting@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "widget_pet_cat_waiting@2x.png"; sourceTree = "<group>"; };
+		A20000000000000000000015 /* widget_pet_cat_waiting@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "widget_pet_cat_waiting@3x.png"; sourceTree = "<group>"; };
+		A20000000000000000000016 /* widget_pet_dog_happy.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = widget_pet_dog_happy.png; sourceTree = "<group>"; };
+		A20000000000000000000017 /* widget_pet_dog_happy@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "widget_pet_dog_happy@2x.png"; sourceTree = "<group>"; };
+		A20000000000000000000018 /* widget_pet_dog_happy@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "widget_pet_dog_happy@3x.png"; sourceTree = "<group>"; };
+		A20000000000000000000019 /* widget_pet_dog_waiting.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = widget_pet_dog_waiting.png; sourceTree = "<group>"; };
+		A2000000000000000000001A /* widget_pet_dog_waiting@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "widget_pet_dog_waiting@2x.png"; sourceTree = "<group>"; };
+		A2000000000000000000001B /* widget_pet_dog_waiting@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "widget_pet_dog_waiting@3x.png"; sourceTree = "<group>"; };
+		A20000000000000000000020 /* GaamtachiWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = GaamtachiWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		99D621CF642AE0F923AD73E7 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		9B1A4306268EC7FE489DB1FC /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		C894DC2D0AF682C079A8EF23 /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
@@ -86,6 +137,13 @@
 			files = (
 				78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */,
 				BE1DF500506308CD448D85BD /* Pods_Runner.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A40000000000000000000004 /* GaamtachiWidgetExtension Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -130,6 +188,7 @@
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
+				A50000000000000000000001 /* GaamtachiWidget */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 				33F6EDCAC067F4A083FF7F8D /* Pods */,
@@ -142,6 +201,7 @@
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
+				A20000000000000000000020 /* GaamtachiWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -160,6 +220,29 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		A50000000000000000000001 /* GaamtachiWidget */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000001 /* GaamtachiWidget.swift */,
+				A20000000000000000000002 /* GaamtachiWidgetProvider.swift */,
+				A20000000000000000000003 /* GaamtachiWidgetBundle.swift */,
+				A20000000000000000000004 /* Info.plist */,
+				A20000000000000000000010 /* widget_pet_cat_happy.png */,
+				A20000000000000000000011 /* widget_pet_cat_happy@2x.png */,
+				A20000000000000000000012 /* widget_pet_cat_happy@3x.png */,
+				A20000000000000000000013 /* widget_pet_cat_waiting.png */,
+				A20000000000000000000014 /* widget_pet_cat_waiting@2x.png */,
+				A20000000000000000000015 /* widget_pet_cat_waiting@3x.png */,
+				A20000000000000000000016 /* widget_pet_dog_happy.png */,
+				A20000000000000000000017 /* widget_pet_dog_happy@2x.png */,
+				A20000000000000000000018 /* widget_pet_dog_happy@3x.png */,
+				A20000000000000000000019 /* widget_pet_dog_waiting.png */,
+				A2000000000000000000001A /* widget_pet_dog_waiting@2x.png */,
+				A2000000000000000000001B /* widget_pet_dog_waiting@3x.png */,
+			);
+			path = GaamtachiWidget;
 			sourceTree = "<group>";
 		};
 		BE1708B9AEFF511F679D1E09 /* Frameworks */ = {
@@ -203,12 +286,14 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				A40000000000000000000003 /* Embed App Extensions */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				5553B67150C20E858698E022 /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A30000000000000000000002 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -217,6 +302,23 @@
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A60000000000000000000001 /* GaamtachiWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A60000000000000000000002 /* Build configuration list for PBXNativeTarget "GaamtachiWidgetExtension" */;
+			buildPhases = (
+				A40000000000000000000002 /* GaamtachiWidgetExtension Sources */,
+				A40000000000000000000004 /* GaamtachiWidgetExtension Frameworks */,
+				A40000000000000000000001 /* GaamtachiWidgetExtension Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GaamtachiWidgetExtension;
+			productName = GaamtachiWidgetExtension;
+			productReference = A20000000000000000000020 /* GaamtachiWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -231,6 +333,9 @@
 					331C8080294A63A400263BE5 = {
 						CreatedOnToolsVersion = 14.0;
 						TestTargetID = 97C146ED1CF9000F007C117D;
+					};
+					A60000000000000000000001 = {
+						CreatedOnToolsVersion = 15.0;
 					};
 					97C146ED1CF9000F007C117D = {
 						CreatedOnToolsVersion = 7.3.1;
@@ -255,6 +360,7 @@
 			projectRoot = "";
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
+				A60000000000000000000001 /* GaamtachiWidgetExtension */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 			);
 		};
@@ -276,6 +382,25 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A40000000000000000000001 /* GaamtachiWidgetExtension Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000010 /* widget_pet_cat_happy.png in Resources */,
+				A10000000000000000000011 /* widget_pet_cat_happy@2x.png in Resources */,
+				A10000000000000000000012 /* widget_pet_cat_happy@3x.png in Resources */,
+				A10000000000000000000013 /* widget_pet_cat_waiting.png in Resources */,
+				A10000000000000000000014 /* widget_pet_cat_waiting@2x.png in Resources */,
+				A10000000000000000000015 /* widget_pet_cat_waiting@3x.png in Resources */,
+				A10000000000000000000016 /* widget_pet_dog_happy.png in Resources */,
+				A10000000000000000000017 /* widget_pet_dog_happy@2x.png in Resources */,
+				A10000000000000000000018 /* widget_pet_dog_happy@3x.png in Resources */,
+				A10000000000000000000019 /* widget_pet_dog_waiting.png in Resources */,
+				A1000000000000000000001A /* widget_pet_dog_waiting@2x.png in Resources */,
+				A1000000000000000000001B /* widget_pet_dog_waiting@3x.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -395,6 +520,16 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A40000000000000000000002 /* GaamtachiWidgetExtension Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* GaamtachiWidget.swift in Sources */,
+				A10000000000000000000002 /* GaamtachiWidgetProvider.swift in Sources */,
+				A10000000000000000000003 /* GaamtachiWidgetBundle.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -402,6 +537,11 @@
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
 			targetProxy = 331C8085294A63A400263BE5 /* PBXContainerItemProxy */;
+		};
+		A30000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A60000000000000000000001 /* GaamtachiWidgetExtension */;
+			targetProxy = A30000000000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -489,7 +629,13 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = J8VWCQ8PPH;
 				ENABLE_BITCODE = NO;
+				APPLE_SIGN_IN_ENABLED = NO;
+				GOOGLE_IOS_CLIENT_ID = "255644573773-p6p4mocgi2v68mnnq0oim9mt4pgni3bo.apps.googleusercontent.com";
+				GOOGLE_IOS_REVERSED_CLIENT_ID = com.googleusercontent.apps.255644573773-p6p4mocgi2v68mnnq0oim9mt4pgni3bo;
+				GOOGLE_WEB_CLIENT_ID = "255644573773-f85siqftd76ku9ppijrj706tijql4j0k.apps.googleusercontent.com";
+				ADVISOR_BASE_URL = "https://gaamtachi-prep.pages.dev";
 				INFOPLIST_FILE = Runner/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Runner/entitlements/group.com.gaamtachi.gaamtachi.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -677,7 +823,13 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = J8VWCQ8PPH;
 				ENABLE_BITCODE = NO;
+				APPLE_SIGN_IN_ENABLED = NO;
+				GOOGLE_IOS_CLIENT_ID = "255644573773-p6p4mocgi2v68mnnq0oim9mt4pgni3bo.apps.googleusercontent.com";
+				GOOGLE_IOS_REVERSED_CLIENT_ID = com.googleusercontent.apps.255644573773-p6p4mocgi2v68mnnq0oim9mt4pgni3bo;
+				GOOGLE_WEB_CLIENT_ID = "255644573773-f85siqftd76ku9ppijrj706tijql4j0k.apps.googleusercontent.com";
+				ADVISOR_BASE_URL = "https://gaamtachi-prep.pages.dev";
 				INFOPLIST_FILE = Runner/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Runner/entitlements/group.com.gaamtachi.gaamtachi.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -703,7 +855,13 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = J8VWCQ8PPH;
 				ENABLE_BITCODE = NO;
+				APPLE_SIGN_IN_ENABLED = NO;
+				GOOGLE_IOS_CLIENT_ID = "255644573773-p6p4mocgi2v68mnnq0oim9mt4pgni3bo.apps.googleusercontent.com";
+				GOOGLE_IOS_REVERSED_CLIENT_ID = com.googleusercontent.apps.255644573773-p6p4mocgi2v68mnnq0oim9mt4pgni3bo;
+				GOOGLE_WEB_CLIENT_ID = "255644573773-f85siqftd76ku9ppijrj706tijql4j0k.apps.googleusercontent.com";
+				ADVISOR_BASE_URL = "https://gaamtachi-prep.pages.dev";
 				INFOPLIST_FILE = Runner/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Runner/entitlements/group.com.gaamtachi.gaamtachi.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -716,6 +874,85 @@
 				VERSIONING_SYSTEM = "apple-generic";
 			};
 			name = Release;
+		};
+		A60000000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/entitlements/group.com.gaamtachi.gaamtachi.plist;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J8VWCQ8PPH;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = GaamtachiWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gaamtachi.gaamtachi.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A60000000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/entitlements/group.com.gaamtachi.gaamtachi.plist;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J8VWCQ8PPH;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = GaamtachiWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gaamtachi.gaamtachi.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A60000000000000000000012 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/entitlements/group.com.gaamtachi.gaamtachi.plist;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J8VWCQ8PPH;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = GaamtachiWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gaamtachi.gaamtachi.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
 		};
 /* End XCBuildConfiguration section */
 
@@ -746,6 +983,16 @@
 				97C147061CF9000F007C117D /* Debug */,
 				97C147071CF9000F007C117D /* Release */,
 				249021D4217E4FDB00AE95B9 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A60000000000000000000002 /* Build configuration list for PBXNativeTarget "GaamtachiWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A60000000000000000000010 /* Debug */,
+				A60000000000000000000011 /* Release */,
+				A60000000000000000000012 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

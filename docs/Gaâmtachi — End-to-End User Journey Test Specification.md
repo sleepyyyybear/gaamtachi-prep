@@ -21,7 +21,7 @@ This specification adopts **Behavior-Driven Development (BDD / Gherkin)** to def
 - **Longitudinal compliance:** Multi-week schedules, late doses, freezes, and supply exhaustion.
 - **Shame-free emotional safety:** Honest skips, overdue dose cheer-ups, and non-punitive absences.
 - **Strict clinical boundaries:** Time windows, 2-1-1 MSM missions, and emergency Post-Exposure Prophylaxis (PEP) escalations.
-- **Casual disclosure defense:** Camouflage mode, duress PINs, and neutral notifications.
+- **Casual disclosure defense:** The pet-only PIN/view and neutral notifications.
 - **Account history sync:** Signed-in event history syncs through the backend; the app does not end-to-end encrypt the server copy.
 
 ### 1.2 BDD Conventions for Gaâmtachi
@@ -37,7 +37,7 @@ Event assertions must use event types defined in `flutter/lib/domain/events.dart
 - `@critical`: Mandatory gate for any build or release candidate.
 - `@clinical`: Rules signed off by clinician advisors (timing windows, 2-1-1 protocol, PEP advice).
 - `@game`: Engagement mechanics (streaks, coins, pet emotions, freezes).
-- `@privacy`: Anti-disclosure, camouflage, duress, and encryption safeguards.
+- `@privacy`: Disclosure protection, the pet-only view, and encryption safeguards.
 - `@offline`: Must execute without network or cloud backend access.
 - `@platform`: Requires native platform or OS behavior that a Flutter widget test cannot prove.
 - `@device`: Requires a supported physical device or a device-specific benchmark.
@@ -52,11 +52,26 @@ Event assertions must use event types defined in `flutter/lib/domain/events.dart
 | Authentication | Google sign-in is required before onboarding; Apple sign-in is optional on iOS. | Use a deterministic test identity provider; do not call a real identity service. |
 | Clinical configuration | The scenario names `v2026.1`, while the default `ClinicalConfig` is a placeholder. | Inject a named, deterministic test configuration and assert its declared values only. Do not present placeholder defaults as clinician-approved production values. |
 | 2-1-1 reward cap | The specification says 30 coins; `GameConfig` currently uses 60. | Derive the tested cap from the injected `GameConfig`; keep the product value open until the spec and configuration are reconciled. |
-| 2-1-1 exposure timing | The current exposure API does not define the less-than-two-hour warning or all extended-exposure cases as supported clinical rules. | Keep these scenarios `@blocked_product_decision` until clinician-approved timing behavior is specified and implemented. |
+| 2-1-1 plan and exposure capture | The plan screen displays `Tonight`, `Tomorrow`, and `Later this week`, but `planMission()` currently records `tonight`; the exposure screen asks whether the pre-dose was taken 2–24 hours before and `logExposure()` records only `preDoseOk`, not the entered exposure time. Less-than-two-hour warnings and extended-exposure behavior are also not implemented. | Assert the visible choices and the existing boolean event payload only. Do not claim selected plan dates or entered exposure times are persisted, or assert exact timing calculations, until the UI and domain support them; keep those rules `@blocked_product_decision`. |
+| Skip reason | The skip screen renders reason chips without a form draft, and `Done` calls `skipDose()` without a reason; the event therefore uses the default `unspecified` reason. | Assert the visible choices and current `unspecified` payload. Do not claim a selected reason is recorded until the screen is wired to the store. |
 | Cape price | The scenario says 25 coins; the current catalog price is 200. | Read the price from the catalog in the test and assert the resulting balance from that value, rather than duplicating a price literal. |
 | Hotline | The scenario hard-codes `1800-0099`; the shipped clinic seed contains a placeholder. | Use an explicit fake clinic-directory and dialer fixture. Do not present a placeholder or unverified number as a real hotline. |
 | Regimen switching and pet-care actions | The current edit path edits the active regimen and records `scheduleEdited`; the spec's cross-regimen event is not implemented. Feed/Play/Cuddle were intentionally removed from the standard Pet Room because they were inert. | Keep cross-regimen switching out of acceptance tests until implemented. The Pet Room journey should assert those three actions are absent; pet-only callback-backed actions are a separate flow. |
 | Reflective memory | Mood check-in stores the selected label; typed chat is not saved. Theme extraction, sensitive-memory storage, and delete-memory journeys are not current behavior. | Specify the current mood-only privacy behavior. Treat reflective memory as a separate future feature, not as existing app coverage. |
+| Main navigation | The bottom navigation labels are `Home`, `Gaâmtachi`, `Check-in`, and `Settings`; `My PrEP` is reached from Home or Settings, not from a bottom tab. | Assert the visible labels and follow the actual Home or Settings link when a scenario opens `My PrEP`. |
+| FAQ and chat entry | The Room feature tab `Chat` opens the FAQ screen with `FAQs` selected. `Chat` in the nested `FAQs / Chat` tabs opens AI Advisor; on-device Gaâmtachi Chat is a separate model choice available only on supported devices. | Include both tab selections in chat journeys. Keep Advisor as the default mode and only assert the model picker or Pet Chat setup when the device supports it. |
+| Pet-only PIN | A pet-only PIN opens a full-screen pet-only overlay with `Feed`, `Play`, `Dress up`, and `Unlock`; it is not a Settings screen and has no app navigation bar. | Assert the overlay and its visible actions; do not describe it as a settings-only decoy. |
+
+### 1.4 Current Flutter UI Flow (Route Map)
+
+Use this map as the source of truth for user-visible navigation in the scenarios. Route names are registered in `flutter/lib/app/routes.dart`; screen actions and labels are implemented in `flutter/lib/ui/`.
+
+1. **First run:** `Welcome` / sign-in (`R.main`) → successful sign-in → `Choose your companion` (`R.companion`) → `Continue` → Home (`R.home`). The companion picker saves the puppy/kitten and name before replacing the onboarding route stack.
+2. **Home and regimen setup:** Home resolves from current schedule and clock state: first day, dose due, waiting, day missed, away, paused, injection, or 2-1-1. On the first day, `Set up my PrEP` opens `What do you take?`; `Continue` branches to daily pill, 2-1-1, or injection setup. Each setup screen's save action returns to Home, where the state resolver shows the matching Home screen. `Not now, just say hi` opens Gaâmtachi's Room without setting up a regimen.
+3. **Primary navigation:** Where a screen shows the bottom bar, its destinations are `Home`, `Gaâmtachi`, `Check-in`, and `Settings`. `My PrEP` is linked from the Home dose card and from `Settings` → `My schedule`; its route displays the paused variant when the schedule is paused.
+4. **Companion area:** The Gaâmtachi destination opens the `Room` feature tab; the feature tabs are `Room`, `Chat`, `Shop`, and `Rewards`. Selecting feature-tab `Chat` opens `Frequently asked questions` with `FAQs` selected. Select the nested `Chat` tab (or `Ask the AI Advisor`) to open the Advisor chat screen. AI Advisor is the default mode; on supported devices the model control lets the user choose on-device Gaâmtachi Chat and confirm its setup. Model setup is not part of app startup or first-run onboarding.
+5. **2-1-1 exposure and help:** On `Home: 2-1-1`, `Log an exposure` opens `Log an exposure`; `No` or `I'm not sure` routes to Help. From an active mission, `Another exposure? Log it` opens the same exposure screen. Help can link to `Open the clinic list` and offers the configured hotline action; tests must use fixtures rather than assume a real dialer destination.
+6. **Pet-only privacy view:** The pet-only PIN covers the normal app with a full-screen pet room. The visible actions are `Feed`, `Play`, `Dress up`, and `Unlock`; there are no health controls or bottom tabs on this overlay. `Unlock` returns through the PIN lock when a main PIN is configured.
 
 ---
 
@@ -68,7 +83,7 @@ Event assertions must use event types defined in `flutter/lib/domain/events.dart
   ├──────────────────────────────────┬───────────────────────────────┤
   │ Feature 1: Daily Oral Lifecycle  │ Feature 2: Shame-Free Recovery│
   │ Feature 3: 2-1-1 MSM Missions    │ Feature 4: Emergency PEP 72h  │
-  │ Feature 5: Camouflage & Duress   │ Feature 6: Schedule Lifecycle │
+  │ Feature 5: Pet-Only Privacy      │ Feature 6: Schedule Lifecycle │
   │ Feature 7: Mood Check-In         │ Feature 8: Account Sync       │
   │ Feature 9: Pet Care & Mechanics  │ Feature 10: On-Device Edge AI │
   │ Feature 11: Home-Screen Widget   │ Feature 12: Cloud Advisor   │
@@ -107,13 +122,13 @@ Feature: Home-Screen Widget Lifecycle & Privacy Boundary
     Given the display record has mood "happy"
     When the simulated clock advances 5 hours to "01:05" (late state)
     And the app refreshes the widget
-    Then the home screen enters state "Home: dose waiting"
+    Then the home screen title is "Late dose: the pet waits"
     And the display record mood is updated to "waiting"
     And the native widget would show a waiting pet image
 
   Scenario: Mood transitions from waiting to happy (dose taken)
     Given the display record has mood "waiting"
-    And the home screen is in "Home: dose waiting" state
+    And the home screen title is "Late dose: the pet waits"
     When the user logs the dose via "I took it"
     And the app refreshes the widget
     Then the home screen returns to "Home: dose due" state
@@ -202,14 +217,14 @@ Feature: Daily Oral PrEP Adherence Lifecycle
     When the user signs in
     And the user chooses a companion and continues
     Then the UI transitions directly to "Home: first day"
-    When the user opens "Set up my PrEP"
-    And the user selects regimen "A pill every day"
+    When the user taps "Set up my PrEP"
+    And the user selects "A pill every day" and taps "Continue"
     And the user sets daily dose time to "20:00"
     And the user sets bottle inventory to 30 pills
     And the user sets pill nickname to "Bảo bối"
     And the user confirms setup by tapping "Save and start"
     Then the UI transitions to "Home: dose due"
-    And the scheduled dose card displays "Today at 20:00"
+    And the scheduled dose card displays the configured dose time
     And the pill counter displays 30 pills remaining
     And the pet is in "happy" mood
     And the event log records a "scheduleStarted" event with dose time "20:00"
@@ -285,19 +300,20 @@ Feature: Shame-Free Adherence & Compassionate Recovery
   Scenario: Honest skip reporting rewards coins and prevents penalty spiral
     Given Linh cannot take her pill due to stomach nausea
     When the user taps "I skipped"
-    And the user selects reason "Side effects / Nausea"
-    And the user confirms via "Done"
-    Then the UI displays "Honest skip. Thank you for telling Gaâm"
+    Then the "Honest skip" screen displays "Thanks for being honest"
+    And the screen shows the choices "Forgot", "Side effects", "Ran out", "Felt unwell", and "Other"
+    When the user taps "Done"
+    Then the app returns to "Home: dose due"
     And the pet responds with compassionate sympathy
     And the streak count resets to 0
     And the total days together increments to 5
     And the coin balance increases by 2 coins to 52 coins
-    And the event log records a "doseSkipped" event with reason "sideEffects"
+    And the event log records a "doseSkipped" event with reason "unspecified"
 
   Scenario: Overdue dose transitions pet to patient waiting state without disappearing
     Given Linh has not logged her dose scheduled for "20:00"
     When the clock advances 5 hours to "01:00" the next morning
-    Then the home screen enters state "Home: dose waiting"
+    Then the home screen title is "Late dose: the pet waits"
     And the pet animation shows Gaâm sitting with a small travel bag
     And the pet text expresses patient waiting without scolding
     And the pet has NOT left or abandoned the user
@@ -310,9 +326,10 @@ Feature: Shame-Free Adherence & Compassionate Recovery
     Given Linh does not log a dose for yesterday's 20:00 slot
     When the clock advances past the 12-hour moderate window to "14:00" the next day
     Then the home screen enters state "Home: a day missed"
-    And the guidance text states: "Don't double up. Just take today's dose when it's time"
+    And the missed-dose card shows yesterday's dose was not logged and asks "What happened?"
+    And the available actions are "I took it, log it now", "I skipped it", and "I'm not sure what to do"
     And the user is not subjected to alarms, demerits, or negative coins
-    And the event log marks the slot as closed
+    And the home state reflects the missed dose without adding a backlog list
 
   Scenario: Prolonged absence welcomes user back without backlog punishment
     Given Linh has not opened the app for 6 consecutive days
@@ -340,29 +357,34 @@ Feature: MSM Event-Driven Prevention (2-1-1 Regimen)
     And the clock is at "2026-10-16 18:00:00" (Friday)
 
   Scenario: Tuan confirms eligibility and sets up 2-1-1 regimen
-    Given the user navigates to "Set up my PrEP"
-    When the user selects "Pills around sex (2-1-1)"
-    And the user confirms the clinical requirement: "I confirm I am a man who has sex with men"
-    And the user sets available pills to 12
+    Given Tuan is on "Home: first day"
+    When Tuan taps "Set up my PrEP"
+    And Tuan selects "Pills around sex (2-1-1)" and taps "Continue"
+    And Tuan confirms "I confirm I am a man who has sex with men"
+    And Tuan enters 12 under "Pills on hand"
+    And Tuan taps "Save"
     Then the regimen is set to "event211"
-    And the home screen enters state "Home: 2-1-1 ready"
+    And the home screen enters state "Home: 2-1-1"
     And the primary action is "I'm planning sex: start 2-1-1"
 
   Scenario: Standard fully compliant 2-1-1 mission lifecycle
-    Given Tuan plans sex for Saturday at 01:00
-    When Tuan taps "Start 2-1-1 plan" on Friday at 18:00
-    And Tuan logs "I took the double dose" (2 pills)
+    Given Tuan has completed event-driven setup with 12 pills and is on "Home: 2-1-1"
+    When Tuan taps "I'm planning sex: start 2-1-1"
+    And Tuan taps "Start my plan" on the plan screen
+    And Tuan taps "I took it" for the first mission step (2 pills)
     Then mission step is 1 of 3
     And remaining pills decrement to 10
-    When Tuan logs a sex event on Saturday at 00:30 (gap of 6.5 hours from pre-dose)
-    Then the clinical engine confirms the pre-dose was taken between 2 and 24 hours before sex
-    When the clock advances to Saturday at 18:00 (24h after pre-dose)
-    And Tuan logs Follow-up Dose 1 (1 pill)
+    When Tuan taps "Another exposure? Log it" on the mission screen
+    And Tuan enters the exposure time and selects "Yes" for "Did you take 2 pills, 2 to 24 hours before?"
+    Then the app returns to the mission screen
+    And the event log records an "exposureLogged" event with "preDoseOk" set to true
+    When the next follow-up dose is due
+    And Tuan taps "I took it" for Follow-up Dose 1 (1 pill)
     Then mission step is 2 of 3
     And remaining pills decrement to 9
-    When the clock advances to Sunday at 18:00 (48h after pre-dose)
-    And Tuan logs Follow-up Dose 2 (1 pill)
-    Then the UI displays "Mission complete! You're protected"
+    When the final follow-up dose is due
+    And Tuan taps "I took it" for Follow-up Dose 2 (1 pill)
+    Then the "2-1-1: mission complete" screen displays "Mission complete!"
     And mission step is 3 of 3
     And remaining pills decrement to 8
     And the 2-1-1 mission streak increments by 1
@@ -404,13 +426,14 @@ Feature: Emergency PEP Escalation & Safety Net Triage
 
   Scenario: Unprotected sex logged without pre-dose routes to Help
     Given Nam had unexpected sex without taking any pre-exposure dose
-    When Nam opens the app and taps "Log exposure / Something happened"
-    And Nam selects "I had sex without taking the double dose"
+    And Nam is on "Home: 2-1-1"
+    When Nam taps "Log an exposure"
+    And Nam selects "No" when asked "Did you take 2 pills, 2 to 24 hours before?"
     Then the app opens the "Help" screen with PEP guidance
-    And the UI emphasizes: "PEP works best within 72 hours of exposure"
-    And the screen provides a link to "Find closest PEP clinic"
-    And the screen provides a one-tap call action using the clinic fixture's test destination
-    When Nam taps the call action
+    And the Help card says "There is treatment that can help, and sooner is better. It works best within 72 hours."
+    And the next step says "Your next step: contact a clinic that can give you PEP today."
+    And the screen provides "Open the clinic list" and a hotline call action
+    When Nam opens "Open the clinic list" and taps its hotline call action
     Then the fake dialer receives that test destination
     And all generative AI pet chat is completely bypassed
 
@@ -446,7 +469,7 @@ Feature: Discretion, Camouflage & Casual Disclosure Defense
 
   Background:
     Given An has installed Gaâmtachi on an Android device
-    And An has configured primary PIN "2580" and duress PIN "9999"
+    And An has configured primary PIN "2580" and pet-only PIN "9999"
 
   Scenario: Local notifications strictly conceal medical keywords
     Given An has scheduled a dose reminder for "20:00"
@@ -473,18 +496,18 @@ Feature: Discretion, Camouflage & Casual Disclosure Defense
     Given the app is locked with the PIN overlay active
     When An enters PIN "2580"
     Then the app unlocks
-    And the bottom navigation displays tabs: "Home", "Gaâmtachi", "My PrEP", "Settings"
+    And the bottom navigation displays tabs: "Home", "Gaâmtachi", "Check-in", "Settings"
     And the user has full access to dose logs and regimen controls
 
-  Scenario: Duress PIN unlocks camouflage decoy pet mode without health data
+  Scenario: Pet-only PIN opens the pet-only view without health data
     Given An is coerced by a roommate to open the phone
     And the app displays the PIN lock overlay
-    When An enters duress PIN "9999"
-    Then the app unlocks into "Camouflage Pet Room"
-    And the "My PrEP" tab is completely hidden from the interface
+    When An enters pet-only PIN "9999"
+    Then the app shows the full-screen pet-only room
+    And no bottom navigation or "My PrEP" tab is shown
     And all dose logs, schedule cards, and clinic references are completely inaccessible
-    And the settings screen only presents innocent pet customization options
-    And the app behaves indistinguishably from an ordinary pet care game
+    And the visible actions are "Feed", "Play", "Dress up", and "Unlock"
+    And tapping "Unlock" returns to the PIN lock when the main PIN is enabled
 ```
 
 ---
@@ -503,15 +526,18 @@ Feature: Daily Schedule Editing, Pause & Resume
     And the local notification scheduler is a deterministic test fake
 
   Scenario: Editing the active schedule records the supported schedule change
-    Given Hoang navigates to "My PrEP: edit, pause or stop"
-    When Hoang edits the active daily schedule to "21:00"
+    Given Hoang is on Home with an active daily schedule
+    When Hoang taps "My PrEP: edit, pause or stop"
+    And Hoang taps "Edit" on the "My PrEP" screen
+    And Hoang changes the daily schedule time to "21:00" and taps "Save"
     Then the active regimen remains daily
     And the next scheduled dose uses the edited time
     And the event log records the existing "scheduleEdited" event
 
   Scenario: User pauses schedule during medication holiday without penalty
-    Given Hoang has an active daily schedule
-    When Hoang taps "Pause schedule"
+    Given Hoang is on Home with an active daily schedule
+    When Hoang taps "My PrEP: edit, pause or stop"
+    And Hoang taps "Pause" on the "My PrEP" screen
     And Hoang confirms "Yes, pause"
     Then the schedule status changes to "paused"
     And the home screen enters state "Home: schedule paused"
@@ -720,7 +746,10 @@ Feature: Companion Pet Identity, Customization & Emotional Care
     And each tab displays its matching icon above a readable, single-line label
     And all four tabs have equal width and height
     When the user selects "Chat"
-    Then the Chat screen opens without changing the feature-tab layout
+    Then "Frequently asked questions" opens with the nested "FAQs" tab selected
+    And the feature-tab layout remains unchanged
+    When the user selects the nested "Chat" tab
+    Then the AI Advisor chat screen opens with AI Advisor active
 
   Scenario: Completing daily pet engagement routines awards coins once per day
     Given user has 20 coins
@@ -761,11 +790,10 @@ Feature: Companion Pet Identity, Customization & Emotional Care
   Scenario: Eligible device enters Pet Chat after deferred model setup
     Given the device supports Pet Chat and the app is not running on web
     And app startup and onboarding have not initialized or loaded Chat models
-    When the user opens "Gaâmtachi's room"
-    Then the feature tab is labeled "Chat"
-    When the user opens Chat
-    Then the Chat screen shows the "FAQs" and "Chat" content tabs with Chat selected
-    And AI Advisor is the default chat mode
+    When the user opens "Gaâmtachi's room" and selects the feature tab "Chat"
+    Then the "Frequently asked questions" screen opens with "FAQs" selected
+    When the user selects the nested "Chat" tab
+    Then the Advisor chat screen opens with AI Advisor active
     And the composer shows the 🤖 model-switch control
     When the user opens the model picker and chooses "Gaâmtachi"
     Then a warning explains that setup runs on this device and downloads about 610 MB of language models
@@ -792,10 +820,10 @@ Feature: Companion Pet Identity, Customization & Emotional Care
 
   Scenario: Unsupported device or web hides Pet Chat and keeps Advisor and FAQs available
     Given the device does not support Pet Chat or the app is running on web
-    When the user opens "Gaâmtachi's room"
-    Then the feature tab is labeled "Chat"
-    When the user opens Chat
-    Then the Chat screen shows the "FAQs" and "Chat" content tabs with Chat selected
+    When the user opens "Gaâmtachi's room" and selects the feature tab "Chat"
+    Then the "Frequently asked questions" screen opens with "FAQs" selected
+    When the user selects the nested "Chat" tab
+    Then the Advisor chat screen shows the "FAQs" and "Chat" content tabs with "Chat" selected
     And the AI Advisor is the active chat mode
     And the composer does not show the model-switch control
     And no Pet setup, model verification, download or loading is started
@@ -825,10 +853,10 @@ Feature: On-Device Edge AI, Clinical RAG & Safety Harness Verification
   Background:
     Given app startup and onboarding have not checked or loaded Chat model assets
     And the device's resolved inference backend is available
-    And the required model files and knowledge bundle are present on-device for this offline run
-    And Chat setup is deferred until an eligible user opens Chat from the Room feature tab
-    And opening Chat verifies the knowledge bundle and loads provisioned models or provisions missing models before enabling conversation
-    And the device is operating completely offline with airplane mode enabled
+    And the required model files and knowledge bundle have been provisioned and verified on-device
+    And the user opens the Room feature tab "Chat", selects the nested "Chat" tab, chooses "Gaâmtachi" from the model picker, and confirms setup
+    And Pet Chat setup completes before the device goes offline
+    And the device is now operating completely offline with airplane mode enabled
 
   Scenario: Grounded clinical query with verified guideline evidence generates cited answer
     Given the user navigates to the Gaâmtachi chat screen

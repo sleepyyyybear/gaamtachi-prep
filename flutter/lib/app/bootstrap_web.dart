@@ -20,6 +20,7 @@ import '../services/phone_dialer.dart';
 import '../services/pin_guard.dart';
 import '../store/app_store.dart';
 import 'advisor_config.dart';
+import 'web_config.dart';
 
 /// Builds the app for the browser (Flutter web). Same store, screens and rules as the phone
 /// app; what the browser cannot do is switched off instead of faked:
@@ -28,7 +29,7 @@ import 'advisor_config.dart';
 ///   phone's keystore: anyone who can use this browser profile can read it.
 /// - Reminders: none. A web page cannot wake itself at dose time when it is closed.
 /// - Account history sync: sign-in enables sync while the page is active.
-/// - Advisor sign-in: Google is available when GOOGLE_CLIENT_ID is supplied at build time.
+/// - Advisor sign-in: Google is available when the same-origin runtime config supplies a client ID.
 /// - On-device safety models: off. The written safety rules still run.
 /// - Background jobs: none. The web build does not schedule work while closed.
 /// - Microphone, screen-capture blocking: none.
@@ -36,28 +37,34 @@ import 'advisor_config.dart';
 /// To put the web build on a server, see the README ("Web").
 Future<AppStore> openProductionStore() async {
   final repo = await WebEventRepository.open(SecureKeyVault());
-  final google = GoogleSignIn.instance;
+  final runtimeConfig = await loadWebRuntimeConfig();
+  final advisorBaseUrl = runtimeConfig.advisorBaseUrlUri;
   GoogleWebIdentity? googleIdentity;
-  if (kGoogleOAuthClientId.trim().isNotEmpty) {
-    await google.initialize(clientId: kGoogleOAuthClientId);
-    googleIdentity = GoogleWebIdentity(
-      clientId: kGoogleOAuthClientId,
-      idTokens: google.authenticationEvents
-          .where((event) => event is GoogleSignInAuthenticationEventSignIn)
-          .map(
-            (event) => (event as GoogleSignInAuthenticationEventSignIn)
-                .user
-                .authentication
-                .idToken,
-          ),
-      signOut: google.signOut,
-    );
+  if (runtimeConfig.googleWebClientId.isNotEmpty) {
+    final google = GoogleSignIn.instance;
+    try {
+      await google.initialize(clientId: runtimeConfig.googleWebClientId);
+      googleIdentity = GoogleWebIdentity(
+        clientId: runtimeConfig.googleWebClientId,
+        idTokens: google.authenticationEvents
+            .where((event) => event is GoogleSignInAuthenticationEventSignIn)
+            .map(
+              (event) => (event as GoogleSignInAuthenticationEventSignIn)
+                  .user
+                  .authentication
+                  .idToken,
+            ),
+        signOut: google.signOut,
+      );
+    } on Exception {
+      googleIdentity = null;
+    }
   }
   final identities = googleIdentity == null
       ? const <IdentityKind, IdentityPort>{}
       : <IdentityKind, IdentityPort>{IdentityKind.google: googleIdentity};
   final session = AdvisorSession(
-    baseUrl: kAdvisorBaseUrl,
+    baseUrl: advisorBaseUrl,
     identities: identities,
     store: SecureSessionStore(),
   );
@@ -70,7 +77,7 @@ Future<AppStore> openProductionStore() async {
     ),
     session: session,
     advisor: HttpAdvisorGateway(
-      baseUrl: kAdvisorBaseUrl,
+      baseUrl: advisorBaseUrl,
       token: session.token,
       onUnauthorized: session.expire,
       cloudTriageEnabled: kAdvisorDecisionRouterEnabled,
@@ -79,13 +86,18 @@ Future<AppStore> openProductionStore() async {
     // and fetches them again on each visit.
     clinicService: ClinicDirectoryService(
       cache: InMemoryClinicCache(),
-      source: HttpClinicSource(advisorApiUrl('/v1/clinics.signed.json')),
+      source: HttpClinicSource(
+        advisorApiUrl('/v1/clinics.signed.json', baseUrl: advisorBaseUrl),
+      ),
       verifier: const SignedEnvelope(kTrustedKeys),
     ),
     configService: ClinicalConfigService(
       cache: InMemoryClinicCache(),
       source: HttpClinicSource(
-        advisorApiUrl('/v1/clinical-config.signed.json'),
+        advisorApiUrl(
+          '/v1/clinical-config.signed.json',
+          baseUrl: advisorBaseUrl,
+        ),
       ),
       verifier: const SignedEnvelope(kTrustedKeys),
       baseline: const ClinicalConfig(),

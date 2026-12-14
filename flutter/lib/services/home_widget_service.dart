@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:home_widget/home_widget.dart';
 
 /// Keys stored in SharedPreferences / UserDefaults for the home-screen widget.
@@ -41,7 +42,7 @@ class HomeWidgetService {
   /// Initialise the widget. Call once during app bootstrap.
   /// Sets the App Group ID for iOS so the widget extension can read the data.
   static Future<void> initialize() async {
-    if (_initialized || !Platform.isIOS) return;
+    if (_initialized || kIsWeb || !Platform.isIOS) return;
     await HomeWidget.setAppGroupId(kAppGroupId);
     _initialized = true;
   }
@@ -56,7 +57,7 @@ class HomeWidgetService {
     required String locale,
     required String mood,
   }) async {
-    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
 
     final phraseId = _random.nextInt(3);
     await HomeWidget.saveWidgetData(_Keys.schemaVersion, 1);
@@ -74,7 +75,7 @@ class HomeWidgetService {
 
   /// Remove the display record. The widget will fall back to the generic dog.
   static Future<void> disableWidget() async {
-    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
     await HomeWidget.saveWidgetData(_Keys.schemaVersion, 0);
     await HomeWidget.updateWidget(
       name: 'GaamtachiWidget',

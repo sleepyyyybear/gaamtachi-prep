@@ -1,8 +1,11 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:gaamtachi/app/app.dart';
+import 'package:gaamtachi/app/identity_wiring.dart';
 import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/content/shop_catalog.dart';
 import 'package:gaamtachi/domain/companion.dart';
@@ -82,34 +85,40 @@ final _registeredRoutes = <String>[
   R.advisorMemory,
   R.performance,
   R.petTone,
-  R.logOut,
   R.language,
   R.deleteAccount,
 ];
 
-AppStore _newStore({bool seedDemo = false, DeviceProfile? deviceProfile}) =>
-    AppStore(
-      seedDemo: seedDemo,
-      deviceProfile: deviceProfile,
-      start: _testNow,
-      clock: () => _testNow,
-      session: AdvisorSession(
-        baseUrl: Uri.parse('https://advisor.test'),
-        identities: {IdentityKind.google: FakeIdentity(IdentityKind.google)},
-        client: MockClient(
-          (_) async => http.Response(
-            '{"sessionToken":"gs1.e2e","expiresIn":86400}',
-            200,
-          ),
-        ),
+AppStore _newStore({
+  bool seedDemo = false,
+  DeviceProfile? deviceProfile,
+  FakeIdentity? googleIdentity,
+}) {
+  final identity = googleIdentity ?? FakeIdentity(IdentityKind.google);
+  final store = AppStore(
+    seedDemo: seedDemo,
+    deviceProfile: deviceProfile,
+    start: _testNow,
+    clock: () => _testNow,
+    session: AdvisorSession(
+      baseUrl: Uri.parse('https://advisor.test'),
+      identities: {IdentityKind.google: identity},
+      client: MockClient(
+        (_) async =>
+            http.Response('{"sessionToken":"gs1.e2e","expiresIn":86400}', 200),
       ),
-    );
+    ),
+  );
+  store.setLanguage(AppLang.en);
+  return store;
+}
 
 Future<void> _launch(
   WidgetTester tester,
   AppStore store, {
   String route = R.main,
 }) async {
+  L10n.lang = AppLang.en;
   await tester.pumpWidget(
     GaamtachiApp(key: ValueKey(store), store: store, initialRoute: route),
   );
@@ -195,8 +204,9 @@ Future<void> _expectTextVisible(WidgetTester tester, String text) async {
 Future<void> _enterField(
   WidgetTester tester,
   String label,
-  String value,
-) async {
+  String value, {
+  bool unfocus = true,
+}) async {
   final finder = find.byWidgetPredicate(
     (widget) =>
         widget is TextField &&
@@ -223,8 +233,10 @@ Future<void> _enterField(
   // Integration tests use the real text input, so a focused field raises the
   // OS keyboard which can cover controls below it. Drop focus and let the
   // keyboard dismissal settle before continuing.
-  tester.binding.focusManager.primaryFocus?.unfocus();
-  await tester.pumpAndSettle(const Duration(milliseconds: 100));
+  if (unfocus) {
+    tester.binding.focusManager.primaryFocus?.unfocus();
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+  }
 }
 
 Future<void> _tapBottomNav(
@@ -296,10 +308,50 @@ void _expectFeatureTabs(WidgetTester tester) {
   );
 }
 
+Future<void> _tapFeatureTab(WidgetTester tester, String label) async {
+  final tabs = find.ancestor(
+    of: find.text(tr('Room')),
+    matching: find.byType(WTabs),
+  );
+  final button = find.ancestor(
+    of: find.descendant(of: tabs, matching: find.text(tr(label))),
+    matching: find.byType(OutlinedButton),
+  );
+  expect(button, findsOneWidget, reason: 'Missing feature tab: $label');
+  await tester.ensureVisible(button);
+  await tester.tap(button);
+  await tester.pumpAndSettle(const Duration(milliseconds: 100));
+  expect(tester.takeException(), isNull);
+}
+
+Future<void> _tapNestedChatTab(WidgetTester tester) async {
+  final tabs = find.ancestor(
+    of: find.text(tr('FAQs')),
+    matching: find.byType(WTabs),
+  );
+  final button = find.ancestor(
+    of: find.descendant(of: tabs, matching: find.text(tr('Chat'))),
+    matching: find.byType(OutlinedButton),
+  );
+  expect(button, findsOneWidget, reason: 'Missing nested Chat tab');
+  await tester.ensureVisible(button);
+  await tester.tap(button);
+  await tester.pumpAndSettle(const Duration(milliseconds: 100));
+  expect(tester.takeException(), isNull);
+}
+
 Future<void> _completeOnboarding(WidgetTester tester) async {
+  expect(find.text('Continue with Google'), findsOneWidget);
+  expect(find.text('Continue with Apple'), findsNothing);
   await _tapText(tester, 'Continue with Google');
+  expect(find.text('Choose your companion'), findsWidgets);
   await _tapText(tester, 'Continue');
   expect(find.text('Home: first day'), findsOneWidget);
+}
+
+Future<void> _launchAuthenticated(WidgetTester tester, AppStore store) async {
+  await _launch(tester, store);
+  await _completeOnboarding(tester);
 }
 
 Future<void> _setupDailyPill(
@@ -317,6 +369,18 @@ Future<void> _setupDailyPill(
   expect(find.text('Home: dose due'), findsOneWidget);
 }
 
+Future<void> _setupEvent211(WidgetTester tester, AppStore store) async {
+  await _launchAuthenticated(tester, store);
+  await _tapText(tester, 'Set up my PrEP');
+  await _tapText(tester, 'Pills around sex (2-1-1)');
+  await _tapText(tester, 'Continue');
+  await _tapText(tester, 'I confirm I am a man who has sex with men');
+  await _enterField(tester, 'Pills on hand', '12');
+  await _tapText(tester, 'Save');
+  expect(find.text('Home: 2-1-1'), findsOneWidget);
+  expect(store.p.regimen, Regimen.event211);
+}
+
 void _assertEventLogged(AppStore store, EventType type) {
   expect(
     store.log.any((e) => e.type == type),
@@ -332,6 +396,35 @@ Future<void> main() async {
   setUp(() {
     L10n.lang = AppLang.en;
     L10n.petName = L10n.defaultPetName;
+  });
+
+  testWidgets('Android production config shows Google sign-in', (tester) async {
+    if (!Platform.isAndroid) return;
+
+    final signInConfig = await loadNativeSignInConfig();
+    expect(signInConfig.googleServerClientId, isNotEmpty);
+    expect(
+      signInConfig.advisorBaseUrlUri,
+      Uri.parse('https://gaamtachi-prep.pages.dev'),
+    );
+    final store = AppStore(
+      seedDemo: false,
+      session: openAdvisorSession(signInConfig: signInConfig),
+    );
+    try {
+      await _launch(tester, store);
+
+      expect(store.advisorSignInChoices, [IdentityKind.google]);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(
+        find.text('Sign-in is not available in this build.'),
+        findsNothing,
+      );
+    } finally {
+      store.dispose();
+      L10n.lang = AppLang.en;
+      L10n.petName = L10n.defaultPetName;
+    }
   });
 
   group('BDD User Journey Confirmation Flows', () {
@@ -492,16 +585,7 @@ Future<void> main() async {
       'Feature 3 (2-1-1 MSM): Eligibility confirmation, mission execution, and exposure logging',
       (tester) async {
         // GIVEN a user configuring 2-1-1 on-demand PrEP
-        await _launch(tester, store);
-        await _completeOnboarding(tester);
-        await _tapText(tester, 'Set up my PrEP');
-        await _tapText(tester, 'Pills around sex (2-1-1)');
-        await _tapText(tester, 'Continue');
-
-        // WHEN clinical MSM eligibility is confirmed and pocket pack entered
-        await _tapText(tester, 'I confirm I am a man who has sex with men');
-        await _enterField(tester, 'Pills on hand', '12');
-        await _tapText(tester, 'Save');
+        await _setupEvent211(tester, store);
 
         // THEN 2-1-1 home state is ready
         expect(find.text('Home: 2-1-1'), findsOneWidget);
@@ -533,7 +617,8 @@ Future<void> main() async {
       tester,
     ) async {
       // GIVEN user opens the help card
-      await _launch(tester, store, route: R.help);
+      await _launchAuthenticated(tester, store);
+      await _tapText(tester, 'I need help');
 
       // THEN the renamed Help screen keeps the check-in option without helper labels
       expect(find.text('Help'), findsOneWidget);
@@ -553,7 +638,9 @@ Future<void> main() async {
       'Feature 4 (Safety Net): Clinic list renders without invoking the dialer',
       (tester) async {
         // GIVEN user opens the clinic list
-        await _launch(tester, store, route: R.clinicList);
+        await _launchAuthenticated(tester, store);
+        await _tapText(tester, 'I need help');
+        await _tapText(tester, 'Open the clinic list');
         expect(find.text('Find my clinic'), findsOneWidget);
         expect(store.clinicList, isNotEmpty);
         expect(tester.takeException(), isNull);
@@ -564,7 +651,8 @@ Future<void> main() async {
       'Feature 4 (Safety Net): Exposure without valid pre-dose routes to emergency help',
       (tester) async {
         // GIVEN a 2-1-1 user logging an unexpected exposure
-        await _launch(tester, store, route: R.logExposure);
+        await _setupEvent211(tester, store);
+        await _tapText(tester, 'Log an exposure');
         expect(find.text('Log an exposure'), findsWidgets);
         expect(
           find.text('Did you take 2 pills, 2 to 24 hours before?'),
@@ -586,14 +674,16 @@ Future<void> main() async {
       'Feature 5 (Camouflage): PIN protection, hide on leave, and failed PIN rejection',
       (tester) async {
         // GIVEN user configures PIN lock in Settings
-        await _launch(tester, store, route: R.homeNew);
+        await _launchAuthenticated(tester, store);
         await _tapBottomNav(tester, 'Settings');
         await _tapText(tester, 'Privacy and reminders');
 
-        // Verify hideOnLeave toggle
+        // Verify hideOnLeave toggles and restore its default before PIN entry
         final wasHidden = store.hideOnLeave;
         await _tapText(tester, 'Hide the app when I leave it');
         expect(store.hideOnLeave, isNot(wasHidden));
+        await _tapText(tester, 'Hide the app when I leave it');
+        expect(store.hideOnLeave, wasHidden);
 
         // Enable PIN
         await _tapText(tester, 'PIN lock');
@@ -601,6 +691,7 @@ Future<void> main() async {
         await _enterField(tester, 'Repeat the PIN', '2580');
         await _tapText(tester, 'Turn on PIN lock');
         expect(store.pinOn, isTrue);
+        expect(await store.pinGuard.matches('2580'), isTrue);
 
         // WHEN the app is locked
         store.lockNow();
@@ -608,14 +699,23 @@ Future<void> main() async {
         expect(find.text('Enter your PIN'), findsOneWidget);
 
         // THEN wrong PIN keeps app locked
-        await _enterField(tester, 'Enter your PIN', '0000');
+        await _enterField(tester, 'Enter your PIN', '0000', unfocus: false);
         await _tapText(tester, 'Unlock');
         expect(store.locked, isTrue);
 
         // AND correct PIN unlocks the app
-        await _enterField(tester, 'Enter your PIN', '2580');
+        await _enterField(tester, 'Enter your PIN', '2580', unfocus: false);
+        final pinField = find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField && widget.decoration?.labelText == 'PIN',
+        );
+        expect(tester.widget<TextField>(pinField).controller!.text, '2580');
         await _tapText(tester, 'Unlock');
-        expect(store.locked, isFalse);
+        expect(
+          store.locked,
+          isFalse,
+          reason: 'Correct PIN did not unlock the signed-in app',
+        );
       },
     );
 
@@ -650,7 +750,13 @@ Future<void> main() async {
         // WHEN editing the active schedule's pill supply
         await _tapText(tester, 'My PrEP: edit, pause or stop');
         await _tapText(tester, 'Edit');
-        expect(find.text('Edit your pill'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('Edit your pill'),
+          ),
+          findsOneWidget,
+        );
         await _enterField(tester, 'Pills in the bottle', '25');
         await _tapText(tester, 'Save');
 
@@ -664,7 +770,6 @@ Future<void> main() async {
         expect(editEvent.payload['pills'], 25);
 
         // WHEN pausing schedule
-        await _tapText(tester, 'My PrEP: edit, pause or stop');
         expect(find.text('My PrEP'), findsOneWidget);
         await _tapText(tester, 'Pause');
         await _tapText(tester, 'Yes, pause');
@@ -734,8 +839,9 @@ Future<void> main() async {
         );
         try {
           expect(companionStore.inferenceBackend, LlmBackendType.disabled);
-          await _launch(tester, companionStore, route: R.petRoom);
-          await _tapText(tester, tr('Chat'));
+          await _launchAuthenticated(tester, companionStore);
+          await _tapBottomNav(tester, 'Gaâmtachi');
+          await _tapFeatureTab(tester, 'Chat');
           _expectFeatureTabs(tester);
 
           final faqTitle = find.descendant(
@@ -743,7 +849,6 @@ Future<void> main() async {
             matching: find.text(tr('Frequently asked questions')),
           );
           expect(faqTitle, findsOneWidget);
-          expect(find.text(tr('AI Advisor')), findsOneWidget);
           final query = find.byKey(const ValueKey('faq-search-field'));
           expect(query, findsOneWidget);
 
@@ -771,8 +876,14 @@ Future<void> main() async {
             findsOneWidget,
           );
 
-          await _tapText(tester, tr('AI Advisor'));
-          expect(find.text(tr('Chat: AI Advisor')), findsOneWidget);
+          await _tapNestedChatTab(tester);
+          expect(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.text(tr('Chat: AI Advisor')),
+            ),
+            findsOneWidget,
+          );
           await tester.tap(find.byType(BackButton));
           await tester.pumpAndSettle(const Duration(milliseconds: 100));
           expect(faqTitle, findsOneWidget);
@@ -793,23 +904,10 @@ Future<void> main() async {
     // FEATURE 7: Emotional Check-In & Mood Response
     // =========================================================================
     testWidgets(
-      'Feature 7 (Mood Check-In): Memory screen explains that typed text is not saved',
-      (tester) async {
-        await _launch(tester, store, route: R.petMemory);
-        expect(find.text('What Gaâmtachi remembers'), findsWidgets);
-        expect(
-          find.text(
-            'Gaâmtachi does not keep notes about what you say. What you type to Gaâmtachi is not saved.',
-          ),
-          findsOneWidget,
-        );
-      },
-    );
-
-    testWidgets(
       'Feature 7 (Mood Check-In): Face emojis represent each emotion and all emotions are selectable',
       (tester) async {
-        await _launch(tester, store, route: R.checkin);
+        await _launchAuthenticated(tester, store);
+        await _tapBottomNav(tester, 'Check-in');
 
         const expected = <(String, String, String)>[
           (
@@ -866,7 +964,9 @@ Future<void> main() async {
     testWidgets(
       'Feature 8 (Localization): Language switching toggles app language',
       (tester) async {
-        await _launch(tester, store, route: R.language);
+        await _launchAuthenticated(tester, store);
+        await _tapBottomNav(tester, 'Settings');
+        await _tapText(tester, 'Language');
         expect(find.text('Tiếng Việt'), findsOneWidget);
         await _tapText(tester, 'Tiếng Việt');
         expect(store.lang, AppLang.vi);
@@ -883,7 +983,9 @@ Future<void> main() async {
       'Feature 9 (Pet Identity & Privacy): Species selection and health term name rejection',
       (tester) async {
         // GIVEN user navigates to companion settings
-        await _launch(tester, store, route: R.companionSettings);
+        await _launchAuthenticated(tester, store);
+        await _tapBottomNav(tester, 'Settings');
+        await _tapText(tester, 'Change pet');
         expect(find.text('Your companion'), findsWidgets);
 
         // AND entering a health word like "PrEP" as the pet's name
@@ -926,7 +1028,9 @@ Future<void> main() async {
     testWidgets(
       'Feature 9 (Pet Tone): Firmness setting configures reminder nudges without clinical alteration',
       (tester) async {
-        await _launch(tester, store, route: R.petTone);
+        await _launchAuthenticated(tester, store);
+        await _tapBottomNav(tester, 'Settings');
+        await _tapText(tester, 'Pet settings');
         expect(find.text('Pet settings'), findsWidgets);
 
         // WHEN selecting Gentle tone
@@ -955,9 +1059,9 @@ Future<void> main() async {
         await _tapBottomNav(tester, 'Gaâmtachi');
         expect(find.text('Gaâmtachi\'s room'), findsOneWidget);
         _expectFeatureTabs(tester);
-        await _tapText(tester, 'Chat');
+        await _tapFeatureTab(tester, 'Chat');
         _expectFeatureTabs(tester);
-        await _tapText(tester, 'Room');
+        await _tapFeatureTab(tester, 'Room');
         expect(find.text('Gaâmtachi\'s room'), findsOneWidget);
 
         // THEN unavailable care actions are not shown
@@ -1015,8 +1119,10 @@ Future<void> main() async {
     testWidgets(
       'Feature 11 (Widget): Widget is always on without privacy instructions',
       (tester) async {
-        // GIVEN a fresh app
-        await _launch(tester, store, route: R.privacy);
+        // GIVEN a signed-in user opens Privacy and reminders from Settings
+        await _launchAuthenticated(tester, store);
+        await _tapBottomNav(tester, 'Settings');
+        await _tapText(tester, 'Privacy and reminders');
         expect(find.text('Privacy and reminders'), findsOneWidget);
 
         // THEN widget is always on, without instructions or a settings switch
@@ -1265,16 +1371,75 @@ Future<void> main() async {
     );
   });
 
-  testWidgets('default app requires sign-in before onboarding', (tester) async {
-    final store = _newStore();
+  testWidgets('default app requires Google sign-in before onboarding', (
+    tester,
+  ) async {
+    final googleIdentity = FakeIdentity(IdentityKind.google);
+    final store = _newStore(googleIdentity: googleIdentity);
     try {
-      await tester.pumpWidget(GaamtachiApp(store: store));
-      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await _launch(tester, store);
 
       expect(find.text('Meet Gaâmtachi, your pet companion.'), findsOneWidget);
+      expect(store.advisorSignInChoices, [IdentityKind.google]);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Continue with Apple'), findsNothing);
       await _tapText(tester, 'Continue with Google');
+      expect(googleIdentity.signIns, 1);
       expect(find.text('Choose your companion'), findsWidgets);
+      await _tapText(tester, 'Continue');
+      expect(find.text('Home: first day'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    } finally {
+      await store.flush();
+      store.dispose();
+      L10n.lang = AppLang.en;
+      L10n.petName = L10n.defaultPetName;
+    }
+  });
+
+  testWidgets('failed Google sign-in cannot advance to onboarding', (
+    tester,
+  ) async {
+    final googleIdentity = FakeIdentity(IdentityKind.google)
+      ..failWith = const IdentityFailed('provider failure');
+    final store = _newStore(googleIdentity: googleIdentity);
+    try {
+      await _launch(tester, store);
+      await _tapText(tester, 'Continue with Google');
+
+      expect(googleIdentity.signIns, 1);
+      expect(find.text('Meet Gaâmtachi, your pet companion.'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Choose your companion'), findsNothing);
+      expect(find.text('Home: first day'), findsNothing);
+      expect(await store.advisorSignedIn(), isFalse);
+    } finally {
+      await store.flush();
+      store.dispose();
+      L10n.lang = AppLang.en;
+      L10n.petName = L10n.defaultPetName;
+    }
+  });
+
+  testWidgets('cancelled Google sign-in cannot advance to onboarding', (
+    tester,
+  ) async {
+    final googleIdentity = FakeIdentity(IdentityKind.google)
+      ..failWith = const IdentityCancelled();
+    final store = _newStore(googleIdentity: googleIdentity);
+    try {
+      await _launch(tester, store);
+      await _tapText(tester, 'Continue with Google');
+
+      expect(googleIdentity.signIns, 1);
+      expect(find.text('Meet Gaâmtachi, your pet companion.'), findsOneWidget);
+      expect(
+        find.text('Sign-in was cancelled. Nothing was changed.'),
+        findsOneWidget,
+      );
+      expect(find.text('Choose your companion'), findsNothing);
+      expect(find.text('Home: first day'), findsNothing);
+      expect(await store.advisorSignedIn(), isFalse);
     } finally {
       await store.flush();
       store.dispose();
@@ -1305,6 +1470,15 @@ Future<void> main() async {
           findsWidgets,
           reason: 'Screen route did not render a scaffold: $route',
         );
+        if (route == R.petMemory) {
+          expect(find.text('What Gaâmtachi remembers'), findsWidgets);
+          expect(
+            find.text(
+              'Gaâmtachi does not keep notes about what you say. What you type to Gaâmtachi is not saved.',
+            ),
+            findsOneWidget,
+          );
+        }
       }
     } finally {
       await store.flush();

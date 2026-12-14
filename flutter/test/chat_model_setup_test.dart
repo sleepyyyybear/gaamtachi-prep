@@ -342,7 +342,7 @@ void main() {
     await downloader.started.future;
     await tester.pump();
 
-    final stopButton = find.text('Stop setup and use AI Advisor');
+    final stopButton = find.text('Stop');
     expect(stopButton, findsOneWidget);
     await tester.tap(stopButton);
     await tester.pumpAndSettle();

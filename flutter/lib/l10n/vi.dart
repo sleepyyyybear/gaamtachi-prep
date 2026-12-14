@@ -178,6 +178,7 @@ const Map<String, String> kVi = <String, String>{
   'Change PIN': 'Đổi mã PIN',
   'Change animal or name': 'Đổi con vật hoặc tên',
   'Change password': 'Đổi mật khẩu',
+  'Change pet': 'Đổi thú cưng',
   'Change the date': 'Đổi ngày',
   'Change the time first': 'Đổi giờ trước',
   'Change what I take': 'Đổi loại tôi dùng',
@@ -672,6 +673,7 @@ const Map<String, String> kVi = <String, String>{
   'Pausing because of side effects? A clinic can help.':
       'Tạm dừng vì tác dụng phụ? Phòng khám có thể giúp bạn.',
   'Pet food is running low': 'Thức ăn của thú cưng sắp hết',
+  'Pet settings': 'Cài đặt thú cưng',
   'Pet sounds and voice': 'Âm thanh và giọng nói của thú cưng',
   'Pet-only PIN': 'Mã PIN chỉ-có-thú-cưng',
   'Pet-only PIN is off.': 'Đã tắt mã PIN chỉ-có-thú-cưng.',

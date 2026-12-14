@@ -61,7 +61,6 @@ class R {
   static const String advisorMemory = '/advisorMemory';
   static const String performance = '/performance';
   static const String petTone = '/petTone';
-  static const String logOut = '/logOut';
   static const String language = '/language';
   static const String appearance = '/appearance';
   static const String deleteAccount = '/deleteAccount';

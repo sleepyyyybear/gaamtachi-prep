@@ -1032,7 +1032,7 @@ void main() {
       );
     });
 
-    testWidgets('the AI disclaimer stays pinned while chat messages scroll', (
+    testWidgets('the AI disclaimer scrolls with the chat messages', (
       tester,
     ) async {
       final g = ScriptedGateway(
@@ -1054,10 +1054,7 @@ void main() {
       final disclaimerFinder = find.text(disclaimer);
       expect(disclaimerFinder, findsOneWidget);
       final initialTop = tester.getTopLeft(disclaimerFinder).dy;
-      expect(
-        initialTop,
-        lessThan(tester.getTopLeft(find.text('FAQs')).dy),
-      );
+      expect(initialTop, greaterThan(tester.getTopLeft(find.text('FAQs')).dy));
       expect(
         find.text(
           'Your redacted question and a short regimen summary are sent to our Advisor service when online, including potentially sensitive content. Avoid including your name or location.',
@@ -1071,16 +1068,18 @@ void main() {
       await tester.pumpAndSettle();
 
       final scrollable = tester.state<ScrollableState>(
-        find.descendant(
-          of: find.byType(ListView).first,
-          matching: find.byType(Scrollable),
-        ).first,
+        find
+            .descendant(
+              of: find.byType(ListView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
       await tester.drag(find.byType(ListView).first, const Offset(0, -4000));
       await tester.pumpAndSettle();
 
       expect(scrollable.position.pixels, greaterThan(0));
-      expect(tester.getTopLeft(disclaimerFinder).dy, initialTop);
+      expect(disclaimerFinder, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       s.dispose();
     });
