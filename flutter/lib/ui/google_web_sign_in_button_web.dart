@@ -68,7 +68,7 @@ class _GoogleWebSignInButtonState extends State<GoogleWebSignInButton> {
           text: google_web.GSIButtonText.continueWith,
           theme: google_web.GSIButtonTheme.outline,
           size: google_web.GSIButtonSize.large,
-          shape: google_web.GSIButtonShape.rectangular,
+          shape: google_web.GSIButtonShape.pill,
           minimumWidth: 260,
         ),
       ),

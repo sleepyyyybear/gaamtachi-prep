@@ -2111,7 +2111,7 @@ class AppStore extends ChangeNotifier {
           notifyListeners();
         },
       );
-      reply = r.citation.isNotEmpty ? '${r.text} · ${r.citation}' : r.text;
+      reply = r.text;
     } on AdvisorUnavailable catch (e) {
       reply = _advisorMessage(e.reason);
     } catch (_) {

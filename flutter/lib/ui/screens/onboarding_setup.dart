@@ -2,24 +2,14 @@
 import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../kit.dart';
+import '../login_screen.dart';
 
 /// Welcome
 class MainScreen extends StatelessWidget {
   const MainScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return WScaffold(
-      title: 'Welcome',
-      back: false,
-      children: [
-        WPet(label: 'Gaâmtachi says hi', size: 140, mood: WPetMood.calm),
-        WH('Welcome'),
-        WP('Meet Gaâmtachi, your pet companion.'),
-        WLogin(),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const LoginScreen();
 }
 
 /// Choose your companion (First run: species and name)

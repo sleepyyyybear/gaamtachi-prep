@@ -73,6 +73,25 @@ void main() {
     store.dispose();
   });
 
+  test('pet chat does not display retrieved references', () async {
+    final engine = _FakeEngine();
+    final knowledge = _FakeKnowledge();
+    final store = AppStore(seedDemo: false)
+      ..llm = engine
+      ..rag = knowledge;
+    store.beginPetSession();
+
+    store.sendPet('Can I ask about PrEP?');
+    await engine.completeStarted.future;
+    final generation = store.petPendingAnswer!;
+    engine.output.complete('Take PrEP as prescribed.');
+    await generation;
+
+    expect(store.petChat.last.text, 'Take PrEP as prescribed.');
+    expect(store.petChat.last.text, isNot(contains('PrEP guidance')));
+    store.dispose();
+  });
+
   test(
     'a model that finishes loading after unload is disposed, not attached',
     () async {

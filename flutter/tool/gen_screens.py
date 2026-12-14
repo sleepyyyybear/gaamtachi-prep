@@ -145,15 +145,15 @@ def LANGPICK(): return "WLanguagePicker()"
 def GAP(h=12): return f"WGap({h})"
 
 SCREENS=[]
-def scr(group,name,title,body,nav=None,back=True,dark=False,help=False,bottom=(),note=''):
-    SCREENS.append(dict(group=group,name=name,title=title,body=body,nav=nav,back=back,dark=dark,help=help,bottom=list(bottom),note=note))
+def scr(group,name,title,body,nav=None,back=True,dark=False,help=False,bottom=(),note='',custom_screen=False):
+    SCREENS.append(dict(group=group,name=name,title=title,body=body,nav=nav,back=back,dark=dark,help=help,bottom=list(bottom),note=note,custom_screen=custom_screen))
 
 BONG_TABS=lambda i: TABS(['Room','Chat','Shop','Rewards'],i,['petRoom','ask','shop','rewards'])
 CHAT_TABS=lambda i: TABS(['Gaâmtachi','AI Advisor'],i,['ask','advisorChat'])
 
 # ---------- onboarding_setup
 G='onboarding_setup'
-scr(G,'Main','Welcome',[PET('Gaâmtachi says hi'),H('Welcome'),P('Meet Gaâmtachi, your pet companion.'),LOGINUI()],back=False)
+scr(G,'Main','Welcome',[],back=False,custom_screen=True)
 scr(G,'Companion','Choose your companion',[H('Choose your companion'),P('Gaâmtachi will be with you every day. Pick a puppy or a kitten, and give it a name.'),COMPANIONUI(True)],back=False,note='First run: species and name')
 scr(G,'HomeNew','Home: first day',[BUB('Hi, I\'m Gaâmtachi.'),PET('Gaâmtachi waving'),CARD(H('No schedule yet'),P('Set up when you\'re ready. Gaâmtachi is here either way.'),BTN('Set up my PrEP','setupRegimen',True),BTN('Not now, just say hi','petRoom'))],nav=0,help=True)
 scr(G,'SetupRegimen','Set up: what you take',[H('What do you take?'),NOTE('A clinic can help you choose. The app can\'t choose for you.'),
@@ -308,8 +308,15 @@ groups={}
 for sc in SCREENS: groups.setdefault(sc['group'],[]).append(sc)
 shutil.rmtree(OUT+'/screens',ignore_errors=True); os.makedirs(OUT+'/screens')
 for g,lst in groups.items():
-    out=["// Generated screens (layout + interactions). Interactions call the store, which appends events.","import 'package:flutter/material.dart';","import '../../app/routes.dart';","import '../../l10n/l10n.dart';","import '../kit.dart';",""]
+    out=["// Generated screens (layout + interactions). Interactions call the store, which appends events.","import 'package:material_ui/material_ui.dart';","import '../../app/routes.dart';","import '../kit.dart';"]
+    if any('tr(' in b for sc in lst for b in sc['body'] + sc['bottom']): out.insert(3,"import '../../l10n/l10n.dart';")
+    if any(sc['custom_screen'] for sc in lst): out.append("import '../login_screen.dart';")
+    out.append("")
     for sc in lst:
+        note=f"/// {sc['title']}"+(f" ({sc['note']})" if sc['note'] else '')
+        if sc['custom_screen']:
+            out.append(f"{note}\nclass {sc['name']}Screen extends StatelessWidget {{\n  const {sc['name']}Screen({{super.key}});\n\n  @override\n  Widget build(BuildContext context) => const LoginScreen();\n}}\n")
+            continue
         args=[f"title: {L(sc['title'])}"]
         if not sc['back']: args.append('back: false')
         if sc['nav'] is not None: args.append(f"nav: {sc['nav']}")
@@ -320,7 +327,6 @@ for g,lst in groups.items():
         body=",\n        ".join(sc['body'])
         args.append("children: [\n        "+body+",\n      ]")
         if sc['bottom']: args.append("bottom: [\n        "+",\n        ".join(sc['bottom'])+",\n      ]")
-        note=f"/// {sc['title']}"+(f" ({sc['note']})" if sc['note'] else '')
         pre="    final s = StoreScope.of(context);\n" if uses else ''
         out.append(f"{note}\nclass {sc['name']}Screen extends StatelessWidget {{\n  const {sc['name']}Screen({{super.key}});\n\n  @override\n  Widget build(BuildContext context) {{\n{pre}    return WScaffold(\n      "+",\n      ".join(args)+",\n    );\n  }\n}\n")
     open(f"{OUT}/screens/{g}.dart",'w',encoding='utf-8').write("\n".join(out))

@@ -65,6 +65,8 @@ const Map<String, String> kVi = <String, String>{
   'A new time starts from your next dose. Earlier doses are not counted late.':
       'Giờ mới bắt đầu từ liều kế tiếp. Các liều trước đó không bị tính là trễ.',
   'A pill every day': 'Một viên mỗi ngày',
+  'A puppy or a kitten will keep you company every day. No real name, phone number or password needed.':
+      'Một chú chó con hoặc mèo con sẽ ở bên bạn mỗi ngày. Không cần tên thật, số điện thoại hay mật khẩu.',
   'A quick setup before you begin': 'Thiết lập nhanh trước khi bắt đầu',
   'A reaction can be an emergency': 'Phản ứng dị ứng có thể là cấp cứu',
   'A second PIN opens the pet-only room.':
@@ -534,6 +536,7 @@ const Map<String, String> kVi = <String, String>{
   'Main source': 'Nguồn chính',
   'Meet Gaâmtachi, your pet companion.':
       'Gặp Gaâmtachi, người bạn thú cưng của bạn.',
+  'Meet your companion': 'Gặp người bạn đồng hành của bạn',
   'Milestone gift': 'Quà cột mốc',
   'Milestones': 'Cột mốc',
   'Minimal': 'Tối thiểu',
@@ -1099,7 +1102,7 @@ const Map<String, String> kVi = <String, String>{
       'Nhập sai sẽ khiến ứng dụng bắt chờ lâu hơn sau mỗi lần. Mã PIN chỉ được giữ trên điện thoại này, không nằm trong bản sao lưu. Nếu quên, hãy xóa dữ liệu trên điện thoại này rồi khôi phục bằng chìa khóa sao lưu.',
   'Wrong tries make the app wait a little longer each time. The PIN is kept only on this phone. If you forget it, erase this phone and start again.':
       'Nhập sai sẽ khiến ứng dụng bắt chờ lâu hơn sau mỗi lần. Mã PIN chỉ được giữ trên điện thoại này. Nếu quên, hãy xóa dữ liệu trên điện thoại này và bắt đầu lại.',
-  'Yes': 'Rồi',
+  'Yes': 'OK',
   'Yes, pause': 'Có, tạm dừng',
   'Yes, take back': 'Có, hủy mục này',
   'Yesterday\'s 8:00 pm dose wasn\'t logged':

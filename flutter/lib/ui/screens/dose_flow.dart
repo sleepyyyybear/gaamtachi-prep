@@ -62,7 +62,11 @@ class SkipScreen extends StatelessWidget {
         WPet(label: 'Gaâmtachi listening', size: 140, mood: WPetMood.calm),
         WH('Thanks for being honest'),
         WP('Why was it skipped?'),
-        WChips(['Forgot', 'Side effects', 'Ran out', 'Felt unwell', 'Other'], selected: 0),
+        WChips(
+          ['Forgot', 'Side effects', 'Ran out', 'Felt unwell', 'Other'],
+          selected: 0,
+          draft: 'skipReason',
+        ),
         WNote('Telling Gaâmtachi never costs more than staying quiet. You earn a few coins.', tone: 'good'),
         WCoin('A few coins for being honest', to: null),
         WBtn('Done', to: R.home, primary: true, act: (c) { StoreScope.of(c).skipDose(); return null; }),
