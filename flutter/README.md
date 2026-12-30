@@ -205,7 +205,7 @@ flutter test test/web_support_test.dart
       data/
         event_repository.dart  EventRepository (SQLCipher in production)
       services/             stubs with the production contract in comments
-        safety_router.dart  red-flag check in front of every text and voice input
+        safety_router.dart  red-flag check in front of every chat input
         pet_answerer.dart   retrieval answer in the pet's voice
         advisor_gateway.dart  cloud Advisor behind our gateway
       store/
@@ -546,7 +546,6 @@ The gateway should check consent again, add retrieved guideline text, call the m
   - The gateway itself and the real URL (`lib/main.dart` has a placeholder), and the auth token (no provider yet; a per-install token from the secure store is the natural choice).
   - Streaming answers.
   - "That helped" and "Flag for human review" are still placeholders.
-  - The "What the Advisor remembers" link has been removed from Advisor chat. Its separate screen remains in code but is not linked from the current Settings or Advisor-chat UI.
   - Before the first generated answer in a month, the displayed count is only a local estimate; the backend remains authoritative for allowing or refusing a question.
   - Redaction cannot catch a name or place the app has never seen; a second model-based check could be added later.
 
@@ -564,20 +563,11 @@ A read-only screen that shows what the log already holds:
 - **Checked**: `test/history_test.dart` (ordering, backdated tests, bad dates, which events count as pickups, built-in vs signed settings and the "next" set, the screen in English and Vietnamese, the ten-line limit). Please run the tests; nothing is compiled.
 - **Not done**: no list of doses or of earlier settings versions (the timeline keeps them, the screen shows only the current and next); no way to delete or correct a past entry (the log is append-only; a correction event would be a separate feature); a person looking at this screen on a shared phone would learn their test dates (the app lock and the hide-the-app setting protect it).
 
-## Feature 17: voice input (speech to text)
+## Feature 17: voice input (removed)
 
-The speech-recognizer service remains in the project, but the Advisor/Pet chat composer does not show a mic control; when Pet Chat is available, the model switcher occupies that composer slot. Model setup can be cancelled to return to the Advisor; an active download is cancelled, while an in-flight native model initialization cannot be preempted and its resources are released when it completes.
+The app no longer provides an app-owned speech-to-text or audio-recording flow. Chat accepts text from the phone keyboard; keyboard dictation, if available, is provided by the operating system. Previously uploaded recordings may remain in account history and sync or restore; this change does not erase account data.
 
-- `lib/services/speech_recognizer.dart`: the only file that touches the `speech_to_text` package (`^7.0.0`). The package calls (`initialize`, `locales`, `listen`, `SpeechListenOptions`, `alternates`) were written from the docs and **not compiled**. If a name differs in the version you get, fix it in this one file.
-- **On the phone only.** `onDevice: true`. If the phone has no offline pack for English or Vietnamese the screen says so and offers typing. There is no quiet fallback to an online service.
-- **Safety:** the recognizer's other guesses are checked too, so a red flag in the second guess still opens the Help card. Once the person edits the text, only the edited text is checked. The guesses are forgotten after one send.
-- **Privacy:** sound is never stored. Spoken words are not stored in events (only length, rule and category, as before). The chat event is marked `voice`. The mic closes when the screen closes, on Cancel, and when the app goes to the background.
-- **Permissions:** `platform/apply.py` adds `RECORD_AUDIO`, the Android recogniser query, and the iOS microphone and speech texts (English and Vietnamese). Re-run it once; it is safe to repeat.
-- New store parts: `startListening`, `stopListening`, `cancelListening`, `voiceStatus`, `voiceText`.
-- Fixed a latent compile error in the listening bar (`const` with `context.tr`).
-- Tests: `test/voice_test.dart` (not run).
-
-**Needs from you:** a real-phone check in both languages, since offline Vietnamese packs vary by phone. The permission texts are drafts.
+- Regression coverage: `test/chat_model_setup_test.dart` verifies that the Advisor composer has a text field and no app-owned microphone control.
 
 ## Feature 18: take back a mistaken test or pickup
 
@@ -650,7 +640,7 @@ Several Settings screens were prototype text. They now show real data, or say ho
 - **Pet settings** (Settings → Your pet): Gentle, Standard or Strict changes how many extra follow-up nudges come after a late dose (0, 2 or 3 days). The reminder at dose time is always sent, and no clinical rule uses it. The extra-nudges explanation label was removed. Pet sounds and voice are on by default and can be turned off under Privacy and reminders.
 - **Log out:** syncs account history when possible, then erases this phone and returns to sign-in. If the sync fails, the person can retry or choose to log out anyway.
 - **Settings navigation:** the old history, memory, and delete-account rows are not shown. Pet options are labelled **Change pet** and **Pet settings**; the Account section has a single **Log out** action (beside Appearance and Language).
-- **Memory screens:** the retained screens say Gaâmtachi keeps no notes and the Advisor keeps nothing between questions. Neither screen is linked from current Settings navigation, and the Advisor-memory link was removed from chat.
+- **Advisor memory:** the Advisor keeps no persistent memory between questions; its explanatory screen has been removed.
 - **Other UI copy:** the mood check-in privacy caption, chat redaction explainer, Shop footer and login sign-in helper were removed. The Shop title is now **Shop**; the Advisor safety notice stays above the scrolling chat content.
 - **Removed:** provider-backup screens, including device listing and backup-key recovery.
 - **Still placeholders:** "That helped" and "Flag for human review" in the Advisor chat (the second needs a server), the recent-coins list on Rewards, the mini-game, and the source line on the learning card.
@@ -673,7 +663,7 @@ Tests: `test/recent_coins_test.dart` (not run).
 After a real Advisor answer two buttons appear: **That helped** and **Not helpful**. One tap, then "Thanks for telling me". They do not appear after an error, a help card, or a "please agree first" message, and not twice for the same answer. Asking again clears them.
 
 - **Kept:** one `adviceRated` event with only `{helped: true/false}`. No question, no answer, no text. It is tagged as journal, not clinical, and changes no coins, streak or clinical state.
-- **Shown in the retained Advisor-memory screen:** the helpful-answer count (for example, "2 of 3"); this screen is no longer linked from Advisor chat or Settings.
+- The helpful-answer count is no longer displayed in a dedicated screen.
 - **Removed:** the "Flag for human review" row. It needs a server and a consent flow that do not exist yet, and a button that does nothing is worse than none.
 - The ratings are not sent anywhere. If the team wants quality numbers, they need a separate, explicit opt-in.
 - Tests: `test/advisor_feedback_test.dart` (not run).

@@ -102,21 +102,19 @@ void main() {
   );
 
   testWidgets(
-    'offline and listening variants gate history while AI Advisor stays independent',
+    'offline chat gates history while AI Advisor stays independent',
     (tester) async {
       final store = _LazyStore();
 
-      for (final route in [R.askOffline, R.askListening]) {
-        await _pumpRoute(tester, store, route);
-        expect(find.byType(ModelSetupPanel), findsNothing);
-        expect(find.byType(WChatLive), findsNothing);
-        expect(find.byType(WInputBar), findsOneWidget);
-        expect(
-          tester.widget<WInputBar>(find.byType(WInputBar)).enabled,
-          isFalse,
-        );
-        _expectNoModelInitialization(store);
-      }
+      await _pumpRoute(tester, store, R.askOffline);
+      expect(find.byType(ModelSetupPanel), findsNothing);
+      expect(find.byType(WChatLive), findsNothing);
+      expect(find.byType(WInputBar), findsOneWidget);
+      expect(
+        tester.widget<WInputBar>(find.byType(WInputBar)).enabled,
+        isFalse,
+      );
+      _expectNoModelInitialization(store);
 
       await _pumpRoute(tester, store, R.advisorChat);
       expect(find.byType(ModelSetupPanel), findsNothing);

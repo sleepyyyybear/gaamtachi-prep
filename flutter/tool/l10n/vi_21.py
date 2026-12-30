@@ -5,7 +5,6 @@ VI = {
     "Account history sync is waiting for a connection.": "Đồng bộ lịch sử tài khoản đang chờ kết nối.",
     "Hi! I can answer questions about taking your pills, but my AI answers are suggestions only and may be wrong. Please verify them with a health professional; don't rely on them for medical decisions.": "Chào bạn! Mình có thể trả lời câu hỏi về việc uống thuốc, nhưng câu trả lời AI chỉ mang tính gợi ý và có thể sai. Hãy xác minh với nhân viên y tế; đừng dựa vào câu trả lời của mình để quyết định về sức khỏe.",
     "AI answers are suggestions only and may be wrong. Please verify them with a health professional; don't rely on them for medical decisions.": "Câu trả lời AI chỉ mang tính gợi ý và có thể sai. Hãy xác minh với nhân viên y tế; đừng dựa vào câu trả lời của mình để quyết định về sức khỏe.",
-    "Advisor data deleted.": "Đã xóa dữ liệu Trợ lý.",
     "After sign-in, your app event history syncs with your account and can be restored on another signed-in device. This copy is not end-to-end encrypted by the app.": "Sau khi đăng nhập, lịch sử sự kiện của ứng dụng sẽ đồng bộ với tài khoản của bạn và có thể được khôi phục trên thiết bị khác đã đăng nhập. Bản sao này không được ứng dụng mã hóa đầu cuối.",
     "Could not reach the Advisor. Try again when you are online.": "Không kết nối được Trợ lý. Hãy thử lại khi có mạng.",
     "Could not sync your latest changes. Nothing was erased. Try again when you are online.": "Không thể đồng bộ các thay đổi mới nhất. Dữ liệu chưa bị xóa. Hãy thử lại khi có kết nối mạng.",

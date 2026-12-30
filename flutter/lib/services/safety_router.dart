@@ -23,6 +23,6 @@ class SafetyResult {
 }
 
 abstract class SafetyRouter {
-  /// [candidates] = several voice transcripts, not only the top one.
+  /// [candidates] may include alternate phrasings for the same input.
   SafetyResult check(List<String> candidates);
 }

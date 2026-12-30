@@ -187,12 +187,12 @@ Google sign-in is required before onboarding; Apple sign-in is hidden by default
 
 **Logout.** The app attempts a final sync before erasing local data and returning to sign-in. If the sync fails, the user can retry or choose to log out anyway. There is no user-owned cloud backup, backup-key entry, restore workflow, or device list.
 
-**What the server sees.** The account-history service stores event data that the app syncs. The Advisor gateway receives redacted questions and a small structured summary to answer requests; the backend design does not retain message text as server-side conversation memory.
+**What the server sees.** The account-history service stores all synced event data, including raw pet and Advisor chat messages and replies. Earlier app versions could also upload recordings alongside unchanged voice transcripts; those legacy recordings remain in account history and the service can read them. This version no longer captures new audio. Account history is not end-to-end encrypted by the app. Advisor requests separately contain the current redacted question, up to five recent redacted exchanges, and a small structured summary; the backend does not retain a separate conversation memory after answering.
 
 | Data | What it is | Server can read it |
 | --- | --- | --- |
-| Account history | Event history synchronized after sign-in | Yes; it is not end-to-end encrypted by the app |
-| AI Advisor request | Redacted question and structured summary for a request | The service processes it; no persistent cross-question memory is offered |
+| Account history | Event history synchronized after sign-in, including raw chat messages, replies, and any legacy recordings uploaded by earlier app versions | Yes; it is not end-to-end encrypted by the app |
+| AI Advisor request | Redacted question, up to five recent redacted exchanges, and structured summary | The service processes it; no separate persistent conversation memory is offered |
 | Clinic sharing (future) | A snapshot package wrapped to the clinic's public key | Only the clinic, if implemented |
 
 **Consent ledger.** The phone and server record what the user agreed to: wording version, scope and time. Consent history is available in Settings. Advisor consent is separate from signing in.
@@ -208,7 +208,7 @@ The local models are modest, so the app treats them as proposers inside a cascad
 | `RuleSafetyRouter` + optional `SemanticSafetyNet` | Deterministic rules and optional semantic red-flag matching | The optional cosine path uses EmbeddingGemma 2 and compatible reviewed reference vectors. The committed model manifest does not declare `safety_net`, so the bundled configuration currently uses the deterministic rules without semantic matching. |
 | [VisionPsy2-850M GGUF](https://huggingface.co/qvac/VisionPsy2-850M-GGUF) (Qwen3.5-based fine-tune) | Text generation for local Chat | Pinned model file: `VisionPsy2-850M-q4_k_m-imat.gguf`. The Flutter integration is text-only; generated claims and citations are not independently verified. |
 | [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) | Query embeddings for local Zvec retrieval; optional cosine safety matching | The app uses the 768-dimensional GGUF model via `LlamaEmbeddingModel`. Safety matching additionally requires compatible reference vectors and a `safety_net` manifest entry. |
-| Platform speech recognition and voices | Voice in and out | First choice over a bundled model, to save memory. Vietnamese quality to be tested |
+| OS keyboard dictation | Optional text input outside the app | The phone keyboard may offer dictation; the app receives the resulting text like any other chat input |
 
 Gemini Nano and Apple's on-device model remain possible future replacements for VisionPsy2 on flagship phones, and stay off until tested.
 
@@ -220,7 +220,7 @@ The complete end-to-end on-device query, safety, and RAG execution flow:
 
 ```mermaid
 flowchart TD
-    User(["👤 User Input (Text / Voice Transcript)"]) --> PII["🛡️ AdvisorRedactor<br/>(Strip PII & Neutralize Adversarial Prefixes)"]
+    User(["👤 User Input (Text)"]) --> PII["🛡️ AdvisorRedactor<br/>(Strip PII & Neutralize Adversarial Prefixes)"]
     
     PII --> Safety{"1. Safety Router Check<br/>(RuleSafetyRouter + SemanticSafetyNet)"}
     

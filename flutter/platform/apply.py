@@ -54,8 +54,7 @@ def note(ok, what, hint=None):
 
 
 # ---- Android ------------------------------------------------------------------------
-MANIFEST_PERMS = ['android.permission.POST_NOTIFICATIONS', 'android.permission.RECEIVE_BOOT_COMPLETED',
-                  'android.permission.RECORD_AUDIO']
+MANIFEST_PERMS = ['android.permission.POST_NOTIFICATIONS', 'android.permission.RECEIVE_BOOT_COMPLETED']
 
 RECEIVERS = '''
         <!-- Reminders (flutter_local_notifications) -->
@@ -82,22 +81,20 @@ QUERIES_INTENTS = '''
         </intent>
 '''
 
-# Voice input (speech_to_text) needs to see the phone's speech recogniser.
-QUERIES_SPEECH = '''
-        <!-- Voice input (speech_to_text) -->
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
-'''
-
-MIC_TEXT = ('Gaâmtachi listens only while you hold the voice screen open, to turn your words into text. '
-            'Nothing is recorded or sent. / Gaâmtachi chỉ nghe khi bạn mở màn hình giọng nói, để chuyển lời nói thành chữ. '
-            'Không ghi âm và không gửi đi.')
-
-
 def patch_manifest(path):
     s = read(path)
     orig = s
+    s = re.sub(
+        r'^[ \t]*<uses-permission android:name="android\.permission\.RECORD_AUDIO"\s*/>\s*\n?',
+        '',
+        s,
+        flags=re.M,
+    )
+    s = re.sub(
+        r'\s*<!-- Voice input \(speech_to_text\) -->\s*<intent>\s*<action android:name="android\.speech\.RecognitionService"\s*/>\s*</intent>',
+        '',
+        s,
+    )
     for perm in MANIFEST_PERMS:
         if perm not in s:
             s = re.sub(r'(<manifest[^>]*>)', r'\1\n    <uses-permission android:name="%s" />' % perm, s, count=1)
@@ -111,8 +108,6 @@ def patch_manifest(path):
             s = s.replace('<queries>', '<queries>' + QUERIES_INTENTS, 1)
         else:
             s = s.replace('</manifest>', '    <queries>' + QUERIES_INTENTS + '    </queries>\n</manifest>', 1)
-    if 'android.speech.RecognitionService' not in s:
-        s = s.replace('<queries>', '<queries>' + QUERIES_SPEECH, 1)
     app = re.search(r'<application\b', s)
     if not app:
         note(None, 'application attributes', 'android:allowBackup="false" android:localeConfig="@xml/locales_config"')
@@ -125,7 +120,7 @@ def patch_manifest(path):
             s = re.sub(r'(<application\b[^>]*?android:label=")[^"]*(")', r'\g<1>' + DISPLAY_NAME + r'\2', s, count=1, flags=re.S)
     if s != orig:
         write(path, s)
-        note(True, 'AndroidManifest.xml: permissions, receivers, tel query, no cloud backup, languages, name')
+        note(True, 'AndroidManifest.xml: permissions (no microphone), receivers, tel query, no cloud backup, languages, name')
     else:
         note(False, 'AndroidManifest.xml')
 
@@ -242,8 +237,8 @@ def patch_plist(path):
     if 'tel' not in schemes:
         schemes.append('tel')
     plist['LSApplicationQueriesSchemes'] = schemes
-    plist['NSMicrophoneUsageDescription'] = MIC_TEXT
-    plist['NSSpeechRecognitionUsageDescription'] = MIC_TEXT
+    plist.pop('NSMicrophoneUsageDescription', None)
+    plist.pop('NSSpeechRecognitionUsageDescription', None)
     modes = [
         mode
         for mode in plist.get('UIBackgroundModes', [])
@@ -258,7 +253,7 @@ def patch_plist(path):
     if plist != before:
         with open(path, 'wb') as f:
             plistlib.dump(plist, f)
-        note(True, 'Info.plist: name, languages, tel query, microphone and speech texts, portrait')
+        note(True, 'Info.plist: name, languages, tel query, portrait, no microphone or speech texts')
     else:
         note(False, 'Info.plist')
 

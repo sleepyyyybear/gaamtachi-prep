@@ -15,7 +15,6 @@ import '../services/local_notifications_scheduler.dart';
 import '../services/phone_dialer.dart';
 import '../services/pin_guard.dart';
 import '../services/privacy_screen.dart';
-import '../services/speech_recognizer.dart';
 import '../data/backup/backend_backup_sync.dart';
 import '../data/backup/backend_backup_state.dart';
 import '../data/key_vault.dart';
@@ -64,7 +63,6 @@ Future<AppStore> openProductionStore() async {
     ),
     dialer: const UrlLauncherDialer(),
     privacy: const ChannelPrivacyScreen(),
-    speech: SpeechToTextRecognizer(),
     pin: PinGuard(SecurePinStorage()),
     petPin: PinGuard(SecurePinStorage(), prefix: 'petpin'),
     advisor: HttpAdvisorGateway(

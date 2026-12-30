@@ -45,6 +45,8 @@ class _WCompanionPickerState extends State<WCompanionPicker> {
 
   static String _message(PetNameProblem p) {
     switch (p) {
+      case PetNameProblem.missing:
+        return 'Please enter your pet\'s name.';
       case PetNameProblem.tooShort:
         return 'Use at least 2 letters.';
       case PetNameProblem.tooLong:
@@ -62,11 +64,7 @@ class _WCompanionPickerState extends State<WCompanionPicker> {
 
   void _save(BuildContext context) {
     final s = StoreScope.of(context);
-    var text = _name!.text.trim();
-    if (text.isEmpty) {
-      text = L10n.defaultPetName; // leaving it blank keeps the default
-    }
-    final problem = s.setCompanion(_species!, text);
+    final problem = s.setCompanion(_species!, _name!.text);
     if (problem != null) {
       setState(() => _problem = problem);
       return;

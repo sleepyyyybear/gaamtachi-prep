@@ -87,7 +87,6 @@ class _GaamtachiAppState extends State<GaamtachiApp>
     }
     if (state == AppLifecycleState.paused) {
       _store.flush();
-      _store.cancelListening(); // the mic is never open in the background
     }
     final away = state != AppLifecycleState.resumed && _store.hideOnLeave;
     if (away != _covered) setState(() => _covered = away);
@@ -196,7 +195,6 @@ class _GaamtachiAppState extends State<GaamtachiApp>
           R.clinicList: (_) => const ClinicListScreen(),
           R.pinSettings: (_) => const PinSettingsScreen(),
           R.ask: (_) => const AskScreen(),
-          R.askListening: (_) => const AskListeningScreen(),
           R.askOffline: (_) => const AskOfflineScreen(),
           R.advisorChat: (_) => const AdvisorChatScreen(),
           R.advisorOffline: (_) => const AdvisorOfflineScreen(),
@@ -213,8 +211,6 @@ class _GaamtachiAppState extends State<GaamtachiApp>
           R.myData: (_) => const MyDataScreen(),
           R.privacy: (_) => const PrivacyScreen(),
           R.consentHistory: (_) => const ConsentHistoryScreen(),
-          R.petMemory: (_) => const PetMemoryScreen(),
-          R.advisorMemory: (_) => const AdvisorMemoryScreen(),
           R.performance: (_) => const PerformanceScreen(),
           R.petTone: (_) => const PetToneScreen(),
           R.language: (_) => const LanguageScreen(),

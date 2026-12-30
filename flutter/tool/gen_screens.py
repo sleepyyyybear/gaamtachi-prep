@@ -47,7 +47,6 @@ ACTS={
  'buy':"(c) { final s = StoreScope.of(c); final ok = s.buySelected(); ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(ok ? 'Added to Gaâmtachi\\'s room' : 'No rush. You\\'ll get there.'))); return kStay; }",
  'gift':"(c) { StoreScope.of(c).openGift(); return kStay; }",
  'delete':"(c) => StoreScope.of(c).deleteAccount()",
- 'advOff':"(c) { StoreScope.of(c).setConsent('advisor', false); return kStay; }",
  'injDone':"(c) { StoreScope.of(c).injectionDone(); return kStay; }",
  'adv5h':"(c) { StoreScope.of(c).advance(const Duration(hours: 5)); return null; }",
  'nextMorning':"(c) { StoreScope.of(c).advanceToNext(8, 30); return null; }",
@@ -117,11 +116,10 @@ def ROW(t,sub=None,trail=None,to=None,act=None):
 def BAR(l,v,trail=''): return f"WBar({L(l)}, {v}, trail: {L(trail)})"
 def STEPS(*s): return "WSteps(["+", ".join(f"WStep({L(a)}, {L(b)}, {L(c)})" for a,b,c in s)+"])"
 def CHAT(*m): return "WChat(["+", ".join(f"WMsg({L(a)}, {L(b)})" for a,b in m)+"])"
-def INPUT(hint='Type here',mic=True,enabled=True,channel='pet'):
-    return f"WInputBar({L(hint)}, mic: {str(mic).lower()}, enabled: {str(enabled).lower()}, channel: {L(channel)})"
+def INPUT(hint='Type here',enabled=True,channel='pet'):
+    return f"WInputBar({L(hint)}, enabled: {str(enabled).lower()}, channel: {L(channel)})"
 def CHATLIVE(ch): return f"WChatLive({L(ch)})"
 def MSTEPS(): return "WMissionSteps()"
-def LISTEN(): return "WListening()"
 def GRID(items,cols=3): return "WGrid(["+", ".join(f"WItem({L(a)}, {L(b)})" for a,b in items)+f"], columns: {cols})"
 def CLINICS(): return "WClinicList()"
 def HELPCARD(): return "WHelpCard()"
@@ -132,7 +130,6 @@ def ADVFEEDBACK(): return "WAdvisorFeedback()"
 def RECENTCOINS(): return "WRecentCoins()"
 def LOGINUI(): return "WLogin()"
 def ADVAGREE(): return "WAdvisorAgree()"
-def ADVDELETE(): return "WAdvisorDelete()"
 def CONSENTS(): return "WConsentHistory()"
 def JOURNEYLIST(): return "WJourney()"
 def PETTONE(): return "WPetTone()"
@@ -245,16 +242,15 @@ scr(G,'PinSettings','PIN lock',[H('PIN lock'),PINSET()])
 # ---------- chat
 G='chat'
 scr(G,'Ask','Chat: Gaâmtachi',[BONG_TABS(1),CHAT_TABS(0),CHATLIVE('pet'),
- LINK('Ask the AI Advisor','advisorConsent'),LINK('Find my clinic','clinicList'),PROTO('switch internet off','askOffline',act='offline'),PROTO('mic is listening','askListening')],nav=1,help=True,
+ LINK('Ask the AI Advisor','advisorConsent'),LINK('Find my clinic','clinicList'),PROTO('switch internet off','askOffline',act='offline')],nav=1,help=True,
  bottom=[INPUT('Ask Gaâmtachi…')])
-scr(G,'AskListening','Chat: Gaâmtachi, listening',[BONG_TABS(1),CHAT_TABS(0),CHATLIVE('pet'),LISTEN(),S('When you stop, your words appear in the box. Nothing is sent until you press Send.')],nav=1,help=True,bottom=[INPUT('Ask Gaâmtachi…')],note='Mic state (not a separate board in the mockup)')
-scr(G,'AskOffline','Chat: Gaâmtachi (offline)',[BONG_TABS(1),CHAT_TABS(0),NOTE('You\'re offline. Gaâmtachi still works.'),CHATLIVE('pet'),PROTO('back online','ask',act='online')],nav=1,help=True,bottom=[INPUT('Ask Gaâmtachi…')])
+scr(G,'AskOffline','Chat: Gaâmtachi (offline)',[BONG_TABS(1),CHAT_TABS(0),NOTE('You\'re offline. Gaâmtachi still works.'),CHATLIVE('pet'),NOTE('Messages and replies are saved in account history for backup and restored after sign-in. The account-history service can read the text.'),PROTO('back online','ask',act='online')],nav=1,help=True,bottom=[INPUT('Ask Gaâmtachi…')])
 scr(G,'AdvisorConsent','Before you ask the AI Advisor',[PET('Gaâmtachi with a helper',90),H('Before you ask the AI Advisor'),
  CARD(S('What it sees'),P('Your question, with phone numbers, emails and links removed, and a short summary: your regimen and streak. Please do not type your name or where you live.')),CARD(S('What it never sees'),P('Your dose log, your journal, your name and your phone number.')),CARD(S('Signing in'),P('The Advisor needs you to sign in with Google or Apple, only to keep a fair monthly limit. It knows you by a code made from your sign-in. It never sees your name or email. Google or Apple will know you use this app.')),
  NOTE('It is an AI, not a doctor. Answers are labelled and cite guidelines.'),CHECK('I understand and I agree'),ADVAGREE(),BTN('No thanks','ask')],nav=1)
-scr(G,'AdvisorChat','Chat: AI Advisor',[BONG_TABS(1),CHAT_TABS(1),NOTE('AI Advisor · not a doctor'),CHATLIVE('ai'),
- ADVFEEDBACK(),S('Questions left this month: {{advisorQuestionsLeft}}'),LINK('What the Advisor remembers','advisorMemory'),PROTO('switch internet off','advisorOffline',act='offline')],nav=1,help=True,bottom=[INPUT('Ask the Advisor…',channel='ai')])
-scr(G,'AdvisorOffline','Chat: AI Advisor (offline)',[BONG_TABS(1),CHAT_TABS(1),NOTE('Needs internet','warn'),CHATLIVE('ai'),
+scr(G,'AdvisorChat','Chat: AI Advisor',[BONG_TABS(1),CHAT_TABS(1),NOTE('AI Advisor · not a doctor'),NOTE('Messages and replies are saved in account history for backup and restored after sign-in. The account-history service can read the text.'),CHATLIVE('ai'),
+ ADVFEEDBACK(),S('Questions left this month: {{advisorQuestionsLeft}}'),PROTO('switch internet off','advisorOffline',act='offline')],nav=1,help=True,bottom=[INPUT('Ask the Advisor…',channel='ai')])
+scr(G,'AdvisorOffline','Chat: AI Advisor (offline)',[BONG_TABS(1),CHAT_TABS(1),NOTE('Needs internet','warn'),NOTE('Messages and replies are saved in account history for backup and restored after sign-in. The account-history service can read the text.'),CHATLIVE('ai'),
  CARD(P('While you\'re offline:'),BTN('Ask Gaâmtachi','ask'),BTN('Find my clinic','clinicList')),PROTO('back online','advisorChat',act='online')],nav=1,help=True,bottom=[INPUT('Needs internet',enabled=False,channel='ai')])
 
 # ---------- bong
@@ -277,16 +273,14 @@ scr(G,'MiniGame','Catch the stars',[H('Catch the stars'),S('Just for fun. No tim
 # ---------- settings
 G='settings'
 scr(G,'Settings','Settings',[H('Settings'),S('My PrEP'),ROW('My schedule',to='myPrEP'),ROW('My history and settings',to='myData'),S('Privacy'),ROW('Privacy and reminders',to='privacy'),ROW('Consent history',to='consentHistory'),
- S('Your pet'),ROW('Change animal or name',to='companionSettings'),ROW('How firm should Gaâmtachi be?',to='petTone'),ROW('What Gaâmtachi remembers',to='petMemory'),
- S('AI'),ROW('AI Advisor','Off by default',to='advisorConsent'),ROW('What the Advisor remembers',to='advisorMemory'),ROW('Phone performance',to='performance'),
+ S('Your pet'),ROW('Change animal or name',to='companionSettings'),ROW('How firm should Gaâmtachi be?',to='petTone'),
+ S('AI'),ROW('AI Advisor','Off by default',to='advisorConsent'),ROW('Phone performance',to='performance'),
  S('Account'),ROW('Language',to='language'),ROW('Log out',to='logOut'),ROW('Delete my account and data',to='deleteAccount')],nav=3,back=False)
 scr(G,'CompanionSettings','Your companion',[H('Your companion'),COMPANIONUI(False)],note='Change the animal or the name')
 scr(G,'MyData','My history and settings',[H('My history and settings'),MYDATA()])
 scr(G,'Privacy','Privacy and reminders',[FIELD('Reminder wording','Time to feed your pet',draft='reminderText'),BTN('Save wording',None,False,act='saveReminderText'),SW('Sends my reminders',True,key='remindersHere'),SW('Hide the app when I leave it',False,key='hideOnLeave'),SW('Home-screen widget',False,'Shows a generic pet, never your mood',key='widget'),SW('Pet sounds and voice',True,'On by default',key='petSounds'),
  ROW('PIN lock',to='pinSettings')])
 scr(G,'ConsentHistory','Consent history',[H('What you agreed to'),CONSENTS()])
-scr(G,'PetMemory','What Gaâmtachi remembers',[H('What Gaâmtachi remembers'),CARD(P('Gaâmtachi does not keep notes about what you say. What you type to Gaâmtachi is not saved.'),P('Gaâmtachi only knows your days together, your streak and your coins.')),NOTE('Sensitive things are never brought up unless you do.')])
-scr(G,'AdvisorMemory','What the Advisor remembers',[H('What the Advisor remembers'),CARD(P('The Advisor keeps nothing between questions. Each question is sent on its own, with a short summary: your regimen and streak.'),ROW('Questions left this month','{{advisorQuestionsLeft}}'),ROW('Answers you found helpful','{{advisorHelped}} of {{advisorRated}}')),NOTE('Never kept: dose log, journal, name, phone number.'),BTN('Turn off the Advisor',act='advOff'),ADVDELETE()])
 scr(G,'Performance','Phone performance',[H('Phone performance'),RADIO('Automatic',True,'Full on this phone'),RADIO('Saver',False,'Written phrases, no generation'),RADIO('Minimal',False,'Reminders and logging only'),SW('Download models on Wi-Fi only',True,key='wifiOnly'),NOTE('Safety help works in every mode.','good')])
 scr(G,'PetTone','How firm should Gaâmtachi be?',[H('How firm should Gaâmtachi be?'),PETTONE()])
 scr(G,'LogOut','Log out',[H('Log out?'),LOGOUT()])

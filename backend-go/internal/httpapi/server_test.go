@@ -558,7 +558,7 @@ func TestLogoutRevokes(t *testing.T) {
 func TestNonMedicalRoutesBypassUsageAndMatchJSONAndSSE(t *testing.T) {
 	categories := []advisor.Category{
 		advisor.CategoryGreeting, advisor.CategoryCasualChat, advisor.CategoryProfanity,
-		advisor.CategoryPromptAttack, advisor.CategorySuicidalIntent, advisor.CategoryAppHelp,
+		advisor.CategoryPromptAttack, advisor.CategoryAppHelp,
 	}
 	for _, category := range categories {
 		for _, endpoint := range []struct {
@@ -598,6 +598,46 @@ func TestNonMedicalRoutesBypassUsageAndMatchJSONAndSSE(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestSuicidalIntentRoutesThroughAskerWithClassification(t *testing.T) {
+	for _, endpoint := range []struct {
+		name string
+		path string
+	}{
+		{name: "json", path: "/v1/advisor/ask"},
+		{name: "sse", path: "/v1/advisor/ask/stream"},
+	} {
+		t.Run(endpoint.name, func(t *testing.T) {
+			classifier := &fakeClassifier{category: advisor.CategorySuicidalIntent}
+			e := setupWithClassifier(t, 2, classifier)
+			token := e.login(t)
+			e.do(t, "PUT", "/v1/advisor/consent", token, map[string]bool{"granted": true})
+			code, body := e.do(t, "POST", endpoint.path, token, askBodyOK())
+			if code != http.StatusOK {
+				t.Fatalf("route status = %d, body=%s", code, body)
+			}
+			var got advisor.AskOutput
+			if endpoint.name == "sse" {
+				got = decodeAnswerFrame(t, body)
+			} else if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if got.Route != advisor.RouteHelp || got.Topic != "crisis" || got.Answer != "ok" {
+				t.Fatalf("response = %+v, want generated crisis answer", got)
+			}
+			if e.asker.calls != 1 || e.asker.got.Classification != advisor.CategorySuicidalIntent {
+				t.Fatalf("asker calls/classification = %d/%q", e.asker.calls, e.asker.got.Classification)
+			}
+			usage := 0
+			for _, count := range e.acc.usage {
+				usage += count
+			}
+			if usage != 1 {
+				t.Fatalf("usage = %v, want one charged request", e.acc.usage)
+			}
+		})
 	}
 }
 

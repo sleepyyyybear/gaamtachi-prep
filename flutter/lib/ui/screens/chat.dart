@@ -42,51 +42,6 @@ class AskScreen extends StatelessWidget {
   }
 }
 
-/// Chat: Gaâmtachi, listening (Mic state (not a separate board in the mockup))
-class AskListeningScreen extends StatelessWidget {
-  const AskListeningScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = StoreScope.of(context);
-    final hasModel = s.llm?.isLoaded == true && s.rag != null;
-
-    return WScaffold(
-      title: 'Chat: Gaâmtachi, listening',
-      nav: 1,
-      help: true,
-      bottom: [
-        WInputBar(
-          hasModel ? 'Ask Gaâmtachi…' : 'Chat disabled (model not available)',
-          mic: hasModel,
-          enabled: hasModel,
-          channel: 'pet',
-        ),
-      ],
-      children: [
-        WTabs(
-          ['Room', 'Chat', 'Shop', 'Rewards'],
-          index: 1,
-          routes: [R.petRoom, R.ask, R.shop, R.rewards],
-          icons: _featureTabIcons,
-        ),
-        WTabs(['FAQs', 'Chat'], index: 1, routes: [R.ask, R.advisorChat]),
-        if (hasModel) ...[
-          WChatLive('pet'),
-          WListening(),
-          WS(
-            'When you stop, your words appear in the box. Nothing is sent until you press Send.',
-          ),
-        ] else
-          WNote(
-            'Gaâmtachi chat setup is required before starting a conversation.',
-            tone: 'warn',
-          ),
-      ],
-    );
-  }
-}
-
 /// Chat: Gaâmtachi (offline)
 class AskOfflineScreen extends StatelessWidget {
   const AskOfflineScreen({super.key});
@@ -103,7 +58,6 @@ class AskOfflineScreen extends StatelessWidget {
       bottom: [
         WInputBar(
           hasModel ? 'Ask Gaâmtachi…' : 'Chat disabled (model not available)',
-          mic: hasModel,
           enabled: hasModel,
           channel: 'pet',
         ),
@@ -319,7 +273,6 @@ class _AdvisorChatScreenState extends State<AdvisorChatScreen> {
       bottom: [
         WInputBar(
           _petMode ? 'Ask Gaâmtachi…' : 'Ask the Advisor…',
-          mic: false,
           enabled: !_petMode || petReady,
           channel: _petMode ? 'pet' : 'ai',
           modeEmoji: petAvailable ? (_petMode ? '🐶' : '🤖') : null,
@@ -386,7 +339,6 @@ class AdvisorOfflineScreen extends StatelessWidget {
       bottom: [
         WInputBar(
           hasEdgeLlm ? 'Ask the on-device Advisor…' : 'Needs internet',
-          mic: true,
           enabled: hasEdgeLlm,
           channel: 'ai',
         ),

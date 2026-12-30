@@ -2,27 +2,40 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:gaamtachi/app/routes.dart';
 import 'package:gaamtachi/data/backup/backend_backup_sync.dart';
 import 'package:gaamtachi/data/backup/backend_backup_state.dart';
 import 'package:gaamtachi/data/event_repository.dart';
 import 'package:gaamtachi/domain/events.dart';
+import 'package:gaamtachi/l10n/l10n.dart';
 import 'package:gaamtachi/services/auth/advisor_session.dart';
 import 'package:gaamtachi/services/auth/identity.dart';
 import 'package:gaamtachi/store/app_store.dart';
+import 'package:gaamtachi/store/store_scope.dart';
+import 'package:gaamtachi/ui/account_widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'support/account_sync_support.dart';
 
 void main() {
-  test(
-    'sign-in returns while backend pull is pending, then uploads new local history',
-    () async {
+  setUp(() => L10n.lang = AppLang.en);
+
+  testWidgets(
+    'sign-in waits for backend restore and routes returning users home',
+    (tester) async {
       final repo = InMemoryEventRepository();
       final state = InMemoryBackendBackupStateStore();
       final methods = <String>[];
       final backupPullStarted = Completer<void>();
       final finishBackupPull = Completer<void>();
+      final remoteEvents = [
+        settingEvent('restored-species', 'petSpecies', 'cat'),
+        settingEvent('restored-name', 'petName', 'Luna'),
+        settingEvent('restored-language', 'language', 'en'),
+        settingEvent('restored-theme', 'themeMode', 'dark'),
+      ];
       final session = AdvisorSession(
         baseUrl: Uri.parse('https://advisor.test'),
         identities: {IdentityKind.google: FakeIdentity(IdentityKind.google)},
@@ -39,16 +52,12 @@ void main() {
             backupPullStarted.complete();
             await finishBackupPull.future;
             return jsonResponse(200, {
-              'events': [],
-              'nextCursor': 'cursor-0',
+              'events': remoteEvents.map((event) => event.toJson()).toList(),
+              'nextCursor': 'cursor-remote',
               'hasMore': false,
             });
           }
-          final body = jsonDecode(request.body) as Map<String, dynamic>;
-          final events = (body['events'] as List).cast<Map<String, dynamic>>();
-          expect(events, hasLength(1));
-          expect(events.single['type'], EventType.accountCreated.name);
-          return jsonResponse(200, {'accepted': 1, 'duplicates': 0});
+          fail('Restored remote events should not be uploaded again');
         }),
       );
       final store = AppStore(
@@ -63,29 +72,119 @@ void main() {
       );
       addTearDown(store.dispose);
 
-      final signIn = store.signInAtStart(IdentityKind.google);
+      await tester.pumpWidget(
+        MaterialApp(
+          routes: {
+            R.home: (_) => const Text('restored home'),
+            R.companion: (_) => const Text('first-run companion'),
+          },
+          home: StoreScope(store: store, child: const WLogin()),
+        ),
+      );
+      await tester.tap(find.byType(OutlinedButton));
       await backupPullStarted.future;
-      StartResult? resultBeforePullCompleted;
-      try {
-        resultBeforePullCompleted = await Future.any<StartResult?>([
-          signIn.then<StartResult?>((result) => result),
-          Future<void>.delayed(
-            const Duration(milliseconds: 100),
-          ).then((_) => null),
-        ]);
-      } finally {
-        if (!finishBackupPull.isCompleted) finishBackupPull.complete();
-      }
-      final result = await signIn;
+      await tester.pump();
+
+      expect(find.byType(OutlinedButton), findsNothing);
+      expect(find.text('restored home'), findsNothing);
+      expect(find.text('first-run companion'), findsNothing);
+
+      finishBackupPull.complete();
+      await tester.pumpAndSettle();
       await store.backendBackup!.waitForIdle();
 
-      expect(resultBeforePullCompleted, isNotNull);
-      expect(result.choice, StartChoice.done);
-      expect(methods, ['POST', 'GET', 'PUT']);
-      expect((await repo.loadAll()).map((event) => event.type), [
-        EventType.accountCreated,
+      expect(methods, ['POST', 'GET']);
+      expect(store.companionChosen, isTrue);
+      expect(store.petSpecies.name, 'cat');
+      expect(store.petName, 'Luna');
+      expect(store.lang.name, 'en');
+      expect(store.appearanceMode.name, 'dark');
+      expect(find.text('restored home'), findsOneWidget);
+      expect(find.text('first-run companion'), findsNothing);
+      expect(store.log.map((event) => event.id), [
+        'restored-language',
+        'restored-name',
+        'restored-species',
+        'restored-theme',
       ]);
-      expect((await state.read()).uploadedIds, {store.log.single.id});
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  test(
+    'sync uploads missed-dose events generated while restoring history',
+    () async {
+      final repo = InMemoryEventRepository();
+      final state = InMemoryBackendBackupStateStore();
+      final remoteSchedule = AppEvent(
+        id: 'restored-schedule',
+        type: EventType.scheduleStarted,
+        tag: EventTag.clinical,
+        occurredAt: DateTime(2026, 10, 20, 20),
+        recordedAt: DateTime(2026, 10, 20, 20),
+        payload: {
+          'regimen': 'daily',
+          'hour': 20,
+          'minute': 0,
+          'pills': 30,
+          'nickname': 'medicine',
+        },
+      );
+      var getCalls = 0;
+      final uploaded = <Map<String, dynamic>>[];
+      final sessionStore = InMemorySessionStore();
+      await sessionStore.write(
+        AdvisorSessionData(
+          'gs1.restore-missed',
+          DateTime.now().add(const Duration(hours: 1)),
+          IdentityKind.google,
+        ),
+      );
+      final session = AdvisorSession(
+        baseUrl: Uri.parse('https://advisor.test'),
+        identities: const {},
+        store: sessionStore,
+        client: MockClient((request) async {
+          if (request.method == 'GET') {
+            getCalls++;
+            return jsonResponse(200, {
+              'events': getCalls == 1 ? [remoteSchedule.toJson()] : [],
+              'nextCursor': 'cursor-1',
+              'hasMore': false,
+            });
+          }
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          uploaded.addAll(
+            (body['events'] as List).cast<Map<String, dynamic>>(),
+          );
+          return jsonResponse(200, {
+            'accepted': (body['events'] as List).length,
+            'duplicates': 0,
+          });
+        }),
+      );
+      final store = AppStore(
+        seedDemo: false,
+        repo: repo,
+        session: session,
+        backendBackup: BackendBackupSync(
+          repo: repo,
+          session: session,
+          stateStore: state,
+        ),
+        clock: () => DateTime(2026, 10, 23, 23),
+      );
+      addTearDown(store.dispose);
+
+      final outcome = await store.logOut();
+      await store.flush();
+
+      expect(outcome, LogOutOutcome.done);
+      expect(
+        uploaded.map((event) => event['type']),
+        contains(EventType.slotMissed.name),
+      );
+      expect(await repo.loadAll(), isEmpty);
     },
   );
 
@@ -143,7 +242,7 @@ void main() {
   );
 
   test(
-    'failed background sync shows a notice and retries after sign-in',
+    'failed sign-in restore shows a notice and retries in the background',
     () async {
       final repo = InMemoryEventRepository();
       final state = InMemoryBackendBackupStateStore();
@@ -198,7 +297,8 @@ void main() {
       final result = await store.signInAtStart(IdentityKind.google);
       await noticeShown.future.timeout(const Duration(seconds: 1));
 
-      expect(result.choice, StartChoice.done);
+      expect(result.choice, StartChoice.failed);
+      expect(result.message, isNotNull);
       expect(store.backendBackupNotice, isNotNull);
 
       await noticeCleared.future.timeout(const Duration(seconds: 1));
@@ -270,3 +370,15 @@ http.Response jsonResponse(int status, Object body) => http.Response(
   status,
   headers: {'content-type': 'application/json'},
 );
+
+AppEvent settingEvent(String id, String key, Object value) {
+  final at = DateTime.utc(2026, 1, 1);
+  return AppEvent(
+    id: id,
+    type: EventType.settingChanged,
+    tag: EventTag.clinical,
+    occurredAt: at,
+    recordedAt: at,
+    payload: {'key': key, 'value': value},
+  );
+}

@@ -153,11 +153,15 @@ void main() {
         );
         expect(
           llm.capturedMessages.first.first.text,
-          contains('1–3 short sentences'),
+          contains('Trả lời bằng tiếng Việt, 1-3 câu ngắn, dưới 50 từ.'),
         );
         expect(
           llm.capturedMessages.first.first.text,
-          contains('cute, warm, caring pet-companion voice'),
+          contains('Xưng "mình", gọi người dùng là "bạn".'),
+        );
+        expect(
+          llm.capturedMessages.first.first.text,
+          isNot(contains('Reply in English')),
         );
       },
     );
@@ -188,6 +192,18 @@ void main() {
         );
 
         expect(reply.text, 'Please visit https://example.com for help.');
+        expect(
+          llm.capturedMessages.first.first.text,
+          contains('Reply in English, in 1-3 short sentences, under 50 words.'),
+        );
+        expect(
+          llm.capturedMessages.first.first.text,
+          contains('Never judge the user.'),
+        );
+        expect(
+          llm.capturedMessages.first.first.text,
+          isNot(contains('Trả lời bằng tiếng Việt')),
+        );
       },
     );
 

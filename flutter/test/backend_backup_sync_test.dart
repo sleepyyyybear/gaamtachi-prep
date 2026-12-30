@@ -79,6 +79,100 @@ void main() {
     );
 
     test(
+      'backs up and restores every event type with all event fields',
+      () async {
+        final occurredAt = DateTime.utc(2026, 1, 1);
+        final events = List.generate(EventType.values.length, (index) {
+          final type = EventType.values[index];
+          return AppEvent(
+            id: 'event-${type.name}',
+            type: type,
+            tag: EventTag.values[index % EventTag.values.length],
+            occurredAt: occurredAt.add(Duration(seconds: index)),
+            recordedAt: occurredAt.add(
+              Duration(seconds: index, milliseconds: 1),
+            ),
+            input: InputMode.values[index % InputMode.values.length],
+            payload: type == EventType.chatSent
+                ? {
+                    'recordType': 'message',
+                    'channel': 'ai',
+                    'who': 'me',
+                    'text': 'A raw private chat message',
+                  }
+                : {
+                    'kind': type.name,
+                    'details': {
+                      'index': index,
+                      'values': [true, null, 'preserved'],
+                    },
+                  },
+            replaces: type == EventType.entryRemoved ? 'replaced-event' : null,
+            schemaVersion: 2,
+            tzName: 'Test/Zone',
+            tzOffsetMinutes: -300,
+          );
+        });
+        events.add(
+          AppEvent(
+            id: 'voice-recording-chunk',
+            type: EventType.chatSent,
+            tag: defaultTag(EventType.chatSent),
+            occurredAt: occurredAt.add(const Duration(days: 1)),
+            recordedAt: occurredAt.add(const Duration(days: 1)),
+            input: InputMode.voice,
+            payload: {
+              'recordType': 'voiceAudioChunk',
+              'recordingId': 'voice-recording',
+              'channel': 'pet',
+              'mimeType': 'audio/mp4',
+              'chunkIndex': 0,
+              'chunkCount': 1,
+              'data': base64Encode(
+                List<int>.generate(2048, (index) => index & 0xff),
+              ),
+            },
+          ),
+        );
+        final expected = events.map((event) => event.toJson()).toList();
+        final api = _BackupApi();
+        final localRepo = InMemoryEventRepository();
+        await localRepo.appendAll(events);
+        final uploadSession = await activeSession(api.handle);
+        final uploadSync = BackendBackupSync(
+          repo: localRepo,
+          session: uploadSession,
+          stateStore: InMemoryBackendBackupStateStore(),
+        );
+
+        final uploaded = await uploadSync.sync();
+
+        expect(uploaded.ok, isTrue);
+        expect(uploaded.pushed, events.length);
+        expect(api.events, expected);
+
+        final restoredRepo = InMemoryEventRepository();
+        final restoreSession = await activeSession(api.handle);
+        final restoreSync = BackendBackupSync(
+          repo: restoredRepo,
+          session: restoreSession,
+          stateStore: InMemoryBackendBackupStateStore(),
+        );
+
+        final restored = await restoreSync.sync();
+
+        expect(restored.ok, isTrue);
+        expect(restored.pulled, events.length);
+        expect(
+          (await restoredRepo.loadAll())
+              .map((event) => event.toJson())
+              .toList(),
+          expected,
+        );
+      },
+    );
+
+    test(
       'keeps pull cursor after merge and retries an ambiguously completed upload',
       () async {
         final repo = InMemoryEventRepository();

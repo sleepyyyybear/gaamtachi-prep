@@ -201,16 +201,6 @@ test.describe('Gaâmtachi BDD User Journey Verification Suite', () => {
     await expect(flutter.getText(/Gaâmtachi/)).toBeVisible();
   });
 
-  test('Feature 7 (Companion & Memory): Memory audit confirms sensitive topics privacy', async ({
-    flutter,
-  }) => {
-    await flutter.goto('/pet-memory');
-    await expect(flutter.getText('What Gaâmtachi remembers')).toBeVisible();
-    await expect(
-      flutter.getText('Sensitive things are never brought up unless you do.'),
-    ).toBeVisible();
-  });
-
   // =========================================================================
   // FEATURE 8: Zero-Knowledge Encrypted Backup, Sync & Account Privacy
   // =========================================================================

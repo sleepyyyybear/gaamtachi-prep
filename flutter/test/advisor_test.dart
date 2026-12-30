@@ -1003,16 +1003,29 @@ void main() {
       s.dispose();
     });
 
-    test('the event keeps length, rule and "sent", never the text', () async {
-      final g = ScriptedGateway(answers());
-      final s = store(g);
-      await s.sendAdvisor('secret words here');
-      final e = s.log.lastWhere((e) => e.type == EventType.chatSent);
-      expect(e.payload['channel'], 'ai');
-      expect(e.payload['sent'], true);
-      expect(e.payload['length'], 'secret words here'.length);
-      expect(jsonEncode(e.payload), isNot(contains('secret')));
-    });
+    test(
+      'request metadata stays separate from the raw chat message',
+      () async {
+        final g = ScriptedGateway(answers());
+        final s = store(g);
+        await s.sendAdvisor('secret words here');
+        final metadata = s.log.lastWhere(
+          (e) =>
+              e.type == EventType.chatSent && e.payload.containsKey('length'),
+        );
+        expect(metadata.payload['channel'], 'ai');
+        expect(metadata.payload['sent'], true);
+        expect(metadata.payload['length'], 'secret words here'.length);
+        expect(jsonEncode(metadata.payload), isNot(contains('secret')));
+        final message = s.log.firstWhere(
+          (e) =>
+              e.type == EventType.chatSent &&
+              e.payload['recordType'] == 'message' &&
+              e.payload['who'] == 'me',
+        );
+        expect(message.payload['text'], 'secret words here');
+      },
+    );
 
     test('answers and messages appear in Vietnamese when the app is', () async {
       final g = ScriptedGateway(answers());

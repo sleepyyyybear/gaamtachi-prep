@@ -64,7 +64,6 @@ final _registeredRoutes = <String>[
   R.clinicList,
   R.pinSettings,
   R.ask,
-  R.askListening,
   R.askOffline,
   R.advisorChat,
   R.advisorOffline,
@@ -81,8 +80,6 @@ final _registeredRoutes = <String>[
   R.myData,
   R.privacy,
   R.consentHistory,
-  R.petMemory,
-  R.advisorMemory,
   R.performance,
   R.petTone,
   R.language,
@@ -1470,15 +1467,6 @@ Future<void> main() async {
           findsWidgets,
           reason: 'Screen route did not render a scaffold: $route',
         );
-        if (route == R.petMemory) {
-          expect(find.text('What Gaâmtachi remembers'), findsWidgets);
-          expect(
-            find.text(
-              'Gaâmtachi does not keep notes about what you say. What you type to Gaâmtachi is not saved.',
-            ),
-            findsOneWidget,
-          );
-        }
       }
     } finally {
       await store.flush();

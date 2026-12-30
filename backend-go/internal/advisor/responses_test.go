@@ -72,7 +72,6 @@ func TestNonMedicalResponsesHaveExplicitActionsAndLocalizedTemplates(t *testing.
 		{CategoryProfanity, "vi", RouteTemplate, "", profanityVI},
 		{CategoryPromptAttack, "en", RouteTemplate, "", promptAttackEN},
 		{CategoryPromptAttack, "vi", RouteTemplate, "", promptAttackVI},
-		{CategorySuicidalIntent, "en", RouteHelp, "crisis", ""},
 		{CategoryAppHelp, "vi", RouteFAQ, "", ""},
 	} {
 		response, ok := NonMedicalResponse(test.category, test.language)
@@ -82,5 +81,8 @@ func TestNonMedicalResponsesHaveExplicitActionsAndLocalizedTemplates(t *testing.
 	}
 	if response, ok := NonMedicalResponse(CategoryMedical, "en"); ok || response.Route != "" {
 		t.Fatalf("medical category got a static nonmedical response: %+v, %v", response, ok)
+	}
+	if response, ok := NonMedicalResponse(CategorySuicidalIntent, "en"); ok || response.Route != "" {
+		t.Fatalf("suicidal intent got a static nonmedical response: %+v, %v", response, ok)
 	}
 }

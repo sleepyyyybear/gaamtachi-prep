@@ -33,6 +33,7 @@ void main() {
     ['Su 5', null],
     ['Classy', null],
     ['Hunter', null],
+    ['', PetNameProblem.missing],
     ['Bo\u0302ng', null],
     ['Ga\u0302mtachi', null],
     ['Edit Me', null],
@@ -65,7 +66,7 @@ void main() {
     ['f.u.c.k', PetNameProblem.badCharacters],
     ['Бông', PetNameProblem.badCharacters],
     ['A', PetNameProblem.tooShort],
-    ['   ', PetNameProblem.tooShort],
+    ['   ', PetNameProblem.missing],
     ['Abcdefghijklmnopq', PetNameProblem.tooLong],
   ];
 

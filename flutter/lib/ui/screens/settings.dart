@@ -1,7 +1,6 @@
 // Generated screens (layout + interactions). Interactions call the store, which appends events.
 import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
-import '../../l10n/l10n.dart';
 import '../kit.dart';
 
 /// Settings
@@ -100,84 +99,6 @@ class ConsentHistoryScreen extends StatelessWidget {
     return WScaffold(
       title: 'Consent history',
       children: [WH('What you agreed to'), WConsentHistory()],
-    );
-  }
-}
-
-/// What Gaâmtachi remembers
-class PetMemoryScreen extends StatelessWidget {
-  const PetMemoryScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return WScaffold(
-      title: 'What Gaâmtachi remembers',
-      children: [
-        WH('What Gaâmtachi remembers'),
-        WCard(
-          children: [
-            WP(
-              'Gaâmtachi does not keep notes about what you say. What you type to Gaâmtachi is not saved.',
-            ),
-            WP(
-              'Gaâmtachi only knows your days together, your streak and your coins.',
-            ),
-          ],
-        ),
-        WNote(
-          'Sensitive things are never brought up unless you do.',
-          tone: 'info',
-        ),
-      ],
-    );
-  }
-}
-
-/// What the Advisor remembers
-class AdvisorMemoryScreen extends StatelessWidget {
-  const AdvisorMemoryScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = StoreScope.of(context);
-    return WScaffold(
-      title: 'What the Advisor remembers',
-      children: [
-        WH('What the Advisor remembers'),
-        WCard(
-          children: [
-            WP(
-              'The Advisor keeps nothing between questions. Each question is sent on its own, with a short summary: your regimen and streak.',
-            ),
-            WRow(
-              'Questions left this month',
-              sub: tr('{advisorQuestionsLeft}', {
-                'advisorQuestionsLeft': s.advisorQuestionsLeft,
-              }),
-            ),
-            WRow(
-              'Answers you found helpful',
-              sub: tr('{advisorHelped} of {advisorRated}', {
-                'advisorHelped': s.advisorHelped,
-                'advisorRated': s.advisorRated,
-              }),
-            ),
-          ],
-        ),
-        WNote(
-          'Never kept: dose log, journal, name, phone number.',
-          tone: 'info',
-        ),
-        WBtn(
-          'Turn off the Advisor',
-          to: null,
-          act: (c) {
-            StoreScope.of(c).setConsent('advisor', false);
-            return kStay;
-          },
-        ),
-        WAdvisorDelete(),
-      ],
     );
   }
 }

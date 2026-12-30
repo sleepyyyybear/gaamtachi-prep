@@ -64,7 +64,7 @@ void main() {
         SafetyLevel.none,
       );
     });
-    test('other voice transcripts count too', () async {
+    test('alternate candidate phrasings count too', () async {
       final net = CosineSafetyNet(model: bow, reference: await refs());
       final r = await net.look([
         'mumble',

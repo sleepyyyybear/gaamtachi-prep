@@ -92,14 +92,15 @@ type Ranked struct {
 }
 
 type GenInput struct {
-	Question     string
-	Conversation []ConversationTurn
-	Language     string
-	Streak       int
-	Regimen      string
-	Kind         string
-	Passages     []Passage
-	Strict       bool // second attempt: remind the model of the output contract
+	Question       string
+	Conversation   []ConversationTurn
+	Language       string
+	Streak         int
+	Regimen        string
+	Kind           string
+	Classification Category
+	Passages       []Passage
+	Strict         bool // second attempt: remind the model of the output contract
 }
 
 type Step struct {
@@ -136,11 +137,12 @@ type Generator interface {
 }
 
 type AskInput struct {
-	Question     string
-	Conversation []ConversationTurn
-	Streak       int
-	Regimen      string // "" when unknown
-	Language     string // "en" or "vi"
+	Question       string
+	Conversation   []ConversationTurn
+	Streak         int
+	Regimen        string // "" when unknown
+	Language       string // "en" or "vi"
+	Classification Category
 }
 
 type ConversationTurn struct {
@@ -237,6 +239,9 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 	minCand := p.MinCandidates
 	if minCand == 0 {
 		minCand = 3
+	}
+	if in.Classification == CategorySuicidalIntent {
+		return p.generateClassifiedCrisis(ctx, in, log, stage, started)
 	}
 
 	if IsUrgentQuestion(in.Question) {
@@ -415,7 +420,7 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 	// 4. Generate, guard, and try once more with a stricter reminder.
 	gin := GenInput{
 		Question: in.Question, Conversation: in.Conversation, Language: in.Language, Streak: in.Streak, Regimen: in.Regimen,
-		Kind: rw.Kind, Passages: top,
+		Kind: rw.Kind, Classification: in.Classification, Passages: top,
 	}
 	var out AskOutput
 	generationStarted := time.Now()
@@ -532,6 +537,51 @@ func (p *Pipeline) Ask(ctx context.Context, in AskInput) (AskOutput, error) {
 		"provider_retries", providerRetries, "reason", "unavailable")
 	log.Info("ask", "outcome", "unavailable", "ms", time.Since(started).Milliseconds())
 	return AskOutput{}, ErrUnavailable
+}
+
+func (p *Pipeline) generateClassifiedCrisis(ctx context.Context, in AskInput, log *slog.Logger, stage func(string, time.Time, string, ...any), started time.Time) (AskOutput, error) {
+	if p.Generate == nil {
+		stage("generate", time.Now(), "error", "reason", "generator_unavailable")
+		return UrgentResponse(in.Language), nil
+	}
+	if err := ctx.Err(); err != nil {
+		return AskOutput{}, err
+	}
+
+	generationStarted := time.Now()
+	input := GenInput{
+		Question: in.Question, Conversation: in.Conversation, Language: in.Language,
+		Streak: in.Streak, Regimen: in.Regimen, Classification: in.Classification,
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := ctx.Err(); err != nil {
+			attrs := append([]any{"attempts", attempt}, observability.ErrorAttrs(err)...)
+			stage("generate", generationStarted, "error", attrs...)
+			return AskOutput{}, err
+		}
+		input.Strict = attempt == 1
+		advice, err := p.Generate.Generate(ctx, input)
+		if ctx.Err() != nil {
+			attrs := append([]any{"attempts", attempt + 1}, observability.ErrorAttrs(ctx.Err())...)
+			stage("generate", generationStarted, "error", attrs...)
+			return AskOutput{}, ctx.Err()
+		}
+		if err == nil {
+			answer, guardErr := Guard(advice.Answer, advice.Used, 0)
+			if guardErr == nil {
+				stage("generate", generationStarted, "success", "attempts", attempt+1)
+				log.Info("ask", "outcome", "classified_crisis", "language", in.Language,
+					"attempts", attempt+1, "ms", time.Since(started).Milliseconds())
+				return AskOutput{Answer: answer, Citations: []Citation{}}, nil
+			}
+			err = guardErr
+		}
+		attrs := []any{"action", "generate_classified_crisis", "attempt", attempt + 1}
+		attrs = append(attrs, observability.ErrorAttrs(err)...)
+		log.Error("classified crisis generation failed", attrs...)
+	}
+	stage("generate", generationStarted, "error", "attempts", 2, "reason", "unavailable")
+	return UrgentResponse(in.Language), nil
 }
 
 func (p *Pipeline) searchQueries(ctx context.Context, queries []retrievalQuery, minCandidates int) ([]querySearchResult, int, int) {

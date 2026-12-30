@@ -32,7 +32,6 @@ import '../services/pet_answerer.dart';
 import '../services/rag_knowledge_service.dart';
 import '../services/phone_dialer.dart';
 import '../services/privacy_screen.dart';
-import '../services/speech_recognizer.dart';
 import '../services/reminder_planner.dart';
 import '../services/auth/advisor_session.dart';
 import '../services/auth/identity.dart';
@@ -73,6 +72,9 @@ class ChatMessage {
   final String text;
 }
 
+const _petGreeting =
+    'Hi! I can answer questions about taking your pills, but my AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.';
+
 /// The single store. Owns the event log, the clock, and the projection.
 /// Screens read getters and call actions. Actions append events, never
 /// mutate state directly.
@@ -97,7 +99,6 @@ class AppStore extends ChangeNotifier {
     this.clinicService,
     this.dialer = const NoopPhoneDialer(),
     this.privacy = const NoopPrivacyScreen(),
-    this.speech = const NoopSpeechRecognizer(),
     PinGuard? pin,
     PinGuard? petPin,
     this.backendBackupJitter = _noJitter,
@@ -470,7 +471,6 @@ class AppStore extends ChangeNotifier {
   final ClinicDirectoryService? clinicService;
   final PhoneDialer dialer;
   final PrivacyScreen privacy;
-  final SpeechRecognizer speech;
   bool? _secureSent;
 
   /// Account-linked event sync.
@@ -498,15 +498,11 @@ class AppStore extends ChangeNotifier {
   bool online = true;
   final Map<String, String> drafts = <String, String>{}; // form fields
   final List<ChatMessage> petChat = <ChatMessage>[
-    const ChatMessage(
-      'pet',
-      'Hi! I can answer questions about taking your pills, but my AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
-    ),
+    const ChatMessage('pet', _petGreeting),
   ];
   final List<ChatMessage> aiChat = <ChatMessage>[];
   String selectedItem = 'Scarf';
   int selectedPrice = 30;
-  String transcript = ''; // voice input result, consumed by the chat input box
 
   // ---- persistence -----------------------------------------------------------
 
@@ -852,11 +848,33 @@ class AppStore extends ChangeNotifier {
     if (!await sess.signedIn) return null;
     _startBackendBackupTimer();
     await flush();
-    final result = await service.sync(
+    var pass = await service.sync(
       beforePush: startNewHistoryIfEmpty ? _registerIfNoHistory : null,
     );
+    var pulled = 0;
+    var pushed = 0;
+    var duplicates = 0;
+    while (true) {
+      pulled += pass.pulled;
+      pushed += pass.pushed;
+      duplicates += pass.duplicates;
+      if (_backendSyncPaused || pass.pulled == 0) break;
+
+      final eventsBeforeHydrate = (await repo.loadAll()).length;
+      await hydrate();
+      await flush();
+      if (!pass.ok || (await repo.loadAll()).length == eventsBeforeHydrate) {
+        break;
+      }
+      pass = await service.sync();
+    }
+    final result = BackendBackupSyncResult(
+      pulled: pulled,
+      pushed: pushed,
+      duplicates: duplicates,
+      error: pass.error,
+    );
     if (_backendSyncPaused) return result;
-    if (result.pulled > 0) await hydrate();
     if (result.ok) {
       backendBackupNotice = null;
     } else {
@@ -891,6 +909,7 @@ class AppStore extends ChangeNotifier {
     _log
       ..clear()
       ..addAll(stored);
+    _restoreChatHistory(stored);
     _rebuild();
     _closeMissedSlots();
     _syncReminders();
@@ -942,12 +961,7 @@ class AppStore extends ChangeNotifier {
     _offset = Duration.zero;
     petChat
       ..clear()
-      ..add(
-        const ChatMessage(
-          'pet',
-          'Hi! I can answer questions about taking your pills, but my AI answers are suggestions only and may be wrong. Please verify them with a health professional; don\'t rely on them for medical decisions.',
-        ),
-      );
+      ..add(const ChatMessage('pet', _petGreeting));
     aiChat.clear();
     _seed();
     _rebuild();
@@ -1015,12 +1029,6 @@ class AppStore extends ChangeNotifier {
       payload: {'due': currentDue.toIso8601String(), 'reason': reason},
     );
     unawaited(refreshWidget());
-  }
-
-  /// Voice input: the transcript goes into the text box. Nothing auto-sends.
-  void setTranscript(String t) {
-    transcript = t;
-    notifyListeners();
   }
 
   // ---- app PIN ----------------------------------------------------------------
@@ -1130,7 +1138,6 @@ class AppStore extends ChangeNotifier {
   /// "Hide the health screens": only the pet shows. With a PIN, leaving asks for it.
   void enterPetOnly() {
     petOnly = true;
-    cancelListening(notify: false);
     notifyListeners();
   }
 
@@ -1186,7 +1193,6 @@ class AppStore extends ChangeNotifier {
     if (!pinOn) return;
     locked = true;
     petOnly = false;
-    cancelListening(notify: false);
     notifyListeners();
   }
 
@@ -1234,113 +1240,6 @@ class AppStore extends ChangeNotifier {
     _syncReminders();
     notifyListeners();
     return R.main;
-  }
-
-  // ---- voice input ----------------------------------------------------------------
-
-  VoiceStatus voiceStatus = VoiceStatus.idle;
-
-  /// What has been heard so far (shown while listening; never stored or sent anywhere).
-  String voiceText = '';
-
-  /// True once a listening session has ended and its words are waiting in the chat box.
-  bool voiceFinished = false;
-
-  List<String> _voiceAlternates = const [];
-  String? _voiceTop; // the text the alternates belong to
-
-  static String _locale(AppLang l) => l == AppLang.vi ? 'vi_VN' : 'en_US';
-
-  /// Starts listening in the app's language. The mic is never open without the listening
-  /// screen showing it.
-  Future<void> startListening() async {
-    if (voiceStatus == VoiceStatus.starting ||
-        voiceStatus == VoiceStatus.listening) {
-      return;
-    }
-    voiceText = '';
-    voiceFinished = false;
-    voiceStatus = VoiceStatus.starting;
-    notifyListeners();
-    final r = await speech.start(
-      locale: _locale(lang),
-      onResult: _onVoiceResult,
-      onStatus: (s) {
-        if (voiceStatus == VoiceStatus.listening ||
-            voiceStatus == VoiceStatus.starting) {
-          voiceStatus = s;
-          notifyListeners();
-        }
-      },
-    );
-    // A cancel may have arrived while starting.
-    if (voiceStatus == VoiceStatus.starting) voiceStatus = r;
-    notifyListeners();
-  }
-
-  void _onVoiceResult(VoiceResult r) {
-    if (voiceStatus != VoiceStatus.listening &&
-        voiceStatus != VoiceStatus.starting) {
-      return;
-    }
-    voiceText = r.text;
-    _voiceAlternates = r.alternates;
-    if (r.isFinal) {
-      _finishVoice();
-    } else {
-      notifyListeners();
-    }
-  }
-
-  void _finishVoice() {
-    final t = voiceText.trim();
-    if (t.isNotEmpty) {
-      transcript = t;
-      _voiceTop = t;
-    }
-    voiceStatus = VoiceStatus.idle;
-    voiceFinished = true;
-    voiceText = '';
-    notifyListeners();
-  }
-
-  /// Stop pressed: finish and put the words in the chat box.
-  Future<void> stopListening() async {
-    if (voiceStatus != VoiceStatus.listening) return;
-    await speech.stop();
-    if (voiceStatus == VoiceStatus.listening) {
-      _finishVoice(); // the recognizer gave no final result
-    }
-  }
-
-  /// Cancel, back button, or the app leaving the front: throw away what was heard.
-  /// [notify] is false when the screen is being closed.
-  Future<void> cancelListening({bool notify = true}) async {
-    if (voiceStatus == VoiceStatus.idle && !voiceFinished) return;
-    final wasActive =
-        voiceStatus == VoiceStatus.starting ||
-        voiceStatus == VoiceStatus.listening;
-    voiceStatus = VoiceStatus.idle;
-    voiceText = '';
-    voiceFinished = false;
-    if (wasActive) {
-      _voiceAlternates = const [];
-      _voiceTop = null;
-      await speech.cancel();
-    }
-    if (notify) notifyListeners();
-  }
-
-  /// The candidates the safety router looks at: the text, and the recognizer's other
-  /// guesses when the text is exactly what was spoken.
-  List<String> _safetyCandidates(String t) => [
-    t,
-    if (t == _voiceTop) ..._voiceAlternates,
-  ];
-
-  void _forgetVoice() {
-    _voiceTop = null;
-    _voiceAlternates = const [];
   }
 
   void injectionDone() {
@@ -1868,7 +1767,7 @@ class AppStore extends ChangeNotifier {
   Future<bool> advisorSignedIn() async =>
       session == null || await session!.signedIn;
 
-  /// The first screen's required sign-in. Account history sync starts in the background.
+  /// The first screen's required sign-in. Restores account history before continuing.
   Future<StartResult> signInAtStart(IdentityKind kind) async {
     final sess = session;
     if (sess == null || !sess.available.contains(kind)) {
@@ -1886,17 +1785,24 @@ class AppStore extends ChangeNotifier {
       );
     }
     _backendSyncPaused = false;
-    unawaited(() async {
-      try {
-        await syncBackendBackup(startNewHistoryIfEmpty: true);
-      } catch (_) {
-        backendBackupNotice = tr(
-          'Account history sync is waiting for a connection.',
+    try {
+      final result = await syncBackendBackup(startNewHistoryIfEmpty: true);
+      if (result == null || !result.ok) {
+        return StartResult(
+          StartChoice.failed,
+          message:
+              backendBackupNotice ??
+              tr('Account history sync is waiting for a connection.'),
         );
-        _startBackendBackupTimer();
-        if (hasListeners) notifyListeners();
       }
-    }());
+    } catch (_) {
+      backendBackupNotice = tr(
+        'Account history sync is waiting for a connection.',
+      );
+      _startBackendBackupTimer();
+      if (hasListeners) notifyListeners();
+      return StartResult(StartChoice.failed, message: backendBackupNotice);
+    }
     return const StartResult(StartChoice.done);
   }
 
@@ -2021,17 +1927,20 @@ class AppStore extends ChangeNotifier {
 
   /// Gaâmtachi chat. Returns the help route on a red-flag hit, else [kStay].
   /// A low-mood message gets a warm line first, then the normal answer.
-  String sendPet(String text, {InputMode input = InputMode.text}) {
+  String sendPet(String text) {
     final t = text.trim();
     if (t.isEmpty) return kStay;
-    petChat.add(ChatMessage('me', t));
-    final spoken = t == _voiceTop;
-    final candidates = _safetyCandidates(t);
+    _appendChatMessage(
+      'pet',
+      'me',
+      t,
+      input: InputMode.text,
+    );
+    final candidates = [t];
     final hit = safety.check(candidates);
-    _forgetVoice();
     _emit(
       EventType.chatSent,
-      input: spoken ? InputMode.voice : input,
+      input: InputMode.text,
       payload: _chatPayload('pet', t, hit),
     );
     final petGeneration = _petResourceGeneration;
@@ -2040,21 +1949,19 @@ class AppStore extends ChangeNotifier {
     }
     if (hit.level == SafetyLevel.helpCard) {
       _aimHelp(hit);
-      petChat.add(
-        const ChatMessage(
-          'pet',
-          'Oh no, are you okay? Let\'s find the right help.',
-        ),
+      _appendChatMessage(
+        'pet',
+        'pet',
+        'Oh no, are you okay? Let\'s find the right help.',
       );
       notifyListeners();
       return R.help;
     }
     if (hit.level == SafetyLevel.sympathy) {
-      petChat.add(
-        const ChatMessage(
-          'pet',
-          'That sounds heavy. I\'m here, and you don\'t have to rush. If you want to talk to someone, tap Help any time.',
-        ),
+      _appendChatMessage(
+        'pet',
+        'pet',
+        'That sounds heavy. I\'m here, and you don\'t have to rush. If you want to talk to someone, tap Help any time.',
       );
     }
     final engine = llm;
@@ -2063,7 +1970,7 @@ class AppStore extends ChangeNotifier {
       petPendingAnswer = _askPetEdge(t, _petResourceGeneration, engine, rag);
     } else {
       final a = pet.answer(t);
-      petChat.add(ChatMessage('pet', a.text));
+      _appendChatMessage('pet', 'pet', a.text);
       notifyListeners();
     }
     return kStay;
@@ -2121,6 +2028,7 @@ class AppStore extends ChangeNotifier {
     if (generation != _petResourceGeneration) return;
     _petPendingMessages.remove(pendingMessage);
     petChat[slot] = ChatMessage('pet', reply);
+    _recordChatMessage('pet', 'pet', reply);
     _petActiveGenerations--;
     if (_petActiveGenerations == 0) petPendingAnswer = null;
     notifyListeners();
@@ -2136,11 +2044,10 @@ class AppStore extends ChangeNotifier {
     if (petGeneration != _petResourceGeneration) return;
     if (hit.level != SafetyLevel.helpCard) return;
     _aimHelp(hit);
-    petChat.add(
-      const ChatMessage(
-        'pet',
-        'I may have missed something important. If you are in danger or feel unwell, tap Help and I will show you who to call.',
-      ),
+    _appendChatMessage(
+      'pet',
+      'pet',
+      'I may have missed something important. If you are in danger or feel unwell, tap Help and I will show you who to call.',
     );
     notifyListeners();
   }
@@ -2318,12 +2225,10 @@ class AppStore extends ChangeNotifier {
   Future<String> sendAdvisor(String text) async {
     final t = text.trim();
     if (t.isEmpty || advisorBusy) return kStay;
-    final spoken = t == _voiceTop;
-    final candidates = _safetyCandidates(t);
+    final candidates = [t];
     final gateway = advisor;
     var hit = safety.check(candidates);
     if (hit.category == 'crisis') hit = SafetyResult.none;
-    _forgetVoice();
     advisorCanRate = false;
     advisorThanks = false;
     // The semantic second look may only add non-crisis local Help results for Advisor questions.
@@ -2335,35 +2240,44 @@ class AppStore extends ChangeNotifier {
     }
     if (hit.level == SafetyLevel.helpCard) {
       _aimHelp(hit);
-      aiChat.add(ChatMessage('me', t));
-      aiChat.add(
-        const ChatMessage(
-          'ai',
-          'This matters more than an answer from me. Let\'s find the right help.',
-        ),
+      _appendChatMessage(
+        'ai',
+        'me',
+        t,
+        input: InputMode.text,
+      );
+      _appendChatMessage(
+        'ai',
+        'ai',
+        'This matters more than an answer from me. Let\'s find the right help.',
       );
       _emit(
         EventType.chatSent,
-        input: spoken ? InputMode.voice : InputMode.text,
+        input: InputMode.text,
         payload: _chatPayload('ai', t, hit),
       );
       return R.help;
     }
     if (!advisorUsable) {
-      aiChat.add(const ChatMessage('ai', 'Needs internet.'));
+      _appendChatMessage('ai', 'ai', 'Needs internet.');
       notifyListeners();
       return kStay;
     }
     if (online && !advisorConsented) {
       final message = await agreeToAdvisor();
       if (message != null) {
-        aiChat.add(ChatMessage('ai', message));
+        _appendChatMessage('ai', 'ai', message);
         notifyListeners();
         return kStay;
       }
     }
     final conversation = _recentAdvisorConversation();
-    aiChat.add(ChatMessage('me', t));
+    _appendChatMessage(
+      'ai',
+      'me',
+      t,
+      input: InputMode.text,
+    );
     final requestId = ++_advisorRequestSequence;
     final cancellation = gateway is CancellableAdvisorGateway
         ? AdvisorRequestCancellation()
@@ -2461,11 +2375,14 @@ class AppStore extends ChangeNotifier {
           }
         } else {
           final currentSlot = _advisorTemporaryMessageIndex();
-          if (currentSlot >= 0) aiChat[currentSlot] = ChatMessage('ai', reply);
+          if (currentSlot >= 0) {
+            aiChat[currentSlot] = ChatMessage('ai', reply);
+            _recordChatMessage('ai', 'ai', reply);
+          }
           advisorCanRate = answered;
           _emit(
             EventType.chatSent,
-            input: spoken ? InputMode.voice : InputMode.text,
+            input: InputMode.text,
             payload: {..._chatPayload('ai', t, hit), 'sent': sent},
           );
         }
@@ -2509,6 +2426,58 @@ class AppStore extends ChangeNotifier {
   }
 
   // ---- internals ---------------------------------------------------------------
+
+  void _appendChatMessage(
+    String channel,
+    String who,
+    String text, {
+    InputMode input = InputMode.tap,
+  }) {
+    (channel == 'ai' ? aiChat : petChat).add(ChatMessage(who, text));
+    _recordChatMessage(channel, who, text, input: input);
+  }
+
+  void _recordChatMessage(
+    String channel,
+    String who,
+    String text, {
+    InputMode input = InputMode.tap,
+  }) {
+    _emit(
+      EventType.chatSent,
+      input: input,
+      payload: {
+        'recordType': 'message',
+        'channel': channel,
+        'who': who,
+        'text': text,
+      },
+      notify: false,
+    );
+    _scheduleBackendSync();
+  }
+
+  void _restoreChatHistory(Iterable<AppEvent> events) {
+    petChat
+      ..clear()
+      ..add(const ChatMessage('pet', _petGreeting));
+    aiChat.clear();
+    for (final event in events) {
+      if (event.type != EventType.chatSent ||
+          event.get<String>('recordType') != 'message') {
+        continue;
+      }
+      final channel = event.get<String>('channel');
+      final who = event.get<String>('who');
+      final text = event.get<String>('text');
+      if (channel == null || who == null || text == null) continue;
+      if ((channel != 'pet' && channel != 'ai') ||
+          (who != 'me' && who != 'pet' && who != 'ai')) {
+        continue;
+      }
+      (channel == 'ai' ? aiChat : petChat).add(ChatMessage(who, text));
+    }
+  }
 
   AppEvent _emit(
     EventType type, {

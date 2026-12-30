@@ -219,15 +219,26 @@ void main() {
       },
     );
 
-    test('event keeps the rule and category, never the text', () {
+    test('safety metadata stays separate from the raw chat message', () {
       final s = AppStore();
       s.sendPet('the condom broke last night');
-      final e = s.log.lastWhere((e) => e.type == EventType.chatSent);
+      final e = s.log.lastWhere(
+        (e) => e.type == EventType.chatSent && e.payload.containsKey('flag'),
+      );
       expect(e.payload['flag'], 'helpCard');
       expect(e.payload['category'], 'exposure');
       expect(e.payload['rule'], isA<String>());
       expect(e.payload.containsKey('text'), isFalse);
       expect(e.payload.values, isNot(contains('the condom broke last night')));
+      expect(
+        s.log.any(
+          (event) =>
+              event.type == EventType.chatSent &&
+              event.payload['recordType'] == 'message' &&
+              event.payload['text'] == 'the condom broke last night',
+        ),
+        isTrue,
+      );
     });
 
     test(

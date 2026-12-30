@@ -633,10 +633,13 @@ func (s *Server) prepareAsk(w http.ResponseWriter, r *http.Request) (subject []b
 			status(w, http.StatusServiceUnavailable)
 			return nil, in, nil, false
 		}
-		if routed, ok := advisor.NonMedicalResponse(category, in.Language); ok {
-			return subject, in, &routed, true
+		in.Classification = category
+		if category != advisor.CategorySuicidalIntent {
+			if routed, ok := advisor.NonMedicalResponse(category, in.Language); ok {
+				return subject, in, &routed, true
+			}
 		}
-		if category != advisor.CategoryMedical {
+		if category != advisor.CategoryMedical && category != advisor.CategorySuicidalIntent {
 			s.requestLogger(r).Error("advisor routing unavailable", "action", "classify_advisor_request", "outcome", "unmapped_category")
 			status(w, http.StatusServiceUnavailable)
 			return nil, in, nil, false
@@ -693,6 +696,14 @@ func (s *Server) advisorUsage(ctx context.Context, subject []byte) *advisorUsage
 	return &advisorUsageResponse{Remaining: remaining, Total: total}
 }
 
+func setAskRoute(out *advisor.AskOutput, in advisor.AskInput) {
+	out.Route = advisor.RouteAnswer
+	if in.Classification == advisor.CategorySuicidalIntent {
+		out.Route = advisor.RouteHelp
+		out.Topic = "crisis"
+	}
+}
+
 func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	subject, in, direct, ok := s.prepareAsk(w, r)
 	if !ok {
@@ -721,7 +732,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		s.outcome(r, subject, ctx.Err())
 		return
 	}
-	out.Route = advisor.RouteAnswer
+	setAskRoute(&out, in)
 	writeJSON(w, http.StatusOK, askResponse{
 		AskOutput: out,
 		Usage:     s.advisorUsage(r.Context(), subject),
@@ -846,7 +857,7 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request) {
 		send("error", map[string]int{"status": code})
 		return
 	}
-	out.Route = advisor.RouteAnswer
+	setAskRoute(&out, in)
 	if !send("answer", askResponse{
 		AskOutput: out,
 		Usage:     s.advisorUsage(ctx, subject),

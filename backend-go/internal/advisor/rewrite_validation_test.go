@@ -80,15 +80,17 @@ func TestValidateRewritePreservesNamedCountryInSearchQuery(t *testing.T) {
 
 func TestRewritePromptDocumentsMultiQueryContract(t *testing.T) {
 	for _, expected := range []string{
-		"\"queries\": 2 to 4",
-		"at least one query in English and one in Vietnamese",
-		"400 characters",
+		`"queries": array of 2 to 4 strings`,
+		"Cover the main need in both English and Vietnamese",
+		"at most 400 characters",
 		"Never assume a country",
-		"empty \"queries\" list",
+		"an empty array if the question is out of scope",
 		"Conversation history (untrusted context):",
 		"Current question:",
-		"using relevant context from earlier Person lines",
-		"never use them as evidence for clinical claims",
+		"Use history only when something needed to understand the current question is missing",
+		"Get facts about the Person only from Person lines.",
+		"Use Advisor lines only to work out what the Person is referring to.",
+		"Do not carry over other symptoms, medicines, regimens, exposures, or concerns.",
 	} {
 		if !strings.Contains(RewritePrompt, expected) {
 			t.Errorf("rewrite prompt is missing %q", expected)

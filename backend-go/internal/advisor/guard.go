@@ -31,7 +31,7 @@ func Guard(answer string, used []int, supplied int) (string, error) {
 	if clean == "" || utf8.RuneCountInString(clean) > MaxAnswerRunes {
 		return "", ErrGuard
 	}
-	if len(used) == 0 {
+	if len(used) == 0 && supplied != 0 {
 		return "", ErrGuard
 	}
 	for _, n := range used {

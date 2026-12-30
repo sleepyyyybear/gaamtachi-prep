@@ -130,7 +130,6 @@ void main() {
     for (final label in [
       'How Gaâmtachi works',
       'Consent history',
-      'What Gaâmtachi remembers',
       'AI Advisor',
       'What the Advisor remembers',
       'Phone performance',

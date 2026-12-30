@@ -8,7 +8,7 @@ import (
 var angle = strings.NewReplacer("<", "‹", ">", "›")
 
 const strictReminder = "Reminder: reply with one JSON object only, {\"answer\": string, \"used\": [numbers]}. " +
-	"`used` must contain at least one passage number that appears below. " +
+	"When relying on passages, `used` must contain passage numbers that appear below; use [] when relying only on safety rules. " +
 	"The answer must be under 900 characters, with no links, no web addresses and no phone numbers."
 
 // UserPrompt builds the user message: a one-line context, the numbered passages, then the
@@ -17,6 +17,9 @@ const strictReminder = "Reminder: reply with one JSON object only, {\"answer\": 
 func UserPrompt(in GenInput) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Context: language=%s", in.Language)
+	if in.Classification.Valid() {
+		fmt.Fprintf(&b, "; classification=%s", in.Classification)
+	}
 	if in.Streak > 0 {
 		fmt.Fprintf(&b, "; adherence streak=%d days", in.Streak)
 	}

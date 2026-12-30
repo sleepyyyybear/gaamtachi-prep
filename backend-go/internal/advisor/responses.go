@@ -55,9 +55,6 @@ func NonMedicalResponse(category Category, language string) (AskOutput, bool) {
 		if language == "vi" {
 			answer = promptAttackVI
 		}
-	case CategorySuicidalIntent:
-		route = RouteHelp
-		topic = "crisis"
 	case CategoryAppHelp:
 		route = RouteFAQ
 	default:

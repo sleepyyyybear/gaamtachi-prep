@@ -52,6 +52,19 @@ AppStore setupStore({
 void main() {
   setUp(() => L10n.lang = AppLang.en);
 
+  testWidgets('Advisor composer remains text-based without an app mic', (
+    tester,
+  ) async {
+    final store = setupStore();
+
+    await tester.pumpWidget(host(store, const AdvisorChatScreen()));
+
+    expect(find.byTooltip('Switch chat model'), findsOneWidget);
+    expect(find.byTooltip('Voice input'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    store.dispose();
+  });
+
   test(
     'resolves inference eligibility from the shared profile without setup',
     () {

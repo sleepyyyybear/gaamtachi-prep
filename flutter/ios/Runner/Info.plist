@@ -54,10 +54,6 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Gaâmtachi listens only while you hold the voice screen open, to turn your words into text. Nothing is recorded or sent. / Gaâmtachi chỉ nghe khi bạn mở màn hình giọng nói, để chuyển lời nói thành chữ. Không ghi âm và không gửi đi.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Gaâmtachi listens only while you hold the voice screen open, to turn your words into text. Nothing is recorded or sent. / Gaâmtachi chỉ nghe khi bạn mở màn hình giọng nói, để chuyển lời nói thành chữ. Không ghi âm và không gửi đi.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

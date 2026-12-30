@@ -1,7 +1,15 @@
 import '../content/pet_name_blocklist.dart';
 
 /// Why a pet name was refused. The screen maps each value to a short Vietnamese message.
-enum PetNameProblem { tooShort, tooLong, contactInfo, badCharacters, notAllowed, healthTerm }
+enum PetNameProblem {
+  missing,
+  tooShort,
+  tooLong,
+  contactInfo,
+  badCharacters,
+  notAllowed,
+  healthTerm,
+}
 
 class PetNameResult {
   const PetNameResult._(this.name, this.problem);
@@ -46,6 +54,7 @@ class PetNameFilter {
 
   static PetNameResult check(String input) {
     final name = clean(input);
+    if (name.isEmpty) return PetNameResult._(name, PetNameProblem.missing);
     final length = name.runes.length;
     if (length < minLength) return PetNameResult._(name, PetNameProblem.tooShort);
     if (length > maxLength) return PetNameResult._(name, PetNameProblem.tooLong);

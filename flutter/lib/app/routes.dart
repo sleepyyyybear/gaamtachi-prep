@@ -40,7 +40,6 @@ class R {
   static const String clinicList = '/clinicList';
   static const String pinSettings = '/pinSettings';
   static const String ask = '/ask';
-  static const String askListening = '/askListening';
   static const String askOffline = '/askOffline';
   static const String advisorChat = '/advisorChat';
   static const String advisorOffline = '/advisorOffline';
@@ -57,8 +56,6 @@ class R {
   static const String myData = '/myData';
   static const String privacy = '/privacy';
   static const String consentHistory = '/consentHistory';
-  static const String petMemory = '/petMemory';
-  static const String advisorMemory = '/advisorMemory';
   static const String performance = '/performance';
   static const String petTone = '/petTone';
   static const String language = '/language';

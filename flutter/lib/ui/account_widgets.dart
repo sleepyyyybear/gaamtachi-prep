@@ -8,26 +8,6 @@ import '../store/app_store.dart';
 import 'google_web_sign_in_button.dart';
 import 'kit.dart';
 
-Future<bool> _confirm(BuildContext context, String text, String yes) async {
-  final r = await showDialog<bool>(
-    context: context,
-    builder: (c) => AlertDialog(
-      content: Text(c.tr(text)),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(c).pop(false),
-          child: Text(c.tr('Cancel')),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(c).pop(true),
-          child: Text(c.tr(yes)),
-        ),
-      ],
-    ),
-  );
-  return r ?? false;
-}
-
 /// The first screen requires account sign-in before onboarding.
 class WLogin extends StatefulWidget {
   const WLogin({super.key});
@@ -57,7 +37,8 @@ class _WLoginState extends State<WLogin> {
       return;
     }
     if (result.message != null) wSnack(context, result.message!);
-    Navigator.of(context).pushNamedAndRemoveUntil(R.companion, (_) => false);
+    final destination = s.companionChosen ? R.home : R.companion;
+    Navigator.of(context).pushNamedAndRemoveUntil(destination, (_) => false);
     setState(() => _busy = false);
   }
 
@@ -202,48 +183,4 @@ class _AppleMarkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_AppleMarkPainter oldDelegate) => false;
-}
-
-/// Deletes the Advisor's server-side account data with a confirmation.
-class WAdvisorDelete extends StatefulWidget {
-  const WAdvisorDelete({super.key});
-
-  @override
-  State<WAdvisorDelete> createState() => _WAdvisorDeleteState();
-}
-
-class _WAdvisorDeleteState extends State<WAdvisorDelete> {
-  String? _msg;
-
-  @override
-  Widget build(BuildContext context) {
-    final store = StoreScope.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_msg != null) ...[WNote(_msg!, tone: 'warn'), const WGap(8)],
-        WBtn(
-          'Delete my Advisor data',
-          act: (context) {
-            () async {
-              if (!await _confirm(
-                context,
-                'This asks the Advisor server to erase your account event history, consent record, and monthly count, and turns the Advisor off. It also resets your monthly limit.',
-                'Delete',
-              )) {
-                return;
-              }
-              final message = await store.deleteAdvisorData();
-              if (!mounted) return;
-              setState(() => _msg = message);
-              if (message == null && context.mounted) {
-                wSnack(context, tr('Advisor data deleted.'));
-              }
-            }();
-            return kStay;
-          },
-        ),
-      ],
-    );
-  }
 }

@@ -32,6 +32,7 @@ void main() {
     test('saves species and name, and the name reaches tr()', () {
       final s = AppStore(seedDemo: false);
       expect(s.setCompanion(PetSpecies.cat, '  Mít  '), isNull);
+      expect(L10n.petName, 'Mít');
       s.setLanguage(AppLang.en);
       expect(s.companionChosen, true);
       expect(s.petSpecies, PetSpecies.cat);
@@ -80,14 +81,26 @@ void main() {
       expect(find.text('Home'), findsOneWidget);
     });
 
-    testWidgets('a blank name keeps the default', (t) async {
+    testWidgets('a blank name is required before continuing', (t) async {
       final s = AppStore(seedDemo: false);
       await t.pumpWidget(host(s, const WCompanionPicker(firstRun: true)));
       await t.tap(find.text('Continue'));
-      await t.pumpAndSettle();
-      expect(s.petName, 'Gaâmtachi');
-      expect(s.companionChosen, true);
-      expect(find.text('Home'), findsOneWidget);
+      await t.pump();
+      expect(find.text('Please enter your pet\'s name.'), findsOneWidget);
+      expect(s.companionChosen, false);
+      expect(find.text('Home'), findsNothing);
+    });
+
+    testWidgets('the pet tab uses the chosen name', (t) async {
+      final s = AppStore(seedDemo: false);
+      await t.pumpWidget(host(s, const WBottomNav(index: 0)));
+      expect(find.text('Gaâmtachi'), findsOneWidget);
+
+      s.setCompanion(PetSpecies.dog, 'Mochi');
+      await t.pump();
+
+      expect(find.text('Mochi'), findsOneWidget);
+      expect(find.text('Gaâmtachi'), findsNothing);
     });
 
     testWidgets('a refused name shows a message and saves nothing', (t) async {

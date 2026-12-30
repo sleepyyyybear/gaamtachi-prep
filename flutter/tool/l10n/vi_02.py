@@ -215,7 +215,6 @@ VI = {
 "Pet settings": "Cài đặt thú cưng",
 "How firm should Gaâmtachi be?": "Gaâmtachi nên nghiêm khắc đến mức nào?",
 "Gentle · Standard · Strict": "Nhẹ nhàng · Vừa phải · Nghiêm",
-"What Gaâmtachi remembers": "Gaâmtachi ghi nhớ gì",
 "AI": "AI",
 "Off by default": "Mặc định là tắt",
 "Phone performance": "Hiệu năng điện thoại",

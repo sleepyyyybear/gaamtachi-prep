@@ -1,6 +1,5 @@
 VI = {
 "Check-in": "Hỏi thăm",
-"Voice input": "Nhập bằng giọng nói",
 "Send": "Gửi",
 "Pre-dose · 2 pills": "Liều uống trước · 2 viên",
 "Taken": "Đã uống",

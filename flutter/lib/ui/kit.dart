@@ -16,7 +16,6 @@ import '../domain/history.dart';
 import '../domain/projection.dart';
 import '../services/pin_guard.dart';
 import 'pet.dart';
-import '../services/speech_recognizer.dart';
 import '../store/app_store.dart';
 import '../store/store_scope.dart';
 
@@ -192,7 +191,7 @@ class WBottomNav extends StatelessWidget {
         ),
         NavigationDestination(
           icon: const Icon(Icons.pets_outlined),
-          label: 'Gaâmtachi',
+          label: StoreScope.of(context).petName,
         ),
         NavigationDestination(
           icon: const Icon(Icons.favorite_border),
@@ -1128,13 +1127,11 @@ class _WAdvisorLoadingTextState extends State<_WAdvisorLoadingText> {
   );
 }
 
-/// Text box + mic + send. Mic sits left of Send. Sending runs the safety
-/// router first (pet channel). Voice results land in the box, never auto-send.
+/// Text box + send. Sending runs the safety router first (pet channel).
 class WInputBar extends StatefulWidget {
   const WInputBar(
     this.hint, {
     super.key,
-    this.mic = true,
     this.enabled = true,
     this.channel = 'pet',
     this.modeEmoji,
@@ -1142,7 +1139,6 @@ class WInputBar extends StatefulWidget {
     this.onModePressed,
   });
   final String hint;
-  final bool mic;
   final bool enabled;
   final String channel; // pet | ai
   final String? modeEmoji;
@@ -1154,16 +1150,6 @@ class WInputBar extends StatefulWidget {
 
 class _WInputBarState extends State<WInputBar> {
   final TextEditingController _c = TextEditingController();
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final s = StoreScope.maybeOf(context);
-    if (s != null && s.transcript.isNotEmpty) {
-      _c.text = s.transcript;
-      s.transcript = '';
-    }
-  }
 
   @override
   void dispose() {
@@ -1196,14 +1182,6 @@ class _WInputBarState extends State<WInputBar> {
             tooltip: context.tr(widget.modeTooltip ?? 'Switch chat model'),
             onPressed: widget.onModePressed,
             icon: Text(widget.modeEmoji!, style: const TextStyle(fontSize: 22)),
-          )
-        else if (widget.mic)
-          IconButton(
-            tooltip: context.tr('Voice input'),
-            onPressed: widget.enabled
-                ? () => wGo(context, R.askListening)
-                : null,
-            icon: const Icon(Icons.mic_none),
           ),
         Expanded(
           child: TextField(
@@ -1227,126 +1205,6 @@ class _WInputBarState extends State<WInputBar> {
           icon: Icon(canCancel ? Icons.stop : Icons.send),
         ),
       ],
-    );
-  }
-}
-
-/// Listening bar. Stop puts the transcript in the chat box and goes back.
-class WListening extends StatefulWidget {
-  const WListening({super.key});
-  @override
-  State<WListening> createState() => _WListeningState();
-}
-
-class _WListeningState extends State<WListening> {
-  AppStore? _s;
-  bool _closing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Start after the first frame so the store is not changed during build.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) StoreScope.of(context).startListening();
-    });
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _s = StoreScope.of(context);
-  }
-
-  @override
-  void dispose() {
-    // Leaving the screen any way at all closes the mic. Words not yet in the box are dropped.
-    _s?.cancelListening(notify: false);
-    super.dispose();
-  }
-
-  void _close() {
-    if (_closing) return;
-    _closing = true;
-    wGo(context, kBack);
-  }
-
-  String _message(AppStore s) {
-    switch (s.voiceStatus) {
-      case VoiceStatus.starting:
-        return context.tr('Getting ready…');
-      case VoiceStatus.listening:
-        return s.voiceText.isEmpty ? context.tr('Listening…') : s.voiceText;
-      case VoiceStatus.denied:
-        return context.tr(
-          'The microphone is off for this app. You can turn it on in your phone settings, or type instead.',
-        );
-      case VoiceStatus.unavailable:
-        return context.tr(
-          'Voice needs a speech pack on your phone for this language. You can type instead.',
-        );
-      case VoiceStatus.error:
-        return context.tr(
-          'I could not hear that. You can try again or type instead.',
-        );
-      case VoiceStatus.idle:
-        return context.tr('Done.');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = StoreScope.of(context);
-    if (s.voiceFinished) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => mounted ? _close() : null,
-      );
-    }
-    final on = s.voiceStatus == VoiceStatus.listening;
-    final failed =
-        s.voiceStatus == VoiceStatus.denied ||
-        s.voiceStatus == VoiceStatus.unavailable ||
-        s.voiceStatus == VoiceStatus.error;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: WColors.goodSurfaceFor(context),
-        borderRadius: BorderRadius.circular(WRadius.row),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: () async {
-              await s.cancelListening();
-              _close();
-            },
-            icon: const Icon(Icons.close),
-            tooltip: context.tr('Cancel'),
-          ),
-          Expanded(
-            child: Text(
-              on && s.voiceText.isEmpty
-                  ? '${_message(s)}  ▂▄▆▅▃▂▄▆'
-                  : _message(s),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: WColors.selectedInkFor(context),
-              ),
-            ),
-          ),
-          if (failed)
-            TextButton(
-              onPressed: _close,
-              child: Text(context.tr('Type instead')),
-            )
-          else
-            IconButton(
-              onPressed: on ? () => s.stopListening() : null,
-              icon: const Icon(Icons.stop_circle),
-              tooltip: context.tr('Stop'),
-            ),
-        ],
-      ),
     );
   }
 }
